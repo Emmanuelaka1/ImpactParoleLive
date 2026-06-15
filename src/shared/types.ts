@@ -146,6 +146,7 @@ export type ProjectionPayload =
   | { kind: 'song'; text: string; title: string; emphasis?: string[]; emphasisColor?: string }
   | { kind: 'image'; label: string; color?: string; src?: string; mediaType?: 'image' | 'video'; poster?: string }
   | { kind: 'timer'; text: string; label?: string }
+  | { kind: 'poll'; question: string; options: { label: string; pct: number; votes: number }[]; total: number }
   | { kind: 'text'; text: string }
   | { kind: 'black' }
   | { kind: 'blank' }

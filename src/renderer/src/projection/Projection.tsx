@@ -140,6 +140,21 @@ export default function Projection(): JSX.Element {
         <div className="pc" ref={pcRef}><div className="pverse" ref={txtRef} style={{ whiteSpace: 'pre-line' }}>{payload.text}</div></div>
       )}
 
+      {payload?.kind === 'poll' && (
+        <div className="pc ppollc">
+          <div className="pquestion">{payload.question}</div>
+          <div className="ppoll">
+            {payload.options.map((o, i) => (
+              <div className="poll-o" key={i}>
+                <div className="poll-h"><span>{o.label}</span><span>{o.pct}%</span></div>
+                <div className="poll-bar"><span style={{ width: `${o.pct}%` }} /></div>
+              </div>
+            ))}
+          </div>
+          <div className="pref">{payload.total} votes</div>
+        </div>
+      )}
+
       {kind !== 'black' && kind !== 'blank' && <div className="plogo">Église</div>}
     </div>
   )

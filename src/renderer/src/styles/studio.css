@@ -199,6 +199,22 @@ button { font-family: inherit; color: inherit; cursor: pointer; }
 .bgmini img, .bgmini video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .bgmini.none { display: grid; place-items: center; color: var(--muted); }
 .bgmini.on { border-color: var(--accent); }
+/* Sondages — opérateur */
+.pstat { text-transform: uppercase; font-size: 10px; letter-spacing: .04em; padding: 2px 7px; border-radius: 999px; border: 1px solid var(--line); }
+.pstat.open { color: var(--accent2); border-color: var(--accent2); }
+.pstat.closed { color: var(--muted); }
+.polrow { display: grid; grid-template-columns: 1fr auto auto auto auto 1fr auto; align-items: center; gap: 8px; }
+.pvotes { min-width: 26px; text-align: center; font-variant-numeric: tabular-nums; font-weight: 600; }
+.pbar { height: 8px; border-radius: 5px; background: var(--bg3); overflow: hidden; }
+.pbar > span { display: block; height: 100%; background: var(--accent); border-radius: 5px; transition: width .25s; }
+.ppct { min-width: 40px; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+/* Sondages — projection */
+.ppollc { max-width: min(80vw, 1000px); width: 100%; }
+.pquestion { font-family: var(--p-font, var(--font)); color: var(--p-color, #fff); font-size: clamp(26px, 4vw, 56px); font-weight: 600; text-align: center; text-shadow: var(--p-shadow, 0 2px 18px rgba(0,0,0,.6)); margin-bottom: 5vh; }
+.ppoll { display: flex; flex-direction: column; gap: 3.2vh; }
+.poll-o .poll-h { display: flex; justify-content: space-between; font-size: clamp(18px, 2.2vw, 34px); color: var(--p-color, #fff); margin-bottom: 1vh; text-shadow: 0 1px 10px rgba(0,0,0,.6); }
+.poll-bar { height: 3.2vh; border-radius: 1.6vh; background: rgba(255,255,255,.12); overflow: hidden; }
+.poll-bar > span { display: block; height: 100%; background: var(--accent); border-radius: 1.6vh; transition: width .4s; }
 
 /* ---------- minuteurs ---------- */
 .big-timer { font-family: var(--mono); font-size: 58px; font-weight: 500; letter-spacing: 1px; text-align: center; margin: 10px 0; }

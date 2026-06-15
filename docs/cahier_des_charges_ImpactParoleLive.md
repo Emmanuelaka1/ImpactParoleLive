@@ -1446,6 +1446,8 @@ Fonctions :
 
 **REQ-POLL-002** — Le module devra permettre à l'équipe de poser une question à l'assemblée, de recueillir les réponses depuis les téléphones des participants, puis d'afficher les résultats sous forme visuelle sur l'écran de projection.
 
+> 🟡 **Module Sondages — base fonctionnelle hors-ligne livrée (2026-06-16, ACT-059).** Onglet **Sondages** : créer/éditer un sondage (question + options), ouvrir/fermer, saisir/agréger les votes, **résultats en barres** et **projection** plein écran (`kind:'poll'`). Logique de dépouillement pure et testée ([polls.ts](src/renderer/src/lib/polls.ts)). **Reste pour la V2 complète** : le **vote des fidèles par QR code** (backend de votes temps réel §23.3), l'export CSV/JSON et la modération des réponses libres.
+
 ### 12.1. Objectifs du module
 
 Le module sondage devra permettre de :
