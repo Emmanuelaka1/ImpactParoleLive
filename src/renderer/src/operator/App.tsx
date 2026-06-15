@@ -3,6 +3,7 @@ import { api } from '@/lib/api'
 import { paginate, pageReference } from '@/lib/pagination'
 import { addToDeroule, updateDerouleItem } from '@/lib/deroule'
 import { LangContext, toLang, translate, type Lang } from '@/lib/i18n'
+import { applyTheme } from '@/lib/theme'
 import type { VerseLine, ProjectionPayload } from '@shared/types'
 import type { Slide, Stage } from './stage'
 import BibleScreen from './screens/BibleScreen'
@@ -109,14 +110,16 @@ export default function App(): JSX.Element {
   const registerPilotVideo = useCallback((el: HTMLVideoElement | null) => { pilotVidRef.current = el }, [])
   const [day, setDay] = useState('')
   const [uiLang, setUiLang] = useState<Lang>('fr')
+  const [theme, setTheme] = useState('Studio')
   const t = (key: string): string => translate(uiLang, key)
   const lang = uiLang.toUpperCase()
   const clock = useClock()
 
   useEffect(() => {
     api.service.current().then((s) => setDay(`${s.title} · ${s.date}`))
-    api.settings.get().then((s) => setUiLang(toLang(s.appLanguage)))
+    api.settings.get().then((s) => { setUiLang(toLang(s.appLanguage)); setTheme(s.theme) })
   }, [])
+  useEffect(() => applyTheme(theme), [theme])
 
   /** Projette la page `idx` d'un passage paginé (et reflète dans le moniteur live). */
   const showPage = (p: { pages: VerseLine[][]; reference: string; emphasis?: string[]; emphasisColor?: string }, idx: number): void => {
@@ -362,7 +365,7 @@ export default function App(): JSX.Element {
           {tab === 'deroule' && <DerouleScreen stage={stage} refreshKey={derouleRev} />}
           {tab === 'minuteurs' && <MinuteursScreen stage={stage} />}
           {tab === 'projection' && <ProjectionScreen stage={stage} live={live} />}
-          {tab === 'parametres' && <ParametresScreen onSaved={(st) => setUiLang(toLang(st.appLanguage))} />}
+          {tab === 'parametres' && <ParametresScreen onSaved={(st) => { setUiLang(toLang(st.appLanguage)); setTheme(st.theme) }} onThemeChange={setTheme} />}
 
           <div className="mon">
             <div>

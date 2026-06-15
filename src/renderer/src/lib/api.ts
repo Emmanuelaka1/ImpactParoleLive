@@ -9,6 +9,7 @@ import type {
   SongCollection,
   MediaItem,
   MediaPatch,
+  ProjectionBackground,
   DerouleItem,
   AppSettingsView
 } from '@shared/types'
@@ -201,6 +202,7 @@ function mockChapterVerses(bookId: number, chapter: number): VerseResult[] {
 function createBrowserMock(): Api {
   const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('ipl-projection') : null
   const ctrlChannel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('ipl-control') : null
+  const bgChannel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('ipl-bg') : null
   return {
     bible: {
       versions: async () => VERSIONS,
@@ -367,6 +369,12 @@ function createBrowserMock(): Api {
         const handler = (e: MessageEvent): void => cb(e.data)
         ctrlChannel?.addEventListener('message', handler)
         return () => ctrlChannel?.removeEventListener('message', handler)
+      },
+      setBackground: async (bg: ProjectionBackground) => { bgChannel?.postMessage(bg) },
+      onBackground: (cb) => {
+        const handler = (e: MessageEvent): void => cb(e.data as ProjectionBackground)
+        bgChannel?.addEventListener('message', handler)
+        return () => bgChannel?.removeEventListener('message', handler)
       }
     },
     screens: {

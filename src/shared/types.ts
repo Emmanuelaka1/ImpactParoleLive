@@ -125,6 +125,13 @@ export interface AppSettingsView {
   mediaFolder: string
 }
 
+/** Fond d'image/vidéo + voile de lisibilité appliqués derrière le texte projeté (§15.1, REQ-DISP-001/002). */
+export interface ProjectionBackground {
+  src?: string // media:// d'une image/vidéo ; absent = pas de fond
+  mediaType?: 'image' | 'video'
+  scrim: number // opacité du voile sombre (0–1)
+}
+
 /** Commande de contrôle de la vidéo projetée (opérateur → fenêtre de projection). */
 export interface VideoControl {
   action: 'toggle' | 'play' | 'pause' | 'stop' | 'mute' | 'volume' | 'loop' | 'seek'

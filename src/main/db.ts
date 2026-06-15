@@ -88,6 +88,9 @@ export function initDb(): DatabaseSync {
 function migrate(): void {
   const cols = db.prepare('PRAGMA table_info(service_items)').all() as unknown as { name: string }[]
   if (!cols.some((c) => c.name === 'payload')) db.exec('ALTER TABLE service_items ADD COLUMN payload TEXT')
+  // Thème actif (persistance par nom — §15)
+  const aset = db.prepare('PRAGMA table_info(app_settings)').all() as unknown as { name: string }[]
+  if (!aset.some((c) => c.name === 'active_theme')) db.exec("ALTER TABLE app_settings ADD COLUMN active_theme TEXT DEFAULT 'Studio'")
   // Recueils de chants (ajoutés après coup → bases antérieures)
   db.exec(`
     CREATE TABLE IF NOT EXISTS song_collections (
@@ -431,18 +434,18 @@ export function currentDeroule(): DerouleItem[] {
 export function getSettingsView(): AppSettingsView {
   const s = db
     .prepare(
-      `SELECT a.app_language, a.default_bible_language, a.media_folder_path, v.code AS version
+      `SELECT a.app_language, a.default_bible_language, a.media_folder_path, a.active_theme, v.code AS version
        FROM app_settings a LEFT JOIN bible_versions v ON v.id = a.default_bible_version_id
        WHERE a.id = 1`
     )
     .get() as
-    | { app_language: string; default_bible_language: string; media_folder_path: string | null; version: string | null }
+    | { app_language: string; default_bible_language: string; media_folder_path: string | null; active_theme: string | null; version: string | null }
     | undefined
   return {
     appLanguage: s?.app_language ?? 'fr',
     bibleLanguage: s?.default_bible_language ?? 'fr',
     defaultVersion: s?.version ?? 'LSG',
-    theme: 'Studio',
+    theme: s?.active_theme ?? 'Studio',
     projectionScreen: 'Écran 2 (1920×1080)',
     returnScreen: null,
     mediaFolder: s?.media_folder_path ?? '…/ImpactParoleLive/medias'
@@ -566,9 +569,11 @@ export function saveDeroule(items: DerouleItem[]): void {
 export function saveSettings(patch: Partial<AppSettingsView>): AppSettingsView {
   const cur = getSettingsView()
   const next = { ...cur, ...patch }
+  // app_language/default_bible_language sont contraints à 'fr'/'en' → on normalise.
+  const lang = (v: string): string => (/^en|eng|angl/i.test(v) ? 'en' : 'fr')
   db.prepare(
-    "UPDATE app_settings SET app_language=?, default_bible_language=?, media_folder_path=?, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=1"
-  ).run(next.appLanguage, next.bibleLanguage, next.mediaFolder)
+    "UPDATE app_settings SET app_language=?, default_bible_language=?, media_folder_path=?, active_theme=?, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=1"
+  ).run(lang(next.appLanguage), lang(next.bibleLanguage), next.mediaFolder, next.theme)
   return getSettingsView()
 }
 

@@ -1853,6 +1853,8 @@ Décompteur
 
 L'application devra permettre de créer des thèmes d'affichage.
 
+> ✅ **Thèmes appliqués V1** : 4 thèmes (**Studio / Aurora / Daylight / Sanctuary**) restylent réellement l'interface **et** la fenêtre de projection via des **variables CSS** ([theme.ts](src/renderer/src/lib/theme.ts), `applyTheme`/`resolveTheme`). Bascule **en direct** depuis Paramètres et **persistance** (`app_settings.active_theme`). Les options fines de thème (police/marges/ombre/position par type de contenu) restent un enrichissement progressif.
+
 Options :
 
 - police ;
@@ -1886,8 +1888,8 @@ Thème texte blanc
 
 Ces fonctionnalités s'appliquent à tout contenu textuel projeté (versets, chants, annonces, minuteurs).
 
-- **REQ-DISP-001** — l'application devra permettre d'utiliser une **image (ou vidéo) de fond** derrière le texte projeté, définissable au niveau du thème **et** surchargeable par élément du déroulé.
-- **REQ-DISP-002** — un **voile de lisibilité** (calque sombre semi-opaque, opacité réglable) devra pouvoir être appliqué au-dessus du fond pour garantir le contraste du texte sur image (conforme WCAG AA, §21.8). Un léger contour/ombre de texte complète la lisibilité.
+- **REQ-DISP-001** — l'application devra permettre d'utiliser une **image (ou vidéo) de fond** derrière le texte projeté, définissable au niveau du thème **et** surchargeable par élément du déroulé. ✅ implémenté V1 — sélecteur de **fond de projection** (images de la médiathèque) dans l'écran Projection, **diffusé en direct** à la fenêtre de projection (IPC `projection:background` / `ProjectionBackground`) ; rendu derrière tout texte (verset/chant/texte/accueil). *(Surcharge par élément de déroulé = enrichissement.)*
+- **REQ-DISP-002** — un **voile de lisibilité** (calque sombre semi-opaque, opacité réglable) devra pouvoir être appliqué au-dessus du fond pour garantir le contraste du texte sur image (conforme WCAG AA, §21.8). Un léger contour/ombre de texte complète la lisibilité. ✅ implémenté V1 — **curseur de voile 0–100 %** appliqué en direct (opacité du `.pscrim` côté projection).
 - **REQ-DISP-003** — l'opérateur devra pouvoir **mettre des mots en valeur** dans le texte projeté : sélection **dans l'aperçu** (clic sur un mot, **Maj+clic pour une phrase** contiguë) après activation de « Mettre en valeur ». La sélection est **positionnelle** — elle vise le mot **précis** cliqué et **ne surligne pas les autres occurrences identiques**. La **couleur** du surlignage est **choisie** par l'opérateur (palette). ✅ implémenté V1 — l'emphase est portée par le payload (`emphasis[]` = clés de position `verset:index`, + `emphasisColor`) et **compatible versets et chants** (passages multi-versets, badges, pagination) ; visible à l'identique sur le moniteur « en direct ».
 - **REQ-DISP-004** — le fond et l'emphase sont une **couche d'affichage** : ils ne modifient jamais le texte biblique source (cohérent avec §7.6). Ils sont rattachés à l'élément projeté (`service_items`) ou au thème, **pas** à la table `bible_verses`.
 - **REQ-DISP-005** — la projection devra **ajuster automatiquement la taille du texte** pour qu'un passage (versets **ou chant**) tienne entièrement à l'écran sans être tronqué (réduction de la police jusqu'à une taille minimale lisible, recalcul au redimensionnement). ✅ implémenté V1.

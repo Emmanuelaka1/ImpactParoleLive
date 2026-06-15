@@ -215,6 +215,9 @@ function registerIpc(): void {
   ipcMain.handle('projection:control', (_e, cmd) => {
     projectionWindows().forEach((w) => w.webContents.send('projection:control', cmd))
   })
+  ipcMain.handle('projection:background', (_e, bg) => {
+    projectionWindows().forEach((w) => w.webContents.send('projection:background', bg))
+  })
   ipcMain.handle('screens:list', () => listDisplays())
   ipcMain.handle('screens:setProjection', (_e, displayId: number) => {
     const d = screen.getAllDisplays().find((x) => x.id === displayId)

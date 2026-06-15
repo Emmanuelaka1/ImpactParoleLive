@@ -5,6 +5,7 @@ import type {
   VerseResult,
   VerseComparison,
   VideoControl,
+  ProjectionBackground,
   DisplayInfo,
   ProjectionPayload,
   Song,
@@ -84,6 +85,13 @@ const api = {
       const handler = (_e: unknown, cmd: VideoControl): void => cb(cmd)
       ipcRenderer.on('projection:control', handler)
       return () => ipcRenderer.removeListener('projection:control', handler)
+    },
+    // Fond d'image/voile (opérateur → projection)
+    setBackground: (bg: ProjectionBackground): Promise<void> => ipcRenderer.invoke('projection:background', bg),
+    onBackground: (cb: (bg: ProjectionBackground) => void): (() => void) => {
+      const handler = (_e: unknown, bg: ProjectionBackground): void => cb(bg)
+      ipcRenderer.on('projection:background', handler)
+      return () => ipcRenderer.removeListener('projection:background', handler)
     }
   },
   screens: {

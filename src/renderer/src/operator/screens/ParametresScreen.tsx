@@ -5,7 +5,7 @@ import { useT, toLang } from '@/lib/i18n'
 
 const THEMES = ['Studio', 'Aurora', 'Daylight', 'Sanctuary']
 
-export default function ParametresScreen({ onSaved }: { onSaved?: (s: AppSettingsView) => void }): JSX.Element {
+export default function ParametresScreen({ onSaved, onThemeChange }: { onSaved?: (s: AppSettingsView) => void; onThemeChange?: (theme: string) => void }): JSX.Element {
   const t = useT()
   const [s, setS] = useState<AppSettingsView | null>(null)
   const [versions, setVersions] = useState<BibleVersion[]>([])
@@ -34,20 +34,17 @@ export default function ParametresScreen({ onSaved }: { onSaved?: (s: AppSetting
     setMsg(r.message)
     setTimeout(() => setMsg(''), 5000)
   }
-  // Valeur normalisée pour les sélecteurs de langue (stockage 'Français'/'English').
-  const langVal = (v: string): string => (toLang(v) === 'en' ? 'English' : 'Français')
-
   return (
     <div className="card">
       <div className="sectitle">{t('set.langBible')}</div>
       <div className="frow"><div className="lb">{t('set.appLang')}</div>
-        <select className="fselect" value={langVal(s.appLanguage)} onChange={(e) => set({ appLanguage: e.target.value })}>
-          <option value="Français">{t('common.french')}</option><option value="English">{t('common.english')}</option>
+        <select className="fselect" value={toLang(s.appLanguage)} onChange={(e) => set({ appLanguage: e.target.value })}>
+          <option value="fr">{t('common.french')}</option><option value="en">{t('common.english')}</option>
         </select>
       </div>
       <div className="frow"><div className="lb">{t('set.bibleLang')}</div>
-        <select className="fselect" value={langVal(s.bibleLanguage)} onChange={(e) => set({ bibleLanguage: e.target.value })}>
-          <option value="Français">{t('common.french')}</option><option value="English">{t('common.english')}</option>
+        <select className="fselect" value={toLang(s.bibleLanguage)} onChange={(e) => set({ bibleLanguage: e.target.value })}>
+          <option value="fr">{t('common.french')}</option><option value="en">{t('common.english')}</option>
         </select>
       </div>
       <div className="frow"><div className="lb">{t('set.defaultVersion')}</div>
@@ -61,7 +58,7 @@ export default function ParametresScreen({ onSaved }: { onSaved?: (s: AppSetting
 
       <div className="sectitle">{t('set.display')}</div>
       <div className="frow"><div className="lb">{t('set.theme')}<small>{t('set.themeHint')}</small></div>
-        <select className="fselect" value={s.theme} onChange={(e) => set({ theme: e.target.value })}>
+        <select className="fselect" value={s.theme} onChange={(e) => { set({ theme: e.target.value }); onThemeChange?.(e.target.value) }}>
           {THEMES.map((th) => <option key={th}>{th}</option>)}
         </select>
       </div>

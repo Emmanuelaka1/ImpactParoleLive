@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { ProjectionPayload } from '@shared/types'
+import type { ProjectionPayload, ProjectionBackground } from '@shared/types'
 import { api } from '@/lib/api'
+import { applyTheme } from '@/lib/theme'
 
 /** Met en valeur les mots par position (clé `<vid>:<index>`) — couche d'affichage (§15.1). */
 function renderVerse(text: string, vid: number, emphasis?: Set<string>): React.ReactNode {
@@ -12,7 +13,10 @@ function renderVerse(text: string, vid: number, emphasis?: Set<string>): React.R
 
 export default function Projection(): JSX.Element {
   const [payload, setPayload] = useState<ProjectionPayload | null>(null)
+  const [bg, setBg] = useState<ProjectionBackground>({ scrim: 0.45 })
   useEffect(() => api.projection.onUpdate(setPayload), [])
+  useEffect(() => api.projection.onBackground(setBg), [])
+  useEffect(() => { void api.settings.get().then((s) => applyTheme(s.theme)) }, [])
 
   // Auto-ajustement : réduit la taille du texte (verset, chant, texte) pour que tout
   // tienne à l'écran sans être tronqué ; recalcul au redimensionnement.
@@ -69,6 +73,7 @@ export default function Projection(): JSX.Element {
   const kind = payload?.kind ?? 'welcome'
   const cls = kind === 'black' ? 'pscreen black' : kind === 'blank' ? 'pscreen blank' : 'pscreen'
   const showScrim = kind !== 'black' && kind !== 'blank' && kind !== 'image'
+  const hasTextBg = !!bg.src && showScrim // fond d'image derrière le texte (§15.1)
 
   return (
     <div className={cls}>
@@ -81,9 +86,17 @@ export default function Projection(): JSX.Element {
       ) : payload?.kind === 'image' ? (
         <div className="pbg" style={{ background: payload.color ?? '#0e1019' }} />
       ) : kind !== 'black' ? (
-        <div className="pbg" />
+        hasTextBg ? (
+          bg.mediaType === 'video' ? (
+            <video className="pbg pmedia" src={bg.src} autoPlay loop muted playsInline />
+          ) : (
+            <img className="pbg pmedia" src={bg.src} alt="" />
+          )
+        ) : (
+          <div className="pbg" />
+        )
       ) : null}
-      {showScrim && <div className="pscrim" />}
+      {showScrim && <div className="pscrim" style={hasTextBg ? { opacity: bg.scrim } : undefined} />}
 
       {(kind === 'welcome' || kind === 'clear' || payload == null) && (
         <div className="pc"><div className="pwelcome">Bienvenue<small>Que la grâce et la paix vous soient données</small></div></div>
