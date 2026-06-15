@@ -8,6 +8,7 @@ import {
   searchVerses,
   listBooks,
   listChapterVerses,
+  compareVerses,
   listSongs,
   getSong,
   listMedia,
@@ -121,6 +122,7 @@ function registerIpc(): void {
   ipcMain.handle('bible:chapterVerses', (_e, versionId: number, bookId: number, chapter: number) =>
     listChapterVerses(versionId, bookId, chapter)
   )
+  ipcMain.handle('bible:compare', (_e, query: string) => compareVerses(query))
   ipcMain.handle('bible:import', async (): Promise<ActionResult> => {
     const res = await dialog.showOpenDialog({ title: 'Importer une Bible (JSON)', properties: ['openFile'], filters: [{ name: 'JSON', extensions: ['json'] }] })
     if (res.canceled || !res.filePaths[0]) return { ok: false, message: 'Import annulé.' }

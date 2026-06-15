@@ -180,6 +180,14 @@ button { font-family: inherit; color: inherit; cursor: pointer; }
 .tagchips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .tagchip { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--line); background: rgba(255,255,255,.03); color: var(--muted); }
 .tagchip i { font-size: 12px; opacity: .7; }
+.cmp { margin-top: 10px; }
+.cmp-h { font-weight: 600; color: var(--text); margin: 12px 0 6px; display: flex; align-items: center; gap: 8px; }
+.cmp-row { display: grid; grid-template-columns: 52px 1fr auto; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); }
+.cmp-v { font-size: 11px; font-weight: 700; text-align: center; padding: 3px 0; border-radius: 6px; background: rgba(255,255,255,.05); color: var(--muted); }
+.cmp-v[data-lang="en"] { color: var(--accent2); }
+.cmp-v[data-lang="fr"] { color: var(--accent); }
+.cmp-t { font-size: 14px; line-height: 1.45; }
+.btn.ic { padding: 6px 8px; }
 
 /* ---------- minuteurs ---------- */
 .big-timer { font-family: var(--mono); font-size: 58px; font-weight: 500; letter-spacing: 1px; text-align: center; margin: 10px 0; }

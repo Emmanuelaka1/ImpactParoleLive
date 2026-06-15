@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { BibleVersion, VerseResult, DerouleItem, ProjectionPayload } from '@shared/types'
+import type { BibleVersion, VerseResult, VerseComparison, DerouleItem, ProjectionPayload } from '@shared/types'
 import { api } from '@/lib/api'
 import { refRange } from '@/lib/verses'
 import { addToDeroule } from '@/lib/deroule'
@@ -12,9 +12,10 @@ const sup = (n: number): string => String(n).split('').map((d) => '⁰¹²³⁴�
 export default function BibleScreen({ stage }: { stage: Stage }): JSX.Element {
   const [versions, setVersions] = useState<BibleVersion[]>([])
   const [active, setActive] = useState<number | null>(null)
-  const [mode, setMode] = useState<'search' | 'browse'>('search')
+  const [mode, setMode] = useState<'search' | 'browse' | 'compare'>('search')
   const [query, setQuery] = useState('Jean 3:16')
   const [results, setResults] = useState<VerseResult[]>([])
+  const [comparison, setComparison] = useState<VerseComparison[]>([])
   const [deroule, setDeroule] = useState<DerouleItem[]>([])
   const [flash, setFlash] = useState('')
   const addDer = (label: string, payload: ProjectionPayload): void => {
@@ -38,6 +39,18 @@ export default function BibleScreen({ stage }: { stage: Stage }): JSX.Element {
     return () => clearTimeout(id)
   }, [query, active, mode])
 
+  useEffect(() => {
+    if (mode !== 'compare') return
+    const id = setTimeout(() => api.bible.compare(query).then(setComparison), 200)
+    return () => clearTimeout(id)
+  }, [query, mode])
+
+  /** Projette un verset d'une version donnée (depuis la comparaison). */
+  const projectOne = (reference: string, code: string, text: string): void => {
+    const title = `${reference} · ${code}`
+    stage.go({ kind: 'verse', text, reference: title }, { title, text })
+  }
+
   // Versets d'un même chapitre (référence type "Jean 3:16-19" ou "Jean 3:16;18;20") → projection groupée possible.
   const multi =
     results.length > 1 && results.every((r) => r.book === results[0].book && r.chapter === results[0].chapter)
@@ -57,11 +70,36 @@ export default function BibleScreen({ stage }: { stage: Stage }): JSX.Element {
         <div className="seg">
           <button className={mode === 'search' ? 'on' : ''} onClick={() => setMode('search')}><i className="ti ti-search" /> Recherche</button>
           <button className={mode === 'browse' ? 'on' : ''} onClick={() => setMode('browse')}><i className="ti ti-books" /> Parcourir</button>
+          <button className={mode === 'compare' ? 'on' : ''} onClick={() => setMode('compare')}><i className="ti ti-columns" /> Comparer</button>
         </div>
       </div>
 
       {mode === 'browse' ? (
         active != null && <BibleBrowser versionId={active} stage={stage} />
+      ) : mode === 'compare' ? (
+        <div className="card">
+          <div className="ch"><i className="ti ti-columns" /> Comparer un verset entre versions</div>
+          <div className="search">
+            <i className="ti ti-search" />
+            <input autoFocus value={query} placeholder="Référence d'un verset (ex. Jean 3:16)" onChange={(e) => setQuery(e.target.value)} />
+          </div>
+          {comparison.length === 0 ? (
+            <div className="empty">Saisis la référence d'un verset (ex. « Jean 3:16 ») pour le comparer dans toutes les versions.</div>
+          ) : (
+            comparison.map((c) => (
+              <div className="cmp" key={c.reference}>
+                <div className="cmp-h">{c.reference} <span className="badge">{c.rows.length} versions</span></div>
+                {c.rows.map((row) => (
+                  <div className="cmp-row" key={row.versionCode}>
+                    <span className="cmp-v" data-lang={row.language} title={row.language === 'en' ? 'Anglais' : 'Français'}>{row.versionCode}</span>
+                    <span className="cmp-t">{row.text}</span>
+                    <button className="btn ic" title="Projeter cette version" onClick={() => projectOne(c.reference, row.versionCode, row.text)}><i className="ti ti-player-play" /></button>
+                  </div>
+                ))}
+              </div>
+            ))
+          )}
+        </div>
       ) : (
         <div className="grid2">
           <div className="card">

@@ -20,6 +20,19 @@ export interface VerseLine {
   text: string
 }
 
+/** Texte d'un verset dans une version donnée (comparaison de versions, §5.4). */
+export interface VerseVersionText {
+  versionCode: string
+  language: string
+  text: string
+}
+
+/** Un verset comparé à travers plusieurs versions. */
+export interface VerseComparison {
+  reference: string
+  rows: VerseVersionText[]
+}
+
 /** Livre d'une version, pour le navigateur (grille colorée par section). */
 export interface BibleBook {
   id: number

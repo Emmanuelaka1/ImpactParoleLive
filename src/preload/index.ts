@@ -3,6 +3,7 @@ import type {
   BibleVersion,
   BibleBook,
   VerseResult,
+  VerseComparison,
   VideoControl,
   DisplayInfo,
   ProjectionPayload,
@@ -25,6 +26,7 @@ const api = {
     books: (versionId?: number): Promise<BibleBook[]> => ipcRenderer.invoke('bible:books', versionId),
     chapterVerses: (versionId: number, bookId: number, chapter: number): Promise<VerseResult[]> =>
       ipcRenderer.invoke('bible:chapterVerses', versionId, bookId, chapter),
+    compare: (query: string): Promise<VerseComparison[]> => ipcRenderer.invoke('bible:compare', query),
     import: (): Promise<ActionResult> => ipcRenderer.invoke('bible:import')
   },
   service: {

@@ -2,6 +2,7 @@ import type {
   BibleVersion,
   BibleBook,
   VerseResult,
+  VerseComparison,
   ProjectionPayload,
   Song,
   SongDetail,
@@ -206,6 +207,19 @@ function createBrowserMock(): Api {
       search: async (q: string) => mockSearch(q),
       books: async () => BOOKS,
       chapterVerses: async (_versionId: number, bookId: number, chapter: number) => mockChapterVerses(bookId, chapter),
+      compare: async (query: string): Promise<VerseComparison[]> => {
+        const ref = query.trim().match(/^\s*([1-3]?\s?[\p{L}]+)\s+(\d+)(?:\s*[:.]\s*([\d;,\s–-]+))?\s*$/u)
+        if (!ref) return []
+        const b = norm(ref[1]); const ch = Number(ref[2])
+        const verses = ref[3] ? parseVerseSpec(ref[3]) : [1]
+        const out: VerseComparison[] = []
+        for (const vn of verses.length ? verses : [1]) {
+          const hit = DEMO.find((v) => norm(v.book).startsWith(b) && v.chapter === ch && v.verse === vn)
+          if (!hit) continue
+          out.push({ reference: `${hit.book} ${ch}:${vn}`, rows: VERSIONS.map((ver) => ({ versionCode: ver.code, language: ver.language, text: hit.text })) })
+        }
+        return out
+      },
       import: async () => ({ ok: false, message: "Import de Bible disponible dans l'app Electron (fichier OSIS/Zefania/JSON)." })
     },
     service: {

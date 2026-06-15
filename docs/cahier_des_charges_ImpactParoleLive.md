@@ -308,7 +308,7 @@ L'application devra permettre de :
 
 ### 5.4. Comparaison de versions
 
-**REQ-BIB-023** — L'application devra permettre de comparer un même verset dans plusieurs versions.
+**REQ-BIB-023** — L'application devra permettre de comparer un même verset dans plusieurs versions. ✅ implémenté V1 — onglet **« Comparer »** : la référence est résolue dans la version par défaut puis le verset est récupéré dans **toutes les versions actives** via le **livre canonique** (noms FR/EN unifiés). `compareVerses` / `bible:compare`.
 
 Exemple :
 
@@ -320,7 +320,7 @@ John 3:16 — KJV
 John 3:16 — NLT
 ```
 
-**REQ-BIB-024** — La comparaison pourra être affichée dans l'interface opérateur. La projection comparative pourra être optionnelle.
+**REQ-BIB-024** — La comparaison pourra être affichée dans l'interface opérateur. La projection comparative pourra être optionnelle. ✅ implémenté V1 — tableau dans l'opérateur (code version coloré FR/EN + texte) ; **projection à la demande** de n'importe quelle version (bouton ▶ par ligne).
 
 ### 5.5. Navigateur de livres (parcourir)
 

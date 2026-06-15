@@ -8,6 +8,8 @@ import type {
   BibleVersion,
   BibleBook,
   VerseResult,
+  VerseComparison,
+  VerseVersionText,
   Song,
   SongDetail,
   SongSection,
@@ -243,6 +245,50 @@ export function listChapterVerses(versionId: number, bookId: number, chapter: nu
     )
     .all(versionId, bookId, chapter) as unknown as Row[]
   return rows.map(toResult)
+}
+
+/**
+ * Compare un même verset à travers toutes les versions actives (§5.4, REQ-BIB-023).
+ * La référence est résolue dans la version par défaut, puis les versets correspondants
+ * sont récupérés dans chaque version via le livre canonique (noms FR/EN unifiés).
+ */
+export function compareVerses(query: string): VerseComparison[] {
+  const vId = defaultVersionId()
+  const m = query.trim().match(/^\s*((?:[1-3]\s?)?[\p{L}].*?)\s+(\d+)(?:\s*[:.]\s*([\d;,\s–-]+))?\s*$/u)
+  if (!m) return []
+  const bookTok = normalize(m[1])
+  const chapter = Number(m[2])
+  const parsed = m[3] ? parseVerseSpec(m[3]) : []
+  const verses = parsed.length ? parsed : [1] // chapitre sans verset → 1er verset par défaut
+
+  const book = db
+    .prepare(
+      `SELECT canonical_book_id AS canon, name FROM bible_books
+       WHERE version_id = ? AND (lower(name) LIKE ? OR lower(short_name) LIKE ?)
+       ORDER BY length(name) LIMIT 1`
+    )
+    .get(vId, bookTok + '%', bookTok + '%') as { canon: number; name: string } | undefined
+  if (!book) return []
+
+  const rows = db
+    .prepare(
+      `SELECT ver.code AS code, ver.language AS language, v.verse AS verse, v.text AS text
+       FROM bible_verses v JOIN bible_books b ON b.id = v.book_id
+       JOIN bible_versions ver ON ver.id = v.version_id
+       WHERE b.canonical_book_id = ? AND v.chapter = ? AND v.verse IN (${verses.map(() => '?').join(',')}) AND ver.is_active = 1
+       ORDER BY v.verse, ver.language DESC, ver.code`
+    )
+    .all(book.canon, chapter, ...verses) as unknown as { code: string; language: string; verse: number; text: string }[]
+
+  const byVerse = new Map<number, VerseVersionText[]>()
+  for (const r of rows) {
+    const list = byVerse.get(r.verse) ?? []
+    list.push({ versionCode: r.code, language: r.language, text: r.text })
+    byVerse.set(r.verse, list)
+  }
+  return [...byVerse.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([n, rws]) => ({ reference: `${book.name} ${chapter}:${n}`, rows: rws }))
 }
 
 /** Recherche : référence d'abord, sinon plein texte FTS5 (insensible aux accents). */
