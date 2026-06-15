@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '@/lib/api'
 import { paginate, pageReference } from '@/lib/pagination'
 import { addToDeroule, updateDerouleItem } from '@/lib/deroule'
+import { LangContext, toLang, translate, type Lang } from '@/lib/i18n'
 import type { VerseLine, ProjectionPayload } from '@shared/types'
 import type { Slide, Stage } from './stage'
 import BibleScreen from './screens/BibleScreen'
@@ -107,12 +108,14 @@ export default function App(): JSX.Element {
   const pilotVidRef = useRef<HTMLVideoElement | null>(null)
   const registerPilotVideo = useCallback((el: HTMLVideoElement | null) => { pilotVidRef.current = el }, [])
   const [day, setDay] = useState('')
-  const [lang, setLang] = useState('FR')
+  const [uiLang, setUiLang] = useState<Lang>('fr')
+  const t = (key: string): string => translate(uiLang, key)
+  const lang = uiLang.toUpperCase()
   const clock = useClock()
 
   useEffect(() => {
     api.service.current().then((s) => setDay(`${s.title} · ${s.date}`))
-    api.settings.get().then((s) => setLang(/eng|^en/i.test(s.appLanguage) ? 'EN' : 'FR'))
+    api.settings.get().then((s) => setUiLang(toLang(s.appLanguage)))
   }, [])
 
   /** Projette la page `idx` d'un passage paginé (et reflète dans le moniteur live). */
@@ -315,6 +318,7 @@ export default function App(): JSX.Element {
   }
 
   return (
+    <LangContext.Provider value={uiLang}>
     <div className="op">
       <aside className="nav">
         <div className="logo">
@@ -323,17 +327,17 @@ export default function App(): JSX.Element {
         </div>
         {NAV.map((n) => (
           <button key={n.id} data-tab={n.id} className={`nitem${tab === n.id ? ' on' : ''}`} onClick={() => setTab(n.id)}>
-            <i className={`ti ${n.icon}`} /> {n.label}
+            <i className={`ti ${n.icon}`} /> {t(`nav.${n.id}`)}
           </button>
         ))}
         <div className="nspace" />
-        <div className="nuser"><div className="av">JD</div><div>Jean — opérateur</div></div>
+        <div className="nuser"><div className="av">JD</div><div>Jean — {t('app.operator')}</div></div>
       </aside>
 
       <div className="main">
         <header className="top">
           <div>
-            <div className="ttl">{NAV.find((n) => n.id === tab)?.label}</div>
+            <div className="ttl">{t(`nav.${tab}`)}</div>
             <div className="day">{day || '—'}</div>
           </div>
           <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -358,28 +362,28 @@ export default function App(): JSX.Element {
           {tab === 'deroule' && <DerouleScreen stage={stage} refreshKey={derouleRev} />}
           {tab === 'minuteurs' && <MinuteursScreen stage={stage} />}
           {tab === 'projection' && <ProjectionScreen stage={stage} live={live} />}
-          {tab === 'parametres' && <ParametresScreen />}
+          {tab === 'parametres' && <ParametresScreen onSaved={(st) => setUiLang(toLang(st.appLanguage))} />}
 
           <div className="mon">
             <div>
-              <div className="mh"><i className="ti ti-eye" /> Aperçu
+              <div className="mh"><i className="ti ti-eye" /> {t('mon.preview')}
                 {preview && (
                   <span className="prevacts">
                     <button
                       className={`hlbtn${emphMode ? ' on' : ''}`}
                       onClick={() => setEmphMode((e) => !e)}
                       title="Mettre des mots en valeur : active, puis clique les mots dans l'aperçu"
-                    ><i className="ti ti-highlight" /> Mettre en valeur</button>
+                    ><i className="ti ti-highlight" /> {t('mon.emphasize')}</button>
                     {editingDerouleId != null ? (
-                      <button className="hlbtn save" onClick={updatePreviewInDeroule} title="Enregistrer l'emphase modifiée dans l'élément du déroulé"><i className="ti ti-device-floppy" /> Mettre à jour</button>
+                      <button className="hlbtn save" onClick={updatePreviewInDeroule} title="Enregistrer l'emphase modifiée dans l'élément du déroulé"><i className="ti ti-device-floppy" /> {t('mon.update')}</button>
                     ) : (
-                      <button className="hlbtn" onClick={addPreviewToDeroule} title="Ajouter l'aperçu (avec l'emphase) au déroulé"><i className="ti ti-list-check" /> + Déroulé</button>
+                      <button className="hlbtn" onClick={addPreviewToDeroule} title="Ajouter l'aperçu (avec l'emphase) au déroulé"><i className="ti ti-list-check" /> {t('mon.toDeroule')}</button>
                     )}
                   </span>
                 )}
               </div>
               <div className={`slidebox${emphMode ? ' emph' : ''}`} style={{ '--emph': emphColor } as React.CSSProperties}>
-                {preview ? <SlideBox slide={preview} emphasis={emphasis} onToggle={emphMode ? toggleToken : undefined} /> : (<div className="sm">— sélectionne un contenu —</div>)}
+                {preview ? <SlideBox slide={preview} emphasis={emphasis} onToggle={emphMode ? toggleToken : undefined} /> : (<div className="sm">{t('mon.previewEmpty')}</div>)}
               </div>
               {flash ? (
                 <div className="hlhint ok"><i className="ti ti-check" /> {flash}</div>
@@ -395,7 +399,7 @@ export default function App(): JSX.Element {
               ) : null}
             </div>
             <div>
-              <div className="mh"><span className="dot" /> En direct
+              <div className="mh"><span className="dot" /> {t('mon.live')}
                 {paged && paged.pages.length > 1 && (
                   <span className="monpage">
                     <button className="iconbtn" onClick={() => flipPage(-1)} disabled={paged.idx === 0} title="Page précédente (PageUp)"><i className="ti ti-chevron-left" /></button>
@@ -414,7 +418,7 @@ export default function App(): JSX.Element {
                 )}
               </div>
               <div className="slidebox" style={{ '--emph': live?.emphasisColor ?? EMPH_COLORS[0] } as React.CSSProperties}>
-                {live ? <SlideBox slide={live} emphasis={live.emphasis ? new Set(live.emphasis) : undefined} /> : (<div className="sm">— rien projeté —</div>)}
+                {live ? <SlideBox slide={live} emphasis={live.emphasis ? new Set(live.emphasis) : undefined} /> : (<div className="sm">{t('mon.nothing')}</div>)}
               </div>
             </div>
           </div>
@@ -440,5 +444,6 @@ export default function App(): JSX.Element {
         </footer>
       </div>
     </div>
+    </LangContext.Provider>
   )
 }

@@ -1763,6 +1763,8 @@ Swahili
 - aide utilisateur ;
 - interface opérateur.
 
+> ✅ **Infrastructure i18n FR/EN livrée V1** : [i18n.ts](src/renderer/src/lib/i18n.ts) (dictionnaire bilingue `DICT`, `LangContext`, hook `useT`, `toLang`) ; **bascule réactive sans redémarrage** depuis Paramètres (`onSaved` → `setUiLang`). **Traduits** : navigation, barre supérieure, moniteurs Aperçu/En direct, écran **Paramètres** (vérifié : FR Chants/Médias/Déroulé… → EN Songs/Media/Service plan/Settings). Les libellés profonds des écrans (Bible/Chants/Médias…) se migrent **incrémentalement** via les mêmes clés `t('…')` — chantier de complétion progressif.
+
 ### 13.3. Indépendance des langues
 
 **REQ-I18N-004** — La langue de l'application devra être indépendante de la langue biblique.

@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react'
 import type { AppSettingsView, BibleVersion, DisplayInfo } from '@shared/types'
 import { api } from '@/lib/api'
+import { useT, toLang } from '@/lib/i18n'
 
 const THEMES = ['Studio', 'Aurora', 'Daylight', 'Sanctuary']
 
-export default function ParametresScreen(): JSX.Element {
+export default function ParametresScreen({ onSaved }: { onSaved?: (s: AppSettingsView) => void }): JSX.Element {
+  const t = useT()
   const [s, setS] = useState<AppSettingsView | null>(null)
   const [versions, setVersions] = useState<BibleVersion[]>([])
   const [screens, setScreens] = useState<DisplayInfo[]>([])
@@ -17,11 +19,13 @@ export default function ParametresScreen(): JSX.Element {
     api.screens.list().then(setScreens)
   }, [])
 
-  if (!s) return <div className="empty">Chargement des paramètres…</div>
+  if (!s) return <div className="empty">{t('set.loading')}</div>
 
   const set = (patch: Partial<AppSettingsView>): void => setS({ ...s, ...patch })
   const save = async (): Promise<void> => {
-    setS(await api.settings.save(s))
+    const next = await api.settings.save(s)
+    setS(next)
+    onSaved?.(next)
     setSaved(true)
     setTimeout(() => setSaved(false), 2000)
   }
@@ -30,58 +34,60 @@ export default function ParametresScreen(): JSX.Element {
     setMsg(r.message)
     setTimeout(() => setMsg(''), 5000)
   }
+  // Valeur normalisée pour les sélecteurs de langue (stockage 'Français'/'English').
+  const langVal = (v: string): string => (toLang(v) === 'en' ? 'English' : 'Français')
 
   return (
     <div className="card">
-      <div className="sectitle">Langue &amp; Bible</div>
-      <div className="frow"><div className="lb">Langue de l'application</div>
-        <select className="fselect" value={s.appLanguage} onChange={(e) => set({ appLanguage: e.target.value })}>
-          <option>Français</option><option>English</option>
+      <div className="sectitle">{t('set.langBible')}</div>
+      <div className="frow"><div className="lb">{t('set.appLang')}</div>
+        <select className="fselect" value={langVal(s.appLanguage)} onChange={(e) => set({ appLanguage: e.target.value })}>
+          <option value="Français">{t('common.french')}</option><option value="English">{t('common.english')}</option>
         </select>
       </div>
-      <div className="frow"><div className="lb">Langue biblique par défaut</div>
-        <select className="fselect" value={s.bibleLanguage} onChange={(e) => set({ bibleLanguage: e.target.value })}>
-          <option>Français</option><option>English</option>
+      <div className="frow"><div className="lb">{t('set.bibleLang')}</div>
+        <select className="fselect" value={langVal(s.bibleLanguage)} onChange={(e) => set({ bibleLanguage: e.target.value })}>
+          <option value="Français">{t('common.french')}</option><option value="English">{t('common.english')}</option>
         </select>
       </div>
-      <div className="frow"><div className="lb">Version par défaut</div>
+      <div className="frow"><div className="lb">{t('set.defaultVersion')}</div>
         <select className="fselect" value={s.defaultVersion} onChange={(e) => set({ defaultVersion: e.target.value })}>
           {versions.map((v) => <option key={v.id}>{v.name} ({v.code})</option>)}
         </select>
       </div>
-      <div className="frow"><div className="lb">Importer une version<small>fichier JSON / OSIS d'une Bible</small></div>
-        <button className="btn" onClick={() => void run(api.bible.import)}><i className="ti ti-book-upload" /> Importer une Bible</button>
+      <div className="frow"><div className="lb">{t('set.importBible')}<small>{t('set.importBibleHint')}</small></div>
+        <button className="btn" onClick={() => void run(api.bible.import)}><i className="ti ti-book-upload" /> {t('set.importBible')}</button>
       </div>
 
-      <div className="sectitle">Affichage</div>
-      <div className="frow"><div className="lb">Thème<small>habillage de l'interface</small></div>
+      <div className="sectitle">{t('set.display')}</div>
+      <div className="frow"><div className="lb">{t('set.theme')}<small>{t('set.themeHint')}</small></div>
         <select className="fselect" value={s.theme} onChange={(e) => set({ theme: e.target.value })}>
-          {THEMES.map((t) => <option key={t}>{t}</option>)}
+          {THEMES.map((th) => <option key={th}>{th}</option>)}
         </select>
       </div>
 
-      <div className="sectitle">Écrans</div>
-      <div className="frow"><div className="lb">Fenêtre de projection</div>
+      <div className="sectitle">{t('set.screens')}</div>
+      <div className="frow"><div className="lb">{t('set.projectionScreen')}</div>
         <select className="fselect" value={s.projectionScreen} onChange={(e) => set({ projectionScreen: e.target.value })}>
           {screens.map((m) => <option key={m.id}>{m.label} ({m.width}×{m.height})</option>)}
         </select>
       </div>
-      <div className="frow"><div className="lb">Écran de retour pasteur</div>
+      <div className="frow"><div className="lb">{t('set.returnScreen')}</div>
         <button className={`tog${s.returnScreen ? '' : ' off'}`} aria-label="Bascule" onClick={() => set({ returnScreen: s.returnScreen ? null : 'Moniteur 3' })} />
       </div>
 
-      <div className="sectitle">Dossiers &amp; données</div>
-      <div className="frow"><div className="lb">Dossier médias</div><div className="sel" style={{ maxWidth: 340 }}>{s.mediaFolder} <i className="ti ti-folder" /></div></div>
-      <div className="frow"><div className="lb">Sauvegarde</div>
+      <div className="sectitle">{t('set.dataFolders')}</div>
+      <div className="frow"><div className="lb">{t('set.mediaFolder')}</div><div className="sel" style={{ maxWidth: 340 }}>{s.mediaFolder} <i className="ti ti-folder" /></div></div>
+      <div className="frow"><div className="lb">{t('set.backup')}</div>
         <span style={{ display: 'flex', gap: 8 }}>
-          <button className="btn" onClick={() => void run(api.backup.create)}><i className="ti ti-download" /> Sauvegarder</button>
-          <button className="btn" onClick={() => void run(api.backup.restore)}><i className="ti ti-upload" /> Restaurer</button>
+          <button className="btn" onClick={() => void run(api.backup.create)}><i className="ti ti-download" /> {t('set.save')}</button>
+          <button className="btn" onClick={() => void run(api.backup.restore)}><i className="ti ti-upload" /> {t('set.restore')}</button>
         </span>
       </div>
 
       <div style={{ marginTop: 18, display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-        <button className="btn primary" onClick={() => void save()}><i className="ti ti-device-floppy" /> Enregistrer les paramètres</button>
-        {saved && <span style={{ color: 'var(--accent2)', fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 6 }}><i className="ti ti-check" /> Enregistré</span>}
+        <button className="btn primary" onClick={() => void save()}><i className="ti ti-device-floppy" /> {t('set.saveSettings')}</button>
+        {saved && <span style={{ color: 'var(--accent2)', fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 6 }}><i className="ti ti-check" /> {t('set.saved')}</span>}
         {msg && <span style={{ color: 'var(--muted)', fontSize: 13 }}>{msg}</span>}
       </div>
     </div>
