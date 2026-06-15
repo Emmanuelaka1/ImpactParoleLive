@@ -1,0 +1,16 @@
+node_modules/
+out/
+dist/
+coverage/
+*.tsbuildinfo
+*.log
+# Intermédiaires de build des bibles (régénérés par scripts/build-bibles.mjs → bibles/*.json.gz)
+/data/
+.DS_Store
+.env
+.env.*
+!.env.example
+*.db
+*.db-wal
+*.db-shm
+.claude/settings.local.json

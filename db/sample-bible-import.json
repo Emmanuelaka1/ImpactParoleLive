@@ -1,0 +1,10 @@
+{
+  "_comment": "Format d'import de Bible attendu par bible:import (Paramètres → Importer une Bible). 'code' doit correspondre à une version existante (bible_versions.code). 'osis' = code OSIS du livre (voir canonical_books.osis_code). Pour une version complète : ~31100 versets. Sources du domaine public : eBible.org, dépôts Zefania/SWORD.",
+  "code": "LSG",
+  "verses": [
+    { "osis": "JHN", "chapter": 3, "verse": 16, "text": "Car Dieu a tant aimé le monde qu'il a donné son Fils unique, afin que quiconque croit en lui ne périsse point, mais qu'il ait la vie éternelle." },
+    { "osis": "JHN", "chapter": 14, "verse": 6, "text": "Jésus lui dit: Je suis le chemin, la vérité, et la vie. Nul ne vient au Père que par moi." },
+    { "osis": "PSA", "chapter": 23, "verse": 1, "text": "L'Éternel est mon berger: je ne manquerai de rien." },
+    { "osis": "ROM", "chapter": 8, "verse": 28, "text": "Nous savons, du reste, que toutes choses concourent au bien de ceux qui aiment Dieu." }
+  ]
+}

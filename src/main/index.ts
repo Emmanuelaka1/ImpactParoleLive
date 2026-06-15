@@ -1,0 +1,255 @@
+import { app, BrowserWindow, screen, ipcMain, dialog, protocol } from 'electron'
+import { basename, join } from 'path'
+import { copyFileSync, readFileSync } from 'fs'
+import { serveFile } from './media'
+import {
+  initDb,
+  listVersions,
+  searchVerses,
+  listBooks,
+  listChapterVerses,
+  listSongs,
+  getSong,
+  listMedia,
+  currentDeroule,
+  getSettingsView,
+  createSong,
+  saveSong,
+  removeSong,
+  listCollections,
+  createCollection,
+  renameCollection,
+  removeCollection,
+  songsInCollection,
+  getSongCollections,
+  setSongCollections,
+  addSongToCollection,
+  reorderCollectionSongs,
+  saveDeroule,
+  saveSettings,
+  insertMedia,
+  getMediaPath,
+  getCurrentService,
+  importBible,
+  checkpoint,
+  getDbPath,
+  type ImportVerse
+} from './db'
+import type {
+  DisplayInfo,
+  ProjectionPayload,
+  SongDetail,
+  DerouleItem,
+  AppSettingsView,
+  ActionResult
+} from '../shared/types'
+
+let operatorWin: BrowserWindow | null = null
+let projectionWin: BrowserWindow | null = null
+let mirrorWins = new Map<number, BrowserWindow>()
+
+const preload = join(__dirname, '../preload/index.js')
+const rendererUrl = process.env['ELECTRON_RENDERER_URL']
+
+function loadPage(win: BrowserWindow, page: 'index' | 'projection'): void {
+  if (rendererUrl) win.loadURL(`${rendererUrl}/${page}.html`)
+  else win.loadFile(join(__dirname, `../renderer/${page}.html`))
+}
+
+function makeProjectionWindow(display: Electron.Display, fullscreen: boolean): BrowserWindow {
+  const win = new BrowserWindow({
+    x: display.bounds.x + (fullscreen ? 0 : 40),
+    y: display.bounds.y + (fullscreen ? 0 : 40),
+    width: fullscreen ? display.bounds.width : 960,
+    height: fullscreen ? display.bounds.height : 540,
+    fullscreen,
+    backgroundColor: '#06070e',
+    autoHideMenuBar: true,
+    webPreferences: { preload, sandbox: false, autoplayPolicy: 'no-user-gesture-required' }
+  })
+  loadPage(win, 'projection')
+  return win
+}
+
+function createOperatorWindow(): void {
+  operatorWin = new BrowserWindow({
+    width: 1320,
+    height: 860,
+    minWidth: 1024,
+    minHeight: 680,
+    title: 'ImpactParoleLive — Opérateur',
+    backgroundColor: '#0a0c11',
+    autoHideMenuBar: true,
+    webPreferences: { preload, sandbox: false, autoplayPolicy: 'no-user-gesture-required' }
+  })
+  loadPage(operatorWin, 'index')
+  operatorWin.on('closed', () => {
+    operatorWin = null
+    projectionWin?.close()
+    mirrorWins.forEach((w) => w.close())
+  })
+}
+
+function createProjectionWindow(): void {
+  const displays = screen.getAllDisplays()
+  const primaryId = screen.getPrimaryDisplay().id
+  const target = displays.find((d) => d.id !== primaryId) ?? displays[0]
+  projectionWin = makeProjectionWindow(target, target.id !== primaryId)
+  projectionWin.on('closed', () => (projectionWin = null))
+}
+
+function projectionWindows(): BrowserWindow[] {
+  return [projectionWin, ...mirrorWins.values()].filter((w): w is BrowserWindow => !!w && !w.isDestroyed())
+}
+
+function listDisplays(): DisplayInfo[] {
+  const primaryId = screen.getPrimaryDisplay().id
+  return screen.getAllDisplays().map((d, i) => ({
+    id: d.id,
+    label: `Moniteur ${i + 1}`,
+    width: d.size.width,
+    height: d.size.height,
+    primary: d.id === primaryId
+  }))
+}
+
+function registerIpc(): void {
+  ipcMain.handle('bible:versions', () => listVersions())
+  ipcMain.handle('bible:search', (_e, query: string, versionId?: number) => searchVerses(query, versionId))
+  ipcMain.handle('bible:books', (_e, versionId?: number) => listBooks(versionId))
+  ipcMain.handle('bible:chapterVerses', (_e, versionId: number, bookId: number, chapter: number) =>
+    listChapterVerses(versionId, bookId, chapter)
+  )
+  ipcMain.handle('bible:import', async (): Promise<ActionResult> => {
+    const res = await dialog.showOpenDialog({ title: 'Importer une Bible (JSON)', properties: ['openFile'], filters: [{ name: 'JSON', extensions: ['json'] }] })
+    if (res.canceled || !res.filePaths[0]) return { ok: false, message: 'Import annulé.' }
+    try {
+      const data = JSON.parse(readFileSync(res.filePaths[0], 'utf8')) as { code: string; verses: ImportVerse[] }
+      const n = importBible(data.code, data.verses)
+      return { ok: true, message: `${n} versets importés (${data.code}).` }
+    } catch (e) {
+      return { ok: false, message: `Échec de l'import : ${(e as Error).message}` }
+    }
+  })
+
+  ipcMain.handle('songs:list', (_e, query?: string) => listSongs(query))
+  ipcMain.handle('songs:get', (_e, id: number) => getSong(id))
+  ipcMain.handle('songs:create', (_e, title: string) => createSong(title))
+  ipcMain.handle('songs:save', (_e, song: SongDetail) => saveSong(song))
+  ipcMain.handle('songs:remove', (_e, id: number) => removeSong(id))
+  ipcMain.handle('collections:list', () => listCollections())
+  ipcMain.handle('collections:create', (_e, name: string) => createCollection(name))
+  ipcMain.handle('collections:rename', (_e, id: number, name: string) => renameCollection(id, name))
+  ipcMain.handle('collections:remove', (_e, id: number) => removeCollection(id))
+  ipcMain.handle('collections:songs', (_e, id: number) => songsInCollection(id))
+  ipcMain.handle('songs:collections', (_e, id: number) => getSongCollections(id))
+  ipcMain.handle('songs:setCollections', (_e, id: number, ids: number[]) => setSongCollections(id, ids))
+  ipcMain.handle('collections:add', (_e, collectionId: number, songId: number) => addSongToCollection(collectionId, songId))
+  ipcMain.handle('collections:reorder', (_e, collectionId: number, songIds: number[]) => reorderCollectionSongs(collectionId, songIds))
+
+  ipcMain.handle('media:list', (_e, category?: string) => listMedia(category))
+  ipcMain.handle('media:import', async () => {
+    const res = await dialog.showOpenDialog({
+      title: 'Importer des médias (images / vidéos)',
+      properties: ['openFile', 'multiSelections'],
+      filters: [
+        { name: 'Médias', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'mp4', 'webm', 'mov', 'm4v'] },
+        { name: 'Images', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif'] },
+        { name: 'Vidéos', extensions: ['mp4', 'webm', 'mov', 'm4v', 'ogv'] }
+      ]
+    })
+    if (res.canceled) return []
+    return insertMedia(res.filePaths.map((p) => ({ path: p, title: basename(p) })))
+  })
+
+  ipcMain.handle('deroule:current', () => currentDeroule())
+  ipcMain.handle('deroule:save', (_e, items: DerouleItem[]) => saveDeroule(items))
+
+  ipcMain.handle('settings:get', () => getSettingsView())
+  ipcMain.handle('settings:save', (_e, patch: Partial<AppSettingsView>) => saveSettings(patch))
+  ipcMain.handle('service:current', () => getCurrentService())
+
+  ipcMain.handle('backup:create', async (): Promise<ActionResult> => {
+    const res = await dialog.showSaveDialog({ title: 'Sauvegarder les données', defaultPath: 'impactparolelive-backup.db' })
+    if (res.canceled || !res.filePath) return { ok: false, message: 'Sauvegarde annulée.' }
+    checkpoint()
+    copyFileSync(getDbPath(), res.filePath)
+    return { ok: true, message: `Sauvegarde créée : ${res.filePath}` }
+  })
+  ipcMain.handle('backup:restore', async (): Promise<ActionResult> => {
+    const res = await dialog.showOpenDialog({ title: 'Restaurer une sauvegarde', properties: ['openFile'], filters: [{ name: 'Base', extensions: ['db'] }] })
+    if (res.canceled || !res.filePaths[0]) return { ok: false, message: 'Restauration annulée.' }
+    copyFileSync(res.filePaths[0], getDbPath())
+    return { ok: true, message: 'Sauvegarde restaurée. Redémarrez l\'application pour l\'appliquer.' }
+  })
+
+  ipcMain.handle('projection:show', (_e, payload: ProjectionPayload) => {
+    projectionWindows().forEach((w) => w.webContents.send('projection:update', payload))
+    return true
+  })
+  ipcMain.handle('projection:control', (_e, cmd) => {
+    projectionWindows().forEach((w) => w.webContents.send('projection:control', cmd))
+  })
+  ipcMain.handle('screens:list', () => listDisplays())
+  ipcMain.handle('screens:setProjection', (_e, displayId: number) => {
+    const d = screen.getAllDisplays().find((x) => x.id === displayId)
+    if (!d || !projectionWin) return
+    projectionWin.setFullScreen(false)
+    projectionWin.setBounds(d.bounds)
+    projectionWin.setFullScreen(true)
+  })
+  ipcMain.handle('screens:setMirror', (_e, displayIds: number[]) => {
+    const wanted = new Set(displayIds)
+    for (const [id, win] of mirrorWins) {
+      if (!wanted.has(id)) { win.close(); mirrorWins.delete(id) }
+    }
+    const displays = screen.getAllDisplays()
+    for (const id of displayIds) {
+      if (mirrorWins.has(id)) continue
+      const d = displays.find((x) => x.id === id)
+      if (!d) continue
+      const w = makeProjectionWindow(d, true)
+      w.on('closed', () => mirrorWins.delete(id))
+      mirrorWins.set(id, w)
+    }
+  })
+}
+
+// Schéma `media://` pour servir les fichiers (images/vidéos) au renderer — à déclarer avant « ready ».
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'media', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }
+])
+
+app.whenReady().then(() => {
+  initDb()
+  registerIpc()
+
+  // media://m/<id> → fichier disque (streaming, supporte les requêtes Range vidéo).
+  protocol.handle('media', (request) => {
+    try {
+      const id = Number(new URL(request.url).pathname.replace(/^\/+/, ''))
+      const p = getMediaPath(id)
+      if (!p) return new Response('Not found', { status: 404 })
+      return serveFile(p, request.headers.get('Range'))
+    } catch {
+      return new Response('Error', { status: 500 })
+    }
+  })
+  createOperatorWindow()
+  createProjectionWindow()
+
+  screen.on('display-added', () => {
+    if (!projectionWin) createProjectionWindow()
+  })
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) {
+      createOperatorWindow()
+      createProjectionWindow()
+    }
+  })
+})
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit()
+})

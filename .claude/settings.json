@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "shell": "bash",
+            "timeout": 10,
+            "statusMessage": "Vérification du suivi des actions…",
+            "command": "root=\"${CLAUDE_PROJECT_DIR:-.}\"; spec=$(ls -t \"$root\"/docs/*.md 2>/dev/null | head -1); suivi=\"$root/SUIVI_ACTIONS.md\"; if [ -n \"$spec\" ] && [ -f \"$suivi\" ] && [ \"$spec\" -nt \"$suivi\" ]; then printf '{\"systemMessage\":\"Rappel ImpactParoleLive: le cahier des charges a ete modifie apres SUIVI_ACTIONS.md -> pense a mettre a jour SUIVI_ACTIONS.md et SESSION_HANDOFF.md.\"}'; fi"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,349 @@
+import type {
+  BibleVersion,
+  BibleBook,
+  VerseResult,
+  ProjectionPayload,
+  Song,
+  SongDetail,
+  SongCollection,
+  MediaItem,
+  DerouleItem,
+  AppSettingsView
+} from '@shared/types'
+
+// Type de l'API exposée par le preload (déclarée globalement dans src/preload/index.d.ts)
+type Api = Window['api']
+
+/**
+ * Accès unifié à l'API. En Electron, `window.api` (preload) est utilisé.
+ * Dans un navigateur (dev/visualisation, HMR), un mock prend le relais
+ * avec un petit jeu de versets de démo — aucune dépendance native.
+ */
+
+const VERSIONS: BibleVersion[] = [
+  { id: 1, code: 'LSG', name: 'Louis Segond 1910', language: 'fr' },
+  { id: 2, code: 'DRB', name: 'Darby', language: 'fr' },
+  { id: 3, code: 'OST', name: 'Ostervald', language: 'fr' },
+  { id: 4, code: 'FMAR', name: 'Martin 1744', language: 'fr' },
+  { id: 5, code: 'KJV', name: 'King James Version', language: 'en' },
+  { id: 6, code: 'WEB', name: 'World English Bible', language: 'en' },
+  { id: 7, code: 'ASV', name: 'American Standard Version', language: 'en' }
+]
+
+interface V { book: string; chapter: number; verse: number; text: string; norm: string }
+const DEMO: V[] = [
+  { book: 'Jean', chapter: 3, verse: 16, text: "Car Dieu a tant aimé le monde qu'il a donné son Fils unique, afin que quiconque croit en lui ne périsse point, mais qu'il ait la vie éternelle.", norm: 'car dieu a tant aime le monde quil a donne son fils unique afin que quiconque croit en lui ne perisse point mais quil ait la vie eternelle' },
+  { book: 'Jean', chapter: 14, verse: 6, text: 'Jésus lui dit: Je suis le chemin, la vérité, et la vie. Nul ne vient au Père que par moi.', norm: 'jesus lui dit je suis le chemin la verite et la vie nul ne vient au pere que par moi' },
+  { book: 'Psaumes', chapter: 23, verse: 1, text: "L'Éternel est mon berger: je ne manquerai de rien.", norm: 'leternel est mon berger je ne manquerai de rien' },
+  { book: 'Psaumes', chapter: 23, verse: 4, text: "Quand je marche dans la vallée de l'ombre de la mort, je ne crains aucun mal, car tu es avec moi.", norm: 'quand je marche dans la vallee de lombre de la mort je ne crains aucun mal car tu es avec moi' },
+  { book: 'Matthieu', chapter: 5, verse: 9, text: 'Heureux ceux qui procurent la paix, car ils seront appelés fils de Dieu!', norm: 'heureux ceux qui procurent la paix car ils seront appeles fils de dieu' },
+  { book: 'Matthieu', chapter: 11, verse: 28, text: 'Venez à moi, vous tous qui êtes fatigués et chargés, et je vous donnerai du repos.', norm: 'venez a moi vous tous qui etes fatigues et charges et je vous donnerai du repos' },
+  { book: 'Romains', chapter: 8, verse: 28, text: 'Nous savons que toutes choses concourent au bien de ceux qui aiment Dieu.', norm: 'nous savons que toutes choses concourent au bien de ceux qui aiment dieu' },
+  { book: 'Philippiens', chapter: 4, verse: 13, text: 'Je puis tout par celui qui me fortifie.', norm: 'je puis tout par celui qui me fortifie' }
+]
+
+const SONGS: SongDetail[] = [
+  {
+    id: 1, title: 'À toi la gloire', author: 'Edmond Budry', language: 'fr', ccli: '14800',
+    sections: [
+      { type: 'Couplet 1', order: 1, lyrics: 'À toi la gloire, ô Ressuscité !\nÀ toi la victoire pour l’éternité !\nBrillant de lumière, l’ange est descendu,\nIl roule la pierre du tombeau vaincu.' },
+      { type: 'Refrain', order: 2, lyrics: 'À toi la gloire, ô Ressuscité !\nÀ toi la victoire pour l’éternité !' },
+      { type: 'Couplet 2', order: 3, lyrics: 'Vois-le paraître : c’est lui, c’est Jésus,\nTon Sauveur, ton Maître ! Oh ! ne doute plus !' },
+      { type: 'Couplet 3', order: 4, lyrics: 'Craindrais-je encore ? Il vit à jamais,\nCelui que j’adore, le Prince de paix.' }
+    ]
+  },
+  {
+    id: 2, title: 'Tu es digne', author: null, language: 'fr', ccli: null,
+    sections: [
+      { type: 'Couplet 1', order: 1, lyrics: 'Tu es digne, Seigneur, de recevoir\nLa gloire, l’honneur et la louange.' },
+      { type: 'Refrain', order: 2, lyrics: 'Saint, saint, saint est le Seigneur,\nDigne de toute adoration.' }
+    ]
+  }
+]
+
+let COLLECTIONS: { id: number; name: string }[] = [
+  { id: 1, name: 'À toi la gloire' },
+  { id: 2, name: 'AA ICC Recueil' }
+]
+let MEMBERSHIPS: { collectionId: number; songId: number; order: number }[] = [
+  { collectionId: 1, songId: 1, order: 0 },
+  { collectionId: 2, songId: 1, order: 0 },
+  { collectionId: 2, songId: 2, order: 1 }
+]
+const collMax = (cid: number): number => Math.max(-1, ...MEMBERSHIPS.filter((m) => m.collectionId === cid).map((m) => m.order))
+
+// Vignette SVG (mode navigateur) : un dégradé + le titre, en data-URL — simule une vraie image.
+const svgThumb = (color: string, label: string): string =>
+  `data:image/svg+xml,${encodeURIComponent(
+    `<svg xmlns='http://www.w3.org/2000/svg' width='400' height='225'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='${color}'/><stop offset='1' stop-color='#0a0c11'/></linearGradient></defs><rect width='400' height='225' fill='url(#g)'/><circle cx='330' cy='55' r='46' fill='rgba(255,255,255,.05)'/><text x='22' y='200' fill='rgba(255,255,255,.6)' font-family='sans-serif' font-size='19'>${label}</text></svg>`
+  )}`
+
+const MEDIA: MediaItem[] = (
+  [
+    { id: 1, type: 'image', title: 'Fond bleu nuit', category: 'Fonds', color: '#1c2e4a' },
+    { id: 2, type: 'video', title: 'Boucle louange', category: 'Fonds', color: '#3a2a44' },
+    { id: 3, type: 'image', title: 'Bienvenue', category: 'Annonces', color: '#2a3b2e' },
+    { id: 4, type: 'image', title: 'Conférence jeunes', category: 'Événements', color: '#43361f' },
+    { id: 5, type: 'video', title: 'Témoignage', category: 'Prédication', color: '#26384a' },
+    { id: 6, type: 'logo', title: 'Logo église', category: 'Logos', color: '#1e1e28' },
+    { id: 7, type: 'image', title: 'Soirée prière', category: 'Événements', color: '#34253a' },
+    { id: 8, type: 'image', title: 'Fond sobre', category: 'Fonds', color: '#22323a' }
+  ] as MediaItem[]
+).map((m) => ({ ...m, src: svgThumb(m.color, m.title), ...(m.type === 'video' ? { poster: svgThumb(m.color, m.title) } : {}) }))
+
+let DEROULE: DerouleItem[] = [
+  { id: 1, order: 1, type: 'image', label: "Image d'accueil" },
+  { id: 2, order: 2, type: 'timer', label: 'Compte à rebours', duration: '10:00' },
+  { id: 3, order: 3, type: 'song', label: "Chant d'ouverture — À toi la gloire" },
+  { id: 4, order: 4, type: 'verse', label: 'Verset — Jean 3:16 (LSG)' },
+  { id: 5, order: 5, type: 'announcement', label: 'Annonces' },
+  { id: 6, order: 6, type: 'video', label: 'Vidéo — Témoignage', duration: '3:20' },
+  { id: 7, order: 7, type: 'verse', label: 'Prédication', duration: '45:00' },
+  { id: 8, order: 8, type: 'song', label: 'Chant final' }
+]
+
+const SETTINGS: AppSettingsView = {
+  appLanguage: 'Français',
+  bibleLanguage: 'Français',
+  defaultVersion: 'Louis Segond 1910 (LSG)',
+  theme: 'Studio',
+  projectionScreen: 'Écran 2 (1920×1080)',
+  returnScreen: null,
+  mediaFolder: '…/ImpactParoleLive/medias'
+}
+
+// Catalogue des 66 livres (nom FR + nombre de chapitres), pour le navigateur en mode navigateur.
+const BOOK_DATA: [string, number][] = [
+  ['Genèse', 50], ['Exode', 40], ['Lévitique', 27], ['Nombres', 36], ['Deutéronome', 34],
+  ['Josué', 24], ['Juges', 21], ['Ruth', 4], ['1 Samuel', 31], ['2 Samuel', 24], ['1 Rois', 22], ['2 Rois', 25],
+  ['1 Chroniques', 29], ['2 Chroniques', 36], ['Esdras', 10], ['Néhémie', 13], ['Esther', 10],
+  ['Job', 42], ['Psaumes', 150], ['Proverbes', 31], ['Ecclésiaste', 12], ['Cantique des cantiques', 8],
+  ['Ésaïe', 66], ['Jérémie', 52], ['Lamentations', 5], ['Ézéchiel', 48], ['Daniel', 12],
+  ['Osée', 14], ['Joël', 3], ['Amos', 9], ['Abdias', 1], ['Jonas', 4], ['Michée', 7], ['Nahum', 3],
+  ['Habacuc', 3], ['Sophonie', 3], ['Aggée', 2], ['Zacharie', 14], ['Malachie', 4],
+  ['Matthieu', 28], ['Marc', 16], ['Luc', 24], ['Jean', 21], ['Actes', 28],
+  ['Romains', 16], ['1 Corinthiens', 16], ['2 Corinthiens', 13], ['Galates', 6], ['Éphésiens', 6],
+  ['Philippiens', 4], ['Colossiens', 4], ['1 Thessaloniciens', 5], ['2 Thessaloniciens', 3],
+  ['1 Timothée', 6], ['2 Timothée', 4], ['Tite', 3], ['Philémon', 1], ['Hébreux', 13], ['Jacques', 5],
+  ['1 Pierre', 5], ['2 Pierre', 3], ['1 Jean', 5], ['2 Jean', 1], ['3 Jean', 1], ['Jude', 1], ['Apocalypse', 22]
+]
+const bookGroup = (order: number): string =>
+  order <= 5 ? 'pentateuque' : order <= 17 ? 'historiques' : order <= 22 ? 'poetiques'
+    : order <= 39 ? 'prophetes' : order <= 43 ? 'evangiles' : order === 44 ? 'actes'
+      : order <= 65 ? 'epitres' : 'apocalypse'
+const BOOKS: BibleBook[] = BOOK_DATA.map(([name, chapters], i) => ({
+  id: i + 1, osis: String(i + 1), name, chapters, group: bookGroup(i + 1)
+}))
+
+const norm = (s: string): string =>
+  s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim()
+
+function parseVerseSpec(spec: string): number[] {
+  const out: number[] = []
+  for (const part of spec.split(/[;,]/)) {
+    const p = part.trim()
+    if (!p) continue
+    const r = p.match(/^(\d+)\s*[-–]\s*(\d+)$/)
+    if (r) {
+      let a = Number(r[1]); let b = Number(r[2])
+      if (a > b) [a, b] = [b, a]
+      for (let v = a; v <= b && v - a < 300; v++) out.push(v)
+    } else if (/^\d+$/.test(p)) out.push(Number(p))
+  }
+  return [...new Set(out)].sort((a, b) => a - b)
+}
+
+function mockSearch(query: string): VerseResult[] {
+  const code = 'LSG'
+  const mk = (v: V): VerseResult => ({
+    reference: `${v.book} ${v.chapter}:${v.verse}`,
+    versionCode: code,
+    text: v.text,
+    book: v.book,
+    chapter: v.chapter,
+    verse: v.verse
+  })
+  const ref = query.trim().match(/^\s*([1-3]?\s?[\p{L}]+)\s+(\d+)(?:\s*[:.]\s*([\d;,\s–-]+))?\s*$/u)
+  if (ref) {
+    const b = norm(ref[1])
+    const ch = Number(ref[2])
+    const verses = ref[3] ? parseVerseSpec(ref[3]) : null
+    const hits = DEMO.filter(
+      (v) => norm(v.book).startsWith(b) && v.chapter === ch && (!verses || !verses.length || verses.includes(v.verse))
+    )
+    if (hits.length) return hits.map(mk)
+  }
+  const tokens = norm(query).split(' ').filter(Boolean)
+  if (!tokens.length) return []
+  return DEMO.filter((v) => tokens.every((t) => v.norm.includes(t))).map(mk)
+}
+
+function mockChapterVerses(bookId: number, chapter: number): VerseResult[] {
+  const book = BOOKS.find((b) => b.id === bookId)
+  if (!book) return []
+  const real = DEMO.filter((v) => v.book === book.name && v.chapter === chapter)
+  if (real.length) {
+    return real.map((v) => ({ reference: `${v.book} ${v.chapter}:${v.verse}`, versionCode: 'LSG', text: v.text, book: v.book, chapter: v.chapter, verse: v.verse }))
+  }
+  const count = 12 + ((chapter * 7) % 18) // démo : nombre de versets simulé
+  return Array.from({ length: count }, (_, i) => ({
+    reference: `${book.name} ${chapter}:${i + 1}`,
+    versionCode: 'LSG',
+    text: `${book.name} ${chapter}:${i + 1} — texte complet affiché dans l'application (mode navigateur : démonstration).`,
+    book: book.name,
+    chapter,
+    verse: i + 1
+  }))
+}
+
+function createBrowserMock(): Api {
+  const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('ipl-projection') : null
+  const ctrlChannel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('ipl-control') : null
+  return {
+    bible: {
+      versions: async () => VERSIONS,
+      search: async (q: string) => mockSearch(q),
+      books: async () => BOOKS,
+      chapterVerses: async (_versionId: number, bookId: number, chapter: number) => mockChapterVerses(bookId, chapter),
+      import: async () => ({ ok: false, message: "Import de Bible disponible dans l'app Electron (fichier OSIS/Zefania/JSON)." })
+    },
+    service: {
+      current: async () => ({
+        title: 'Culte du dimanche',
+        date: new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })
+      })
+    },
+    backup: {
+      create: async () => ({ ok: true, message: 'Sauvegarde simulée (mode navigateur). En Electron : copie du fichier SQLite.' }),
+      restore: async () => ({ ok: true, message: 'Restauration simulée (mode navigateur).' })
+    },
+    songs: {
+      list: async (q?: string): Promise<Song[]> => {
+        const items = SONGS.map(({ sections, ...s }) => s)
+        if (!q?.trim()) return items
+        const n = norm(q)
+        return items.filter((s) => norm(s.title).includes(n))
+      },
+      get: async (id: number): Promise<SongDetail | null> => SONGS.find((s) => s.id === id) ?? null,
+      create: async (title: string): Promise<SongDetail> => {
+        const song: SongDetail = {
+          id: Math.max(0, ...SONGS.map((s) => s.id)) + 1,
+          title: title || 'Nouveau chant',
+          author: null,
+          language: 'fr',
+          ccli: null,
+          sections: [{ type: 'Couplet 1', order: 1, lyrics: '' }]
+        }
+        SONGS.push(song)
+        return song
+      },
+      save: async (song: SongDetail): Promise<SongDetail> => {
+        const i = SONGS.findIndex((s) => s.id === song.id)
+        if (i >= 0) SONGS[i] = song
+        else SONGS.push(song)
+        return song
+      },
+      remove: async (id: number): Promise<void> => {
+        const i = SONGS.findIndex((s) => s.id === id)
+        if (i >= 0) SONGS.splice(i, 1)
+      },
+      collections: async (id: number): Promise<number[]> => MEMBERSHIPS.filter((m) => m.songId === id).map((m) => m.collectionId),
+      setCollections: async (id: number, ids: number[]): Promise<void> => {
+        MEMBERSHIPS = MEMBERSHIPS.filter((m) => m.songId !== id)
+        for (const cid of ids) MEMBERSHIPS.push({ collectionId: cid, songId: id, order: collMax(cid) + 1 })
+      }
+    },
+    collections: {
+      list: async (): Promise<SongCollection[]> => COLLECTIONS.map((c) => ({ ...c, count: MEMBERSHIPS.filter((m) => m.collectionId === c.id).length })),
+      create: async (name: string): Promise<SongCollection> => {
+        const id = Math.max(0, ...COLLECTIONS.map((c) => c.id)) + 1
+        const c = { id, name: name.trim() || 'Nouveau recueil' }
+        COLLECTIONS.push(c)
+        return { ...c, count: 0 }
+      },
+      rename: async (id: number, name: string): Promise<void> => {
+        const c = COLLECTIONS.find((x) => x.id === id)
+        if (c) c.name = name.trim() || c.name
+      },
+      remove: async (id: number): Promise<void> => {
+        COLLECTIONS = COLLECTIONS.filter((c) => c.id !== id)
+        MEMBERSHIPS = MEMBERSHIPS.filter((m) => m.collectionId !== id)
+      },
+      songs: async (id: number): Promise<Song[]> => {
+        const ord = new Map(MEMBERSHIPS.filter((m) => m.collectionId === id).map((m) => [m.songId, m.order]))
+        return SONGS.filter((s) => ord.has(s.id)).sort((a, b) => (ord.get(a.id) ?? 0) - (ord.get(b.id) ?? 0)).map(({ sections, ...s }) => s)
+      },
+      add: async (collectionId: number, songId: number): Promise<void> => {
+        if (MEMBERSHIPS.some((m) => m.collectionId === collectionId && m.songId === songId)) return
+        MEMBERSHIPS.push({ collectionId, songId, order: collMax(collectionId) + 1 })
+      },
+      reorder: async (collectionId: number, songIds: number[]): Promise<void> => {
+        songIds.forEach((sid, i) => {
+          const m = MEMBERSHIPS.find((x) => x.collectionId === collectionId && x.songId === sid)
+          if (m) m.order = i
+        })
+      }
+    },
+    media: {
+      list: async (category?: string): Promise<MediaItem[]> =>
+        !category || category === 'Tous' ? MEDIA : MEDIA.filter((m) => m.category === category),
+      import: async (): Promise<MediaItem[]> => {
+        const palette = ['#1c2e4a', '#3a2a44', '#2a3b2e', '#26384a', '#34253a']
+        const id = Math.max(0, ...MEDIA.map((m) => m.id)) + 1
+        const color = palette[id % palette.length]
+        const item: MediaItem = { id, type: 'image', title: `Image importée ${id}`, category: 'Fonds', color, src: svgThumb(color, `Image importée ${id}`) }
+        MEDIA.unshift(item)
+        return [item]
+      }
+    },
+    deroule: {
+      current: async (): Promise<DerouleItem[]> => DEROULE,
+      save: async (items: DerouleItem[]): Promise<void> => {
+        DEROULE = items.map((it, i) => ({ ...it, order: i + 1 }))
+      }
+    },
+    settings: {
+      get: async (): Promise<AppSettingsView> => SETTINGS,
+      save: async (patch: Partial<AppSettingsView>): Promise<AppSettingsView> => {
+        Object.assign(SETTINGS, patch)
+        return SETTINGS
+      }
+    },
+    projection: {
+      show: async (payload: ProjectionPayload) => {
+        channel?.postMessage(payload)
+        try { localStorage.setItem('ipl-last', JSON.stringify(payload)) } catch { /* ignore */ }
+        return true
+      },
+      onUpdate: (cb) => {
+        const handler = (e: MessageEvent): void => cb(e.data as ProjectionPayload)
+        channel?.addEventListener('message', handler)
+        // Amorce une démo pour la page projection autonome (mock uniquement)
+        const last = (() => { try { return localStorage.getItem('ipl-last') } catch { return null } })()
+        setTimeout(
+          () => cb(last ? (JSON.parse(last) as ProjectionPayload) : { kind: 'verse', text: DEMO[0].text, reference: 'Jean 3:16 · LSG', emphasis: ['Dieu', 'aimé', 'vie', 'éternelle'] }),
+          50
+        )
+        return () => channel?.removeEventListener('message', handler)
+      },
+      control: async (cmd) => { ctrlChannel?.postMessage(cmd) },
+      onControl: (cb) => {
+        const handler = (e: MessageEvent): void => cb(e.data)
+        ctrlChannel?.addEventListener('message', handler)
+        return () => ctrlChannel?.removeEventListener('message', handler)
+      }
+    },
+    screens: {
+      list: async () => [
+        { id: 1, label: 'Moniteur 1', width: 1920, height: 1080, primary: true },
+        { id: 2, label: 'Moniteur 2', width: 1920, height: 1080, primary: false },
+        { id: 3, label: 'Moniteur 3', width: 1280, height: 720, primary: false }
+      ],
+      setProjection: async () => undefined,
+      setMirror: async () => undefined
+    }
+  }
+}
+
+export const isElectron = typeof window !== 'undefined' && !!window.api
+export const api: Api = isElectron ? window.api : createBrowserMock()

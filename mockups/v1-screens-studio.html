@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ImpactParoleLive — Écrans V1 · thème Studio</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/tabler-icons/3.31.0/tabler-icons.min.css">
+<style>
+:root{
+  --font:'Archivo',system-ui,sans-serif;--mono:'JetBrains Mono',ui-monospace,monospace;
+  --bg:#0a0c11;--bg2:#11141d;--bg3:#171b26;--line:#242a39;
+  --txt:#e8ecf5;--muted:#8a92a6;--hint:#565f73;
+  --accent:#3d8bff;--accent2:#22e0ad;--accent-ink:#eaf3ff;--slide:#06070e;--radius:9px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--txt);font-family:var(--font);-webkit-font-smoothing:antialiased;padding:22px}
+.app{max-width:1160px;margin:0 auto;display:grid;grid-template-columns:234px 1fr;background:var(--bg2);
+  border:1px solid var(--line);border-radius:16px;overflow:hidden;min-height:680px}
+/* sidebar */
+.nav{background:var(--bg);border-right:1px solid var(--line);display:flex;flex-direction:column;padding:18px 14px}
+.logo{display:flex;align-items:center;gap:11px;padding:6px 8px 20px}
+.logo .ic{width:34px;height:34px;border-radius:9px;background:var(--accent);display:grid;place-items:center;color:var(--accent-ink);font-size:19px}
+.logo .nm{font-weight:600;font-size:15px}.logo .sb{font-size:11px;color:var(--hint);margin-top:2px}
+.nitem{display:flex;align-items:center;gap:12px;padding:11px 12px;border-radius:10px;color:var(--muted);
+  font-size:14px;font-weight:500;cursor:pointer;transition:.15s;position:relative}
+.nitem i{font-size:19px;width:22px;text-align:center}
+.nitem:hover{color:var(--txt);background:var(--bg3)}
+.nitem.on{color:var(--accent-ink);background:var(--accent)}
+.nspace{flex:1}
+.nuser{display:flex;align-items:center;gap:10px;padding:10px 8px;border-top:1px solid var(--line);margin-top:10px;color:var(--muted);font-size:13px}
+.nuser .av{width:30px;height:30px;border-radius:50%;background:var(--bg3);display:grid;place-items:center;color:var(--txt);font-size:12px;font-weight:600}
+/* main */
+.main{display:flex;flex-direction:column;min-width:0}
+.top{display:flex;align-items:center;gap:14px;padding:16px 20px;border-bottom:1px solid var(--line)}
+.top .ttl{font-size:16px;font-weight:600}.top .day{font-size:12px;color:var(--hint);margin-top:1px}
+.seg{display:flex;background:var(--bg);border:1px solid var(--line);border-radius:9px;overflow:hidden;font-size:12px}
+.seg span{padding:7px 11px;color:var(--muted);display:flex;align-items:center;gap:6px}.seg span.on{background:var(--bg3);color:var(--txt)}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--accent2);display:inline-block;box-shadow:0 0 0 3px rgba(34,224,173,.2)}
+.chip{font-size:12px;font-weight:500;color:var(--muted);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 10px}
+.clock{font-family:var(--mono);font-size:13px;letter-spacing:.5px}
+.content{padding:18px 20px;flex:1}
+.scr{display:none}.scr.on{display:block;animation:rise .4s both}
+@keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+/* generic */
+.card{background:var(--bg);border:1px solid var(--line);border-radius:var(--radius);padding:15px}
+.ch{display:flex;align-items:center;gap:8px;font-size:11.5px;font-weight:600;letter-spacing:.4px;text-transform:uppercase;color:var(--hint);margin-bottom:13px}
+.ch i{font-size:15px}.ch .r{margin-left:auto;text-transform:none;letter-spacing:0;font-weight:500}
+.grid2{display:grid;grid-template-columns:1.25fr 1fr;gap:16px}
+.search{display:flex;align-items:center;gap:10px;background:var(--bg3);border:1px solid var(--line);border-radius:10px;padding:11px 13px;color:var(--hint);font-size:14px}
+.search i{font-size:18px;color:var(--muted)}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin:13px 0 4px}
+.cp{font-size:12px;font-weight:500;color:var(--muted);border:1px solid var(--line);border-radius:8px;padding:5px 11px;cursor:pointer;transition:.15s}
+.cp:hover{color:var(--txt)}.cp.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.btn{display:inline-flex;align-items:center;gap:7px;font-size:12.5px;font-weight:500;padding:7px 13px;border-radius:9px;border:1px solid var(--line);color:var(--muted);background:transparent;cursor:pointer;transition:.15s}
+.btn:hover{color:var(--txt);border-color:var(--accent)}.btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.res{border:1px solid var(--line);border-radius:11px;padding:13px;margin-top:11px;transition:.15s;cursor:pointer}
+.res:hover{border-color:var(--accent)}.res .r{font-size:12.5px;font-weight:600;color:var(--accent)}
+.res .t{margin:6px 0 11px;line-height:1.55;font-size:14.5px}.acts{display:flex;gap:8px}
+.row{display:flex;align-items:center;gap:11px;padding:10px 11px;border-radius:10px;color:var(--muted);font-size:13.5px;cursor:pointer;transition:.15s}
+.row:hover{background:var(--bg3);color:var(--txt)}.row.on{background:var(--accent);color:var(--accent-ink)}
+.row i{font-size:18px;width:20px;text-align:center}.row .meta{margin-left:auto;font-family:var(--mono);font-size:11.5px;opacity:.75}
+.row .n{width:18px;font-family:var(--mono);font-size:11px;opacity:.55;text-align:right}
+.slide{background:var(--slide);border:1px solid var(--line);border-radius:var(--radius);min-height:128px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:20px;color:#fff;position:relative}
+.slide .big{font-size:16px;line-height:1.45;max-width:92%}.slide .sm{font-size:11px;letter-spacing:.06em;color:#aab2c6;margin-top:11px}
+.slide .tag{position:absolute;top:10px;left:12px;font-size:10px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#aab2c6}
+.bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:14px 20px;border-top:1px solid var(--line);background:var(--bg)}
+.tb{display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:500;padding:9px 14px;border-radius:10px;border:1px solid var(--line);color:var(--txt);background:transparent;cursor:pointer;transition:.15s}
+.tb:hover{border-color:var(--accent);color:var(--accent-ink)}.tb.go{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);padding:9px 18px}
+.tb i{font-size:17px}.kbd{font-family:var(--mono);font-size:10px;border:1px solid currentColor;border-radius:5px;padding:1px 5px;opacity:.6}
+.sep{width:1px;height:24px;background:var(--line)}.timer{margin-left:auto;display:inline-flex;align-items:center;gap:8px;color:var(--muted);font-family:var(--mono);font-size:13px}
+/* media grid */
+.mgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:13px}
+.mtile{border:1px solid var(--line);border-radius:10px;overflow:hidden;cursor:pointer;transition:.15s}.mtile:hover{border-color:var(--accent)}
+.mthumb{height:78px;display:grid;place-items:center;color:#dfe7f5;position:relative}
+.mbadge{position:absolute;top:7px;right:7px;font-size:9px;font-weight:600;text-transform:uppercase;letter-spacing:.05em;background:rgba(0,0,0,.45);color:#fff;padding:2px 6px;border-radius:5px}
+.mt{padding:8px 10px;font-size:12px;color:var(--muted)}
+/* projection : fond d'image + emphase */
+.ptool{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:11px}
+.pslide{position:relative;border:1px solid var(--line);border-radius:var(--radius);min-height:300px;overflow:hidden;display:flex;align-items:center;justify-content:center;text-align:center;padding:46px;color:#fff}
+.pbg{position:absolute;inset:0;background:radial-gradient(130% 90% at 28% 8%,#1d4068,#0b1d38 52%,#050b18)}
+.pscrim{position:absolute;inset:0;background:linear-gradient(180deg,rgba(4,8,18,.22),rgba(4,8,18,.55))}
+.pslide .pc{position:relative;max-width:760px}
+.pslide .big{font-size:24px;line-height:1.55;text-shadow:0 2px 16px rgba(0,0,0,.6)}
+.pslide .sm{font-size:14px;letter-spacing:.06em;color:#cfd8ea;margin-top:20px;text-shadow:0 1px 8px rgba(0,0,0,.6)}
+.pslide .lg{position:absolute;right:18px;bottom:14px;font-size:12px;color:#b3bccd}
+.hl{color:#f1c875;font-weight:600}
+/* sélecteur de sorties d'écran */
+.seg{cursor:pointer}.seg .ca{font-size:13px;opacity:.6;margin-left:2px}
+.scrpop{position:absolute;top:46px;left:0;width:312px;background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:8px;display:none;z-index:30;box-shadow:0 22px 48px -20px rgba(0,0,0,.7)}
+.scrpop.on{display:block;animation:rise .2s both}
+.poph{font-size:11px;font-weight:600;letter-spacing:.4px;text-transform:uppercase;color:var(--hint);padding:7px 8px 5px}
+.popr{display:flex;align-items:center;gap:10px;padding:9px 8px;border-radius:8px;font-size:13px;color:var(--txt);cursor:pointer}
+.popr:hover{background:var(--bg3)}.popr.on{background:rgba(61,139,255,.13)}
+.popr>div{display:flex;align-items:center;gap:8px;flex:1}.popr i{font-size:18px;color:var(--muted)}
+.popr small{color:var(--hint);font-weight:400;font-size:11px;margin-left:4px}
+.ptag{font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:6px;padding:3px 8px}
+.ptag.acc{color:var(--accent-ink);background:var(--accent);border-color:var(--accent)}
+.poprow2{display:flex;align-items:center;gap:9px;padding:9px 9px;margin:5px 2px;border-radius:8px;font-size:12.5px;color:var(--accent-ink);background:var(--accent)}
+.poprow2 i{font-size:16px}
+.popnote{font-size:11px;color:var(--hint);padding:6px 8px 4px;line-height:1.45;border-top:1px solid var(--line);margin-top:5px}
+/* forms */
+.frow{display:flex;align-items:center;gap:14px;padding:13px 0;border-bottom:1px solid var(--line)}
+.frow:last-child{border-bottom:0}.frow .lb{width:200px;font-size:13.5px;color:var(--txt)}.frow .lb small{display:block;color:var(--hint);font-size:11.5px;margin-top:2px}
+.sel{flex:1;max-width:260px;background:var(--bg3);border:1px solid var(--line);border-radius:8px;padding:9px 11px;color:var(--txt);font-size:13px;display:flex;align-items:center;justify-content:space-between}
+.tog{width:42px;height:24px;border-radius:999px;background:var(--accent);position:relative;flex:none}
+.tog::after{content:"";position:absolute;top:3px;right:3px;width:18px;height:18px;border-radius:50%;background:#fff}
+.tog.off{background:var(--bg3);border:1px solid var(--line)}.tog.off::after{left:3px;right:auto;background:var(--muted)}
+.sectitle{font-size:11.5px;font-weight:600;letter-spacing:.4px;text-transform:uppercase;color:var(--hint);margin:20px 0 4px}
+.big-timer{font-family:var(--mono);font-size:58px;font-weight:500;letter-spacing:1px;text-align:center;margin:10px 0}
+.note{max-width:1160px;margin:14px auto 0;color:var(--hint);font-size:12.5px;text-align:center}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="nav">
+    <div class="logo"><div class="ic"><i class="ti ti-broadcast"></i></div><div><div class="nm">ImpactParole</div><div class="sb">Live · v1 · Studio</div></div></div>
+    <div class="nitem on" data-s="bible"><i class="ti ti-book"></i> Bible</div>
+    <div class="nitem" data-s="chants"><i class="ti ti-music"></i> Chants</div>
+    <div class="nitem" data-s="medias"><i class="ti ti-photo"></i> Médias</div>
+    <div class="nitem" data-s="deroule"><i class="ti ti-list-check"></i> Déroulé</div>
+    <div class="nitem" data-s="minuteurs"><i class="ti ti-clock-hour-4"></i> Minuteurs</div>
+    <div class="nitem" data-s="projection"><i class="ti ti-device-tv"></i> Projection</div>
+    <div class="nitem" data-s="parametres"><i class="ti ti-settings"></i> Paramètres</div>
+    <div class="nspace"></div>
+    <div class="nuser"><div class="av">JD</div><div>Jean — opérateur<div style="font-size:11px;color:var(--hint)">Connecté</div></div></div>
+  </aside>
+
+  <div class="main">
+    <header class="top">
+      <div><div class="ttl" id="scr-title">Recherche biblique</div><div class="day">Culte du dimanche · 21 juin · 10:30</div></div>
+      <div style="margin-left:auto;display:flex;align-items:center;gap:12px;position:relative">
+        <div class="seg" id="btn-out"><span class="on"><span class="dot"></span> Projection · Écran 2 <i class="ti ti-chevron-down ca"></i></span><span>Retour · —</span></div>
+        <div class="scrpop" id="scrpop">
+          <div class="poph">Sorties d'affichage</div>
+          <div class="popr"><div><i class="ti ti-device-desktop"></i> Moniteur 1 <small>1920×1080</small></div><span class="ptag">Opérateur</span></div>
+          <div class="popr on"><div><i class="ti ti-device-tv"></i> Moniteur 2 <small>1920×1080</small></div><span class="ptag acc">Projection</span></div>
+          <div class="popr"><div><i class="ti ti-device-tv"></i> Moniteur 3 <small>1280×720</small></div><span class="tog off" data-tg></span></div>
+          <div class="poprow2"><i class="ti ti-copy"></i> Dupliquer la projection (miroir) sur les écrans cochés</div>
+          <div class="popr"><div><i class="ti ti-user-screen"></i> Écran de retour pasteur</div><span class="ptag">— aucun</span></div>
+          <div class="popnote">Miroir = même contenu sur plusieurs écrans. Contenu indépendant par écran : à venir (V2+).</div>
+        </div>
+        <div class="chip">FR</div><div class="clock" id="clk">10:30:42</div>
+      </div>
+    </header>
+
+    <div class="content">
+      <!-- BIBLE -->
+      <section class="scr on" id="s-bible">
+        <div class="grid2">
+          <div class="card">
+            <div class="ch"><i class="ti ti-search"></i> Recherche biblique</div>
+            <div class="search"><i class="ti ti-search"></i> Jean 3:16 ou un mot-clé…</div>
+            <div class="chips"><span class="cp on">LSG</span><span class="cp">DRB</span><span class="cp">OST</span><span class="cp">FMAR</span><span class="cp">KJV</span><span class="cp">WEB</span><span class="cp">ASV</span></div>
+            <div class="res"><div class="r">Jean 3:16 — LSG</div><div class="t">Car Dieu a tant aimé le monde qu'il a donné son Fils unique…</div><div class="acts"><span class="btn"><i class="ti ti-eye"></i> Aperçu</span><span class="btn primary"><i class="ti ti-player-play"></i> Projeter</span></div></div>
+            <div class="res"><div class="r">Psaume 23:1 — LSG</div><div class="t">L'Éternel est mon berger : je ne manquerai de rien.</div><div class="acts"><span class="btn"><i class="ti ti-eye"></i> Aperçu</span><span class="btn"><i class="ti ti-player-play"></i> Projeter</span></div></div>
+          </div>
+          <div class="card">
+            <div class="ch"><i class="ti ti-list-check"></i> Déroulé du culte</div>
+            <div class="row"><span class="n">3</span><i class="ti ti-music"></i> Chant d'ouverture</div>
+            <div class="row on"><span class="n">4</span><i class="ti ti-book"></i> Verset — Jean 3:16</div>
+            <div class="row"><span class="n">5</span><i class="ti ti-speakerphone"></i> Annonces</div>
+            <div class="row"><span class="n">6</span><i class="ti ti-microphone-2"></i> Prédication <span class="meta">45:00</span></div>
+          </div>
+        </div>
+        <div class="grid2" style="margin-top:16px">
+          <div><div class="ch"><i class="ti ti-eye"></i> Aperçu</div><div class="slide"><span class="tag">Aperçu</span><div class="big">Car Dieu a tant aimé le monde…</div><div class="sm">JEAN 3:16 · LSG</div></div></div>
+          <div><div class="ch"><span class="dot"></span> En direct</div><div class="slide"><span class="tag" style="color:var(--accent2)">● En direct</span><div class="big">Chant d'ouverture — couplet 1</div><div class="sm">À TOI LA GLOIRE</div></div></div>
+        </div>
+      </section>
+
+      <!-- CHANTS -->
+      <section class="scr" id="s-chants">
+        <div class="grid2">
+          <div class="card">
+            <div class="ch"><i class="ti ti-music"></i> Bibliothèque de chants <span class="r"><span class="btn"><i class="ti ti-plus"></i> Nouveau</span></span></div>
+            <div class="search"><i class="ti ti-search"></i> Titre ou parole…</div>
+            <div style="margin-top:11px">
+              <div class="row on"><i class="ti ti-music"></i> À toi la gloire <span class="meta">FR</span></div>
+              <div class="row"><i class="ti ti-music"></i> Tu es digne <span class="meta">FR</span></div>
+              <div class="row"><i class="ti ti-music"></i> 10,000 Reasons <span class="meta">EN</span></div>
+              <div class="row"><i class="ti ti-music"></i> Que ta grâce <span class="meta">FR</span></div>
+              <div class="row"><i class="ti ti-music"></i> À genoux <span class="meta">FR</span></div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="ch"><i class="ti ti-layout-list"></i> À toi la gloire <span class="r" style="color:var(--hint)">E. Budry · CCLI 14800</span></div>
+            <div class="res" style="margin-top:0"><div class="r">Couplet 1</div><div class="t">À toi la gloire, ô Ressuscité ! À toi la victoire pour l'éternité !</div><div class="acts"><span class="btn primary"><i class="ti ti-player-play"></i> Projeter</span></div></div>
+            <div class="res"><div class="r">Refrain</div><div class="t">À toi la gloire, ô Ressuscité !</div><div class="acts"><span class="btn"><i class="ti ti-player-play"></i> Projeter</span></div></div>
+            <div class="res"><div class="r">Couplet 2</div><div class="t">Vois-le paraître : c'est lui, c'est Jésus…</div><div class="acts"><span class="btn"><i class="ti ti-player-play"></i> Projeter</span></div></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- MEDIAS -->
+      <section class="scr" id="s-medias">
+        <div class="card">
+          <div class="ch"><i class="ti ti-photo"></i> Médiathèque <span class="r"><span class="btn"><i class="ti ti-upload"></i> Importer</span></span></div>
+          <div class="chips"><span class="cp on">Tous</span><span class="cp">Fonds</span><span class="cp">Annonces</span><span class="cp">Événements</span><span class="cp">Prédication</span><span class="cp">Logos</span></div>
+          <div class="mgrid">
+            <div class="mtile"><div class="mthumb" style="background:#1c2e4a"><i class="ti ti-mountain" style="font-size:24px"></i><span class="mbadge">Image</span></div><div class="mt">Fond bleu nuit</div></div>
+            <div class="mtile"><div class="mthumb" style="background:#3a2a44"><i class="ti ti-player-play" style="font-size:24px"></i><span class="mbadge">Vidéo</span></div><div class="mt">Boucle louange</div></div>
+            <div class="mtile"><div class="mthumb" style="background:#2a3b2e"><i class="ti ti-photo" style="font-size:24px"></i><span class="mbadge">Image</span></div><div class="mt">Bienvenue</div></div>
+            <div class="mtile"><div class="mthumb" style="background:#43361f"><i class="ti ti-photo" style="font-size:24px"></i><span class="mbadge">Image</span></div><div class="mt">Conférence jeunes</div></div>
+            <div class="mtile"><div class="mthumb" style="background:#26384a"><i class="ti ti-player-play" style="font-size:24px"></i><span class="mbadge">Vidéo</span></div><div class="mt">Témoignage</div></div>
+            <div class="mtile"><div class="mthumb" style="background:#1e1e28"><i class="ti ti-discount" style="font-size:24px"></i><span class="mbadge">Logo</span></div><div class="mt">Logo église</div></div>
+            <div class="mtile"><div class="mthumb" style="background:#34253a"><i class="ti ti-photo" style="font-size:24px"></i><span class="mbadge">Image</span></div><div class="mt">Soirée prière</div></div>
+            <div class="mtile"><div class="mthumb" style="background:#22323a"><i class="ti ti-photo" style="font-size:24px"></i><span class="mbadge">Image</span></div><div class="mt">Fond sobre</div></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- DEROULE -->
+      <section class="scr" id="s-deroule">
+        <div class="card">
+          <div class="ch"><i class="ti ti-list-check"></i> Déroulé — Culte du dimanche
+            <span class="r" style="display:flex;gap:8px"><span class="btn"><i class="ti ti-copy"></i> Dupliquer</span><span class="btn"><i class="ti ti-template"></i> Modèle</span><span class="btn primary"><i class="ti ti-player-play"></i> Lancer</span></span></div>
+          <div class="row"><i class="ti ti-grip-vertical" style="opacity:.4"></i><span class="n">1</span><i class="ti ti-photo"></i> Image d'accueil<span class="meta">—</span></div>
+          <div class="row"><i class="ti ti-grip-vertical" style="opacity:.4"></i><span class="n">2</span><i class="ti ti-hourglass"></i> Compte à rebours<span class="meta">10:00</span></div>
+          <div class="row"><i class="ti ti-grip-vertical" style="opacity:.4"></i><span class="n">3</span><i class="ti ti-music"></i> Chant d'ouverture — À toi la gloire<span class="meta">—</span></div>
+          <div class="row on"><i class="ti ti-grip-vertical" style="opacity:.5"></i><span class="n">4</span><i class="ti ti-book"></i> Verset — Jean 3:16 (LSG)<span class="meta">en cours</span></div>
+          <div class="row"><i class="ti ti-grip-vertical" style="opacity:.4"></i><span class="n">5</span><i class="ti ti-speakerphone"></i> Annonces<span class="meta">—</span></div>
+          <div class="row"><i class="ti ti-grip-vertical" style="opacity:.4"></i><span class="n">6</span><i class="ti ti-video"></i> Vidéo — Témoignage<span class="meta">3:20</span></div>
+          <div class="row"><i class="ti ti-grip-vertical" style="opacity:.4"></i><span class="n">7</span><i class="ti ti-microphone-2"></i> Prédication<span class="meta">45:00</span></div>
+          <div class="row"><i class="ti ti-grip-vertical" style="opacity:.4"></i><span class="n">8</span><i class="ti ti-music"></i> Chant final<span class="meta">—</span></div>
+          <div style="margin-top:12px"><span class="btn"><i class="ti ti-plus"></i> Ajouter un élément</span> <span style="color:var(--hint);font-size:12px;margin-left:6px">verset · chant · image · vidéo · annonce · minuteur · écran noir…</span></div>
+        </div>
+      </section>
+
+      <!-- MINUTEURS -->
+      <section class="scr" id="s-minuteurs">
+        <div class="grid2">
+          <div class="card">
+            <div class="ch"><i class="ti ti-clock-hour-4"></i> Type de minuteur</div>
+            <div class="row"><i class="ti ti-clock"></i> Horloge</div>
+            <div class="row on"><i class="ti ti-hourglass"></i> Compte à rebours (durée)</div>
+            <div class="row"><i class="ti ti-clock-play"></i> Compte à rebours (heure cible)</div>
+            <div class="row"><i class="ti ti-stopwatch"></i> Chronomètre</div>
+            <div class="row"><i class="ti ti-microphone-2"></i> Décompteur de parole</div>
+          </div>
+          <div class="card">
+            <div class="ch"><i class="ti ti-adjustments"></i> Compte à rebours · prédication</div>
+            <div class="big-timer">09:58</div>
+            <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-bottom:14px">
+              <span class="btn primary"><i class="ti ti-player-pause"></i> Pause</span><span class="btn"><i class="ti ti-refresh"></i> Réinit.</span><span class="btn">+1 min</span><span class="btn">+5 min</span>
+            </div>
+            <div class="frow"><div class="lb">Durée</div><div class="sel">10:00 <i class="ti ti-chevron-down"></i></div></div>
+            <div class="frow"><div class="lb">Seuil d'alerte</div><div class="sel">02:00 <i class="ti ti-chevron-down"></i></div></div>
+            <div class="frow"><div class="lb">Message de fin</div><div class="sel">« Temps écoulé » <i class="ti ti-chevron-down"></i></div></div>
+            <div class="frow"><div class="lb">Afficher sur écran de retour</div><div class="tog"></div></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- PROJECTION -->
+      <section class="scr" id="s-projection">
+        <div class="ch"><i class="ti ti-device-tv"></i> Fenêtre de projection — sortie assemblée · Écran 2 · 16:9</div>
+        <div class="ptool">
+          <span class="cp on"><i class="ti ti-photo"></i> Fond d'image</span>
+          <span class="cp"><i class="ti ti-contrast"></i> Voile · 45 %</span>
+          <span class="cp"><i class="ti ti-highlight"></i> Mettre en valeur</span>
+          <span class="cp"><i class="ti ti-typography"></i> Style · Verset</span>
+          <span style="margin-left:auto;color:var(--hint);font-size:11.5px;display:inline-flex;align-items:center;gap:6px"><i class="ti ti-info-circle"></i> sélectionne des mots dans l'aperçu pour les surligner</span>
+        </div>
+        <div class="pslide">
+          <div class="pbg"></div><div class="pscrim"></div>
+          <div class="pc">
+            <div class="big">Car <span class="hl">Dieu</span> a tant <span class="hl">aimé</span> le monde qu'il a donné son <span class="hl">Fils unique</span>, afin que quiconque croit en lui ne périsse point, mais qu'il ait la <span class="hl">vie éternelle</span>.</div>
+            <div class="sm">JEAN 3:16 · LSG</div>
+          </div>
+          <div class="lg">Église</div>
+        </div>
+        <div class="mgrid" style="grid-template-columns:repeat(4,1fr)">
+          <div class="slide" style="min-height:84px;background:radial-gradient(120% 100% at 30% 0%,#23436b,#0e1f38)"><i class="ti ti-home" style="font-size:20px"></i><div class="sm">Accueil · fond image</div></div>
+          <div class="slide" style="min-height:84px;background:#1b2a1f"><i class="ti ti-music" style="font-size:20px"></i><div class="sm">Chant</div></div>
+          <div class="slide" style="min-height:84px;background:#2a2433"><span style="font-family:var(--mono);font-size:18px">09:58</span><div class="sm">Compte à rebours</div></div>
+          <div class="slide" style="min-height:84px;background:#000"><i class="ti ti-square-x" style="font-size:20px;opacity:.5"></i><div class="sm" style="opacity:.5">Écran noir</div></div>
+        </div>
+        <p style="color:var(--hint);font-size:12px;margin-top:11px">Fond d'image avec <strong style="color:var(--muted);font-weight:500">voile de lisibilité</strong> réglable, et <strong style="color:#f1c875;font-weight:500">mots mis en valeur</strong> — l'emphase est une couche d'affichage, elle ne modifie pas le texte biblique source.</p>
+      </section>
+
+      <!-- PARAMETRES -->
+      <section class="scr" id="s-parametres">
+        <div class="card">
+          <div class="sectitle" style="margin-top:0">Langue & Bible</div>
+          <div class="frow"><div class="lb">Langue de l'application</div><div class="sel">Français <i class="ti ti-chevron-down"></i></div></div>
+          <div class="frow"><div class="lb">Langue biblique par défaut</div><div class="sel">Français <i class="ti ti-chevron-down"></i></div></div>
+          <div class="frow"><div class="lb">Version par défaut</div><div class="sel">Louis Segond 1910 (LSG) <i class="ti ti-chevron-down"></i></div></div>
+          <div class="sectitle">Affichage</div>
+          <div class="frow"><div class="lb">Thème<small>habillage de l'interface</small></div><div class="sel">Studio <i class="ti ti-chevron-down"></i></div></div>
+          <div class="frow"><div class="lb">Police de projection</div><div class="sel">Archivo · 48 px <i class="ti ti-chevron-down"></i></div></div>
+          <div class="sectitle">Écrans</div>
+          <div class="frow"><div class="lb">Fenêtre de projection</div><div class="sel">Écran 2 (1920×1080) <i class="ti ti-chevron-down"></i></div></div>
+          <div class="frow"><div class="lb">Écran de retour pasteur</div><div class="tog off"></div></div>
+          <div class="sectitle">Dossiers & données</div>
+          <div class="frow"><div class="lb">Dossier médias</div><div class="sel" style="max-width:320px">…/ImpactParoleLive/medias <i class="ti ti-folder"></i></div></div>
+          <div class="frow"><div class="lb">Sauvegarde</div><div style="display:flex;gap:8px"><span class="btn"><i class="ti ti-download"></i> Sauvegarder</span><span class="btn"><i class="ti ti-upload"></i> Restaurer</span></div></div>
+        </div>
+      </section>
+    </div>
+
+    <footer class="bar">
+      <span class="tb"><i class="ti ti-player-skip-back"></i></span>
+      <span class="tb go"><i class="ti ti-player-play"></i> Projeter <span class="kbd">⏎</span></span>
+      <span class="tb"><i class="ti ti-player-skip-forward"></i></span>
+      <span class="sep"></span>
+      <span class="tb"><i class="ti ti-square-x"></i> Écran noir <span class="kbd">B</span></span>
+      <span class="tb"><i class="ti ti-square"></i> Écran vide <span class="kbd">V</span></span>
+      <span class="tb"><i class="ti ti-eye-off"></i> Masquer <span class="kbd">H</span></span>
+      <span class="timer"><i class="ti ti-hourglass-high"></i> 09:58</span>
+    </footer>
+  </div>
+</div>
+<p class="note">Thème Studio décliné sur les écrans V1 — clique sur la barre latérale : Bible · Chants · Médias · Déroulé · Minuteurs · Projection · Paramètres.</p>
+
+<script>
+  const items=document.querySelectorAll('.nitem'), title=document.getElementById('scr-title');
+  const names={bible:'Recherche biblique',chants:'Chants',medias:'Médiathèque',deroule:'Déroulé du culte',minuteurs:'Minuteurs',projection:'Projection',parametres:'Paramètres'};
+  items.forEach(n=>n.addEventListener('click',()=>{
+    items.forEach(x=>x.classList.remove('on'));n.classList.add('on');
+    const s=n.dataset.s;
+    document.querySelectorAll('.scr').forEach(sc=>sc.classList.remove('on'));
+    document.getElementById('s-'+s).classList.add('on');
+    title.textContent=names[s];
+  }));
+  const clk=document.getElementById('clk');
+  setInterval(()=>{clk.textContent=new Date().toLocaleTimeString('fr-FR');},1000);
+  const out=document.getElementById('btn-out'), pop=document.getElementById('scrpop');
+  out.addEventListener('click',e=>{e.stopPropagation();pop.classList.toggle('on');});
+  pop.addEventListener('click',e=>e.stopPropagation());
+  document.addEventListener('click',()=>pop.classList.remove('on'));
+  pop.querySelectorAll('[data-tg]').forEach(t=>t.addEventListener('click',()=>t.classList.toggle('off')));
+</script>
+</body>
+</html>

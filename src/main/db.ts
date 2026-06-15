@@ -1,0 +1,545 @@
+import { DatabaseSync } from 'node:sqlite'
+import { app } from 'electron'
+import { join } from 'path'
+import { existsSync, mkdirSync, readFileSync } from 'fs'
+import { gunzipSync } from 'zlib'
+import { parseVerseSpec } from './refs'
+import type {
+  BibleVersion,
+  BibleBook,
+  VerseResult,
+  Song,
+  SongDetail,
+  SongSection,
+  SongCollection,
+  MediaItem,
+  DerouleItem,
+  AppSettingsView,
+  CurrentService
+} from '../shared/types'
+
+/** Verset au format d'import : { osis: "JHN", chapter, verse, text }. */
+export interface ImportVerse {
+  osis: string
+  chapter: number
+  verse: number
+  text: string
+}
+
+const MEDIA_COLORS: Record<string, string> = {
+  image: '#1c2e4a',
+  video: '#3a2a44',
+  logo: '#1e1e28'
+}
+
+let db: DatabaseSync
+let dbFile = ''
+
+export function getDbPath(): string {
+  return dbFile
+}
+
+/** Transaction synchrone (node:sqlite n'a pas de helper `transaction`). */
+function txn<T>(fn: () => T): T {
+  db.exec('BEGIN')
+  try {
+    const r = fn()
+    db.exec('COMMIT')
+    return r
+  } catch (e) {
+    db.exec('ROLLBACK')
+    throw e
+  }
+}
+
+/** Chemin d'une ressource (schéma/seed) en dev comme en packagé. */
+function resourcePath(rel: string): string {
+  return app.isPackaged ? join(process.resourcesPath, rel) : join(app.getAppPath(), rel)
+}
+
+export function initDb(): DatabaseSync {
+  const dir = app.getPath('userData')
+  mkdirSync(dir, { recursive: true })
+  dbFile = join(dir, 'impactparolelive.db')
+  db = new DatabaseSync(dbFile)
+  db.exec('PRAGMA journal_mode = WAL')
+  db.exec('PRAGMA foreign_keys = ON')
+
+  const installed = db
+    .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='bible_versions'")
+    .get()
+  if (!installed) {
+    db.exec(readFileSync(resourcePath('db/schema_v1.sql'), 'utf8'))
+    db.exec(readFileSync(resourcePath('db/seed_v1.sql'), 'utf8'))
+    for (const dev of ['db/seed_dev_verses.sql', 'db/seed_dev_songs.sql']) {
+      const p = resourcePath(dev)
+      if (existsSync(p)) db.exec(readFileSync(p, 'utf8'))
+    }
+  }
+  migrate()
+  seedBundledBibles()
+  return db
+}
+
+/** Migrations légères et idempotentes pour les bases créées avant une évolution de schéma. */
+function migrate(): void {
+  const cols = db.prepare('PRAGMA table_info(service_items)').all() as unknown as { name: string }[]
+  if (!cols.some((c) => c.name === 'payload')) db.exec('ALTER TABLE service_items ADD COLUMN payload TEXT')
+  // Recueils de chants (ajoutés après coup → bases antérieures)
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS song_collections (
+      id INTEGER PRIMARY KEY, name TEXT NOT NULL, description TEXT,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+      updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')));
+    CREATE TABLE IF NOT EXISTS song_collection_items (
+      id INTEGER PRIMARY KEY,
+      collection_id INTEGER NOT NULL REFERENCES song_collections(id) ON DELETE CASCADE,
+      song_id INTEGER NOT NULL REFERENCES songs(id) ON DELETE CASCADE,
+      display_order INTEGER NOT NULL DEFAULT 0, UNIQUE (collection_id, song_id));
+  `)
+}
+
+/** Versions du domaine public livrées avec l'application (cf. dossier `bibles/`). */
+const BUNDLED_BIBLES = ['LSG', 'DRB', 'OST', 'FMAR', 'KJV', 'WEB', 'ASV']
+
+/**
+ * Importe les Bibles du domaine public embarquées si elles ne sont pas déjà chargées.
+ * Exécuté à chaque démarrage mais ne fait le travail qu'une fois par version
+ * (les versions comptant déjà des versets sont ignorées). Tolérant aux erreurs :
+ * un fichier manquant/corrompu n'empêche pas le démarrage.
+ */
+function seedBundledBibles(): void {
+  for (const code of BUNDLED_BIBLES) {
+    try {
+      const ver = db.prepare('SELECT id FROM bible_versions WHERE code = ?').get(code) as { id: number } | undefined
+      if (!ver) continue
+      const n = (db.prepare('SELECT COUNT(*) n FROM bible_verses WHERE version_id = ?').get(ver.id) as { n: number }).n
+      if (n >= 1000) continue // déjà chargée
+      const gz = resourcePath(`bibles/${code}.json.gz`)
+      const plain = resourcePath(`bibles/${code}.json`)
+      let buf: Buffer | null = null
+      if (existsSync(gz)) buf = gunzipSync(readFileSync(gz))
+      else if (existsSync(plain)) buf = readFileSync(plain)
+      if (!buf) continue
+      const data = JSON.parse(buf.toString('utf8')) as { verses: ImportVerse[] }
+      const count = importBible(code, data.verses)
+      console.log(`[bibles] ${code} : ${count} versets importés`)
+    } catch (e) {
+      console.error(`[bibles] échec de l'import ${code} :`, e)
+    }
+  }
+}
+
+export function listVersions(): BibleVersion[] {
+  return db
+    .prepare('SELECT id, code, name, language FROM bible_versions WHERE is_active = 1 ORDER BY language, code')
+    .all() as unknown as BibleVersion[]
+}
+
+function defaultVersionId(): number {
+  const row = db.prepare('SELECT default_bible_version_id AS id FROM app_settings WHERE id = 1').get() as
+    | { id: number | null }
+    | undefined
+  return row?.id ?? 1
+}
+
+function normalize(s: string): string {
+  return s
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+interface Row {
+  chapter: number
+  verse: number
+  text: string
+  book: string
+  code: string
+}
+
+const toResult = (r: Row): VerseResult => ({
+  reference: `${r.book} ${r.chapter}:${r.verse}`,
+  versionCode: r.code,
+  text: r.text,
+  book: r.book,
+  chapter: r.chapter,
+  verse: r.verse
+})
+
+/** Détecte une référence : "Jean 3:16", "Jean 3", "1 Jean 2:5", "Jean 3:17-19", "Jean 3:16;18;20". */
+function parseReference(query: string, versionId: number): VerseResult[] | null {
+  const m = query.trim().match(/^\s*((?:[1-3]\s?)?[\p{L}].*?)\s+(\d+)(?:\s*[:.]\s*([\d;,\s–-]+))?\s*$/u)
+  if (!m) return null
+  const bookTok = normalize(m[1])
+  const chapter = Number(m[2])
+  const verses = m[3] ? parseVerseSpec(m[3]) : null
+
+  const book = db
+    .prepare(
+      `SELECT id, name FROM bible_books
+       WHERE version_id = ? AND (lower(name) LIKE ? OR lower(short_name) LIKE ?)
+       ORDER BY length(name) LIMIT 1`
+    )
+    .get(versionId, bookTok + '%', bookTok + '%') as { id: number; name: string } | undefined
+  if (!book) return null
+
+  let sql =
+    `SELECT v.chapter, v.verse, v.text, b.name AS book, ver.code AS code
+     FROM bible_verses v JOIN bible_books b ON b.id = v.book_id
+     JOIN bible_versions ver ON ver.id = v.version_id
+     WHERE v.version_id = ? AND v.book_id = ? AND v.chapter = ?`
+  const args: number[] = [versionId, book.id, chapter]
+  if (verses && verses.length) {
+    sql += ` AND v.verse IN (${verses.map(() => '?').join(',')})`
+    args.push(...verses)
+  }
+  sql += ' ORDER BY v.verse LIMIT 300'
+  return (db.prepare(sql).all(...args) as unknown as Row[]).map(toResult)
+}
+
+/** Regroupe un livre (ordre canonique 1–66) en section, pour la couleur du navigateur. */
+function bookGroup(order: number): string {
+  if (order <= 5) return 'pentateuque'
+  if (order <= 17) return 'historiques'
+  if (order <= 22) return 'poetiques'
+  if (order <= 39) return 'prophetes'
+  if (order <= 43) return 'evangiles'
+  if (order === 44) return 'actes'
+  if (order <= 65) return 'epitres'
+  return 'apocalypse'
+}
+
+/** Liste des livres d'une version (avec nombre de chapitres + section), pour le navigateur. */
+export function listBooks(versionId?: number): BibleBook[] {
+  const vId = versionId ?? defaultVersionId()
+  const rows = db
+    .prepare(
+      `SELECT b.id AS id, cb.osis_code AS osis, b.name AS name, cb.canonical_order AS ord,
+              (SELECT MAX(chapter) FROM bible_verses WHERE book_id = b.id) AS chapters
+       FROM bible_books b JOIN canonical_books cb ON cb.id = b.canonical_book_id
+       WHERE b.version_id = ?
+       ORDER BY cb.canonical_order`
+    )
+    .all(vId) as unknown as { id: number; osis: string; name: string; ord: number; chapters: number | null }[]
+  return rows
+    .filter((r) => (r.chapters ?? 0) > 0)
+    .map((r) => ({ id: r.id, osis: r.osis, name: r.name, chapters: r.chapters ?? 0, group: bookGroup(r.ord) }))
+}
+
+/** Tous les versets d'un chapitre (pour naviguer puis projeter). */
+export function listChapterVerses(versionId: number, bookId: number, chapter: number): VerseResult[] {
+  const rows = db
+    .prepare(
+      `SELECT v.chapter, v.verse, v.text, b.name AS book, ver.code AS code
+       FROM bible_verses v JOIN bible_books b ON b.id = v.book_id
+       JOIN bible_versions ver ON ver.id = v.version_id
+       WHERE v.version_id = ? AND v.book_id = ? AND v.chapter = ?
+       ORDER BY v.verse`
+    )
+    .all(versionId, bookId, chapter) as unknown as Row[]
+  return rows.map(toResult)
+}
+
+/** Recherche : référence d'abord, sinon plein texte FTS5 (insensible aux accents). */
+export function searchVerses(query: string, versionId?: number): VerseResult[] {
+  const vId = versionId ?? defaultVersionId()
+  if (!query.trim()) return []
+
+  const byRef = parseReference(query, vId)
+  if (byRef && byRef.length) return byRef
+
+  const tokens = normalize(query).split(' ').filter(Boolean)
+  if (!tokens.length) return []
+  // Préfixe par token (aime* → aime, aimé, aiment…) : meilleur pour la frappe au fil de l'eau.
+  const match = tokens.map((t) => `${t}*`).join(' ')
+
+  const rows = db
+    .prepare(
+      `SELECT v.chapter, v.verse, v.text, b.name AS book, ver.code AS code
+       FROM bible_verses_fts f
+       JOIN bible_verses v ON v.id = f.rowid
+       JOIN bible_books b ON b.id = v.book_id
+       JOIN bible_versions ver ON ver.id = v.version_id
+       WHERE bible_verses_fts MATCH ? AND v.version_id = ?
+       ORDER BY bm25(bible_verses_fts) LIMIT 30`
+    )
+    .all(match, vId) as unknown as Row[]
+  return rows.map(toResult)
+}
+
+export function listSongs(query?: string): Song[] {
+  const q = (query ?? '').trim()
+  if (!q) {
+    return db
+      .prepare('SELECT id, title, author, language, ccli_number AS ccli FROM songs ORDER BY title')
+      .all() as unknown as Song[]
+  }
+  const like = `%${normalize(q)}%`
+  return db
+    .prepare(
+      `SELECT DISTINCT s.id, s.title, s.author, s.language, s.ccli_number AS ccli
+       FROM songs s LEFT JOIN song_sections ss ON ss.song_id = s.id
+       WHERE lower(s.title) LIKE ? OR lower(ss.lyrics) LIKE ?
+       ORDER BY s.title`
+    )
+    .all(like, like) as unknown as Song[]
+}
+
+export function getSong(id: number): SongDetail | null {
+  const song = db
+    .prepare('SELECT id, title, author, language, ccli_number AS ccli FROM songs WHERE id = ?')
+    .get(id) as Song | undefined
+  if (!song) return null
+  const sections = db
+    .prepare(
+      'SELECT section_type AS type, section_order AS "order", lyrics FROM song_sections WHERE song_id = ? ORDER BY section_order'
+    )
+    .all(id) as unknown as SongSection[]
+  return { ...song, sections }
+}
+
+interface MediaRow {
+  id: number
+  type: 'image' | 'video'
+  title: string | null
+  category: string | null
+}
+
+export function listMedia(category?: string): MediaItem[] {
+  const where = category && category !== 'Tous' ? 'WHERE COALESCE(ia.category, mf.type) = ?' : ''
+  const rows = db
+    .prepare(
+      `SELECT mf.id, mf.type, COALESCE(ia.title, mf.title) AS title, ia.category
+       FROM media_files mf LEFT JOIN image_assets ia ON ia.media_file_id = mf.id ${where}
+       ORDER BY mf.created_at DESC`
+    )
+    .all(...(where ? [category as string] : [])) as unknown as MediaRow[]
+  return rows.map((r) => ({
+    id: r.id,
+    type: r.type,
+    title: r.title ?? 'Sans titre',
+    category: r.category ?? (r.type === 'video' ? 'Vidéos' : '—'),
+    color: MEDIA_COLORS[r.type] ?? '#1c2e4a',
+    src: `media://m/${r.id}`
+  }))
+}
+
+/** Chemin disque d'un média (pour le protocole media://). */
+export function getMediaPath(id: number): string | null {
+  const row = db.prepare('SELECT file_path FROM media_files WHERE id = ?').get(id) as { file_path: string } | undefined
+  return row?.file_path ?? null
+}
+
+export function currentDeroule(): DerouleItem[] {
+  const service = db.prepare('SELECT id FROM services ORDER BY created_at DESC LIMIT 1').get() as
+    | { id: number }
+    | undefined
+  if (!service) return []
+  const rows = db
+    .prepare(
+      `SELECT id, item_type AS type, display_order AS "order", COALESCE(notes, item_type) AS label, payload
+       FROM service_items WHERE service_id = ? ORDER BY display_order`
+    )
+    .all(service.id) as unknown as (DerouleItem & { payload: string | null })[]
+  return rows.map(({ payload, ...it }) => (payload ? { ...it, payload: JSON.parse(payload) } : it))
+}
+
+export function getSettingsView(): AppSettingsView {
+  const s = db
+    .prepare(
+      `SELECT a.app_language, a.default_bible_language, a.media_folder_path, v.code AS version
+       FROM app_settings a LEFT JOIN bible_versions v ON v.id = a.default_bible_version_id
+       WHERE a.id = 1`
+    )
+    .get() as
+    | { app_language: string; default_bible_language: string; media_folder_path: string | null; version: string | null }
+    | undefined
+  return {
+    appLanguage: s?.app_language ?? 'fr',
+    bibleLanguage: s?.default_bible_language ?? 'fr',
+    defaultVersion: s?.version ?? 'LSG',
+    theme: 'Studio',
+    projectionScreen: 'Écran 2 (1920×1080)',
+    returnScreen: null,
+    mediaFolder: s?.media_folder_path ?? '…/ImpactParoleLive/medias'
+  }
+}
+
+// --- Écritures ---
+
+export function createSong(title: string): SongDetail {
+  const info = db
+    .prepare("INSERT INTO songs (title, language) VALUES (?, 'fr')")
+    .run(title || 'Nouveau chant')
+  const id = Number(info.lastInsertRowid)
+  db.prepare("INSERT INTO song_sections (song_id, section_type, section_order, lyrics) VALUES (?, 'Couplet 1', 1, '')").run(id)
+  return getSong(id) as SongDetail
+}
+
+export function saveSong(song: SongDetail): SongDetail {
+  txn(() => {
+    db.prepare(
+      "UPDATE songs SET title=?, author=?, language=?, ccli_number=?, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?"
+    ).run(song.title, song.author, song.language, song.ccli, song.id)
+    db.prepare('DELETE FROM song_sections WHERE song_id=?').run(song.id)
+    const ins = db.prepare('INSERT INTO song_sections (song_id, section_type, section_order, lyrics) VALUES (?,?,?,?)')
+    song.sections.forEach((sec, i) => ins.run(song.id, sec.type, i + 1, sec.lyrics))
+  })
+  return getSong(song.id) as SongDetail
+}
+
+export function removeSong(id: number): void {
+  db.prepare('DELETE FROM songs WHERE id=?').run(id)
+}
+
+// --- Recueils de chants ---
+
+export function listCollections(): SongCollection[] {
+  return db
+    .prepare(
+      `SELECT c.id, c.name, (SELECT COUNT(*) FROM song_collection_items i WHERE i.collection_id = c.id) AS count
+       FROM song_collections c ORDER BY c.name`
+    )
+    .all() as unknown as SongCollection[]
+}
+
+export function createCollection(name: string): SongCollection {
+  const nm = name.trim() || 'Nouveau recueil'
+  const info = db.prepare('INSERT INTO song_collections (name) VALUES (?)').run(nm)
+  return { id: Number(info.lastInsertRowid), name: nm, count: 0 }
+}
+
+export function renameCollection(id: number, name: string): void {
+  db.prepare("UPDATE song_collections SET name = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?").run(name.trim() || 'Recueil', id)
+}
+
+export function removeCollection(id: number): void {
+  db.prepare('DELETE FROM song_collections WHERE id = ?').run(id)
+}
+
+export function songsInCollection(collectionId: number): Song[] {
+  return db
+    .prepare(
+      `SELECT s.id, s.title, s.author, s.language, s.ccli_number AS ccli
+       FROM song_collection_items i JOIN songs s ON s.id = i.song_id
+       WHERE i.collection_id = ? ORDER BY i.display_order, s.title`
+    )
+    .all(collectionId) as unknown as Song[]
+}
+
+/** Ajoute un chant à un recueil (en fin de liste), sans doublon. */
+export function addSongToCollection(collectionId: number, songId: number): void {
+  const max = (db.prepare('SELECT COALESCE(MAX(display_order), -1) AS m FROM song_collection_items WHERE collection_id = ?').get(collectionId) as { m: number }).m
+  db.prepare('INSERT OR IGNORE INTO song_collection_items (collection_id, song_id, display_order) VALUES (?, ?, ?)').run(collectionId, songId, max + 1)
+}
+
+/** Réordonne les chants d'un recueil selon l'ordre des ids fourni. */
+export function reorderCollectionSongs(collectionId: number, songIds: number[]): void {
+  txn(() => {
+    const upd = db.prepare('UPDATE song_collection_items SET display_order = ? WHERE collection_id = ? AND song_id = ?')
+    songIds.forEach((sid, i) => upd.run(i, collectionId, sid))
+  })
+}
+
+export function getSongCollections(songId: number): number[] {
+  return (db.prepare('SELECT collection_id AS id FROM song_collection_items WHERE song_id = ?').all(songId) as unknown as { id: number }[]).map((r) => r.id)
+}
+
+export function setSongCollections(songId: number, collectionIds: number[]): void {
+  txn(() => {
+    db.prepare('DELETE FROM song_collection_items WHERE song_id = ?').run(songId)
+    const ins = db.prepare('INSERT OR IGNORE INTO song_collection_items (collection_id, song_id) VALUES (?, ?)')
+    for (const cid of collectionIds) ins.run(cid, songId)
+  })
+}
+
+export function saveDeroule(items: DerouleItem[]): void {
+  let svc = db.prepare('SELECT id FROM services ORDER BY created_at DESC LIMIT 1').get() as { id: number } | undefined
+  if (!svc) {
+    const info = db.prepare("INSERT INTO services (title) VALUES ('Culte du dimanche')").run()
+    svc = { id: Number(info.lastInsertRowid) }
+  }
+  const sid = svc.id
+  txn(() => {
+    db.prepare('DELETE FROM service_items WHERE service_id=?').run(sid)
+    const ins = db.prepare('INSERT INTO service_items (service_id, item_type, item_ref_id, display_order, notes, payload) VALUES (?,?,?,?,?,?)')
+    items.forEach((it, i) => ins.run(sid, it.type, null, i + 1, it.label, it.payload ? JSON.stringify(it.payload) : null))
+  })
+}
+
+export function saveSettings(patch: Partial<AppSettingsView>): AppSettingsView {
+  const cur = getSettingsView()
+  const next = { ...cur, ...patch }
+  db.prepare(
+    "UPDATE app_settings SET app_language=?, default_bible_language=?, media_folder_path=?, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=1"
+  ).run(next.appLanguage, next.bibleLanguage, next.mediaFolder)
+  return getSettingsView()
+}
+
+/** Force l'écriture du WAL avant une copie de sauvegarde du fichier. */
+export function checkpoint(): void {
+  db.exec('PRAGMA wal_checkpoint(TRUNCATE)')
+}
+
+export function getCurrentService(): CurrentService {
+  const s = db.prepare('SELECT title, service_date FROM services ORDER BY created_at DESC LIMIT 1').get() as
+    | { title: string; service_date: string | null }
+    | undefined
+  const date = s?.service_date ?? new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })
+  return { title: s?.title ?? 'Culte du dimanche', date }
+}
+
+/** Importe (ou remplace) les versets d'une version identifiée par son code. */
+export function importBible(code: string, verses: ImportVerse[]): number {
+  const version = db.prepare('SELECT id FROM bible_versions WHERE code = ?').get(code) as { id: number } | undefined
+  if (!version) throw new Error(`Version inconnue : ${code}`)
+  const vid = version.id
+
+  txn(() => {
+    db.prepare('DELETE FROM bible_verses WHERE version_id = ?').run(vid)
+    const findCanon = db.prepare('SELECT id, default_name_fr, default_name_en, testament, canonical_order FROM canonical_books WHERE osis_code = ?')
+    const findBook = db.prepare('SELECT id FROM bible_books WHERE version_id = ? AND canonical_book_id = ?')
+    const insBook = db.prepare('INSERT INTO bible_books (version_id, canonical_book_id, book_number, name, testament) VALUES (?,?,?,?,?)')
+    const insVerse = db.prepare('INSERT OR REPLACE INTO bible_verses (version_id, book_id, chapter, verse, text, normalized_text) VALUES (?,?,?,?,?,?)')
+    const lang = db.prepare('SELECT language FROM bible_versions WHERE id = ?').get(vid) as { language: string }
+    const bookCache = new Map<string, number>()
+
+    for (const r of verses) {
+      let bookId = bookCache.get(r.osis)
+      if (bookId == null) {
+        const canon = findCanon.get(r.osis) as
+          | { id: number; default_name_fr: string; default_name_en: string; testament: string; canonical_order: number }
+          | undefined
+        if (!canon) continue // livre hors canon : ignoré
+        const existing = findBook.get(vid, canon.id) as { id: number } | undefined
+        bookId = existing
+          ? existing.id
+          : Number(insBook.run(vid, canon.id, canon.canonical_order, lang.language === 'en' ? canon.default_name_en : canon.default_name_fr, canon.testament).lastInsertRowid)
+        bookCache.set(r.osis, bookId)
+      }
+      insVerse.run(vid, bookId, r.chapter, r.verse, r.text, normalize(r.text))
+    }
+  })
+  return (db.prepare('SELECT COUNT(*) n FROM bible_verses WHERE version_id = ?').get(vid) as { n: number }).n
+}
+
+const VIDEO_EXT = /\.(mp4|webm|mov|m4v|ogv|avi|mkv)$/i
+
+export function insertMedia(files: { path: string; title: string }[]): MediaItem[] {
+  return txn(() =>
+    files.map((f) => {
+      const type: 'image' | 'video' = VIDEO_EXT.test(f.path) ? 'video' : 'image'
+      const mf = db.prepare('INSERT INTO media_files (type, title, file_path) VALUES (?, ?, ?)').run(type, f.title, f.path)
+      const id = Number(mf.lastInsertRowid)
+      // Les catégories vivent dans image_assets (images uniquement).
+      if (type === 'image') {
+        db.prepare("INSERT INTO image_assets (media_file_id, title, category, asset_origin) VALUES (?, ?, 'Fonds', 'imported')").run(id, f.title)
+      }
+      return { id, type, title: f.title, category: type === 'video' ? 'Vidéos' : 'Fonds', color: MEDIA_COLORS[type], src: `media://m/${id}` }
+    })
+  )
+}

@@ -1,0 +1,206 @@
+# SESSION_HANDOFF — ImpactParoleLive
+
+> Document de passation. Il résume l'état du projet pour reprendre le travail dans une prochaine session (humain ou Claude) sans perte de contexte.
+
+**Projet :** ImpactParoleLive — application desktop de projection pour église (versets, chants, médias, génération d'images IA, IA audio, sondages, minuteurs, captation/enregistrement).
+**Dernière mise à jour :** 2026-06-15
+**Artefact principal :** [docs/cahier_des_charges_ImpactParoleLive.md](docs/cahier_des_charges_ImpactParoleLive.md)
+**Stade :** V1 fonctionnellement complète, **app lancée avec succès** (`npm run dev`, Electron 41 / Node 24). SQLite via `node:sqlite` → **aucune compilation native**. **Les 7 Bibles du domaine public (~218 000 versets) sont chargées, embarquées et auto-importées au 1er lancement** (ACT-022). **Références multi-versets** (plages/listes) + **navigateur de livres** (ACT-037, cahier v1.13). Reste (hors-code) : validation du périmètre V1 par le commanditaire (ACT-020).
+
+---
+
+## 1. Contexte
+
+Le cahier des charges est mûr (v1.10) et la conception V1 est faite (schéma SQL, design Studio, maquettes). Le **développement a démarré** : un scaffold Electron + React + TypeScript est en place avec une tranche verticale fonctionnelle (recherche biblique → projection). Voir [README.md](README.md) pour lancer l'app.
+
+Pile cible (rappel, voir §17/§26 du cahier des charges) : Electron + React/TypeScript + Vite, SQLite + FTS5, i18next, FFmpeg, IA audio (transcription temps réel cloud puis offline), IA images, WebRTC pour la captation mobile. OS cible MVP : Windows.
+
+---
+
+## 2. État actuel — cahier des charges v1.10
+
+Le document compte **37 sections** + front matter (historique des versions, table des matières), un **modèle de données** complet, des **exigences identifiées** (`REQ-<MODULE>-<NNN>`) et une **matrice de traçabilité** (§34).
+
+- **Total exigences identifiées : 321** (308 de module + 13 NFR transverses).
+- Sections fonctionnelles §5–§14 et §36 **entièrement annotées** avec des identifiants `REQ-*`.
+
+| Module | Préfixe | Plage | Version MVP |
+|---|---|---|---|
+| Projection biblique | `REQ-BIB` | 001→038 | V1 |
+| IA audio | `REQ-AUD` | 001→022 | V2 |
+| Chants | `REQ-SONG` | 001→018 | V1 |
+| Médias | `REQ-MED` | 001→019 | V1 |
+| Images IA | `REQ-IMG` | 001→047 | V2 |
+| Horloge/minuteurs | `REQ-TIME` | 001→031 | V1 |
+| Sondages | `REQ-POLL` | 001→067 | V2 |
+| Langues | `REQ-I18N` | 001→005 | V1 |
+| Déroulé du culte | `REQ-SVC` | 001→009 | V1 |
+| Captation/enregistrement | `REQ-REC` | 001→043 | V2/V3 |
+| NFR (perf + RGPD) | `REQ-NFR-*` | 13 ex. | V1 |
+
+---
+
+## 3. Ce qui a été fait (par session)
+
+### Session du 2026-06-15 — v1.3 → v1.4
+Refonte sur 4 axes :
+- **Légal & Bibles** : classification des versions par statut de licence (§6.4 — domaine public embarquable vs API vs import) ; section **RGPD** (§29).
+- **Rigueur technique** : NFR **chiffrées** (§21.1) ; modèle de données complété (canons, tokenizer FTS5, `users`, `announcements`, `projection_history`, `embeddings`, conventions FK/index — §19.15–19.19) ; architecture **capture audio temps réel** (§30) ; **exploitation** (multi-écran, MAJ, signature de code, logs — §31).
+- **Traçabilité** : table des matières, glossaire (§35), **convention REQ-ID + annotation complète §5–§14**, §24.8, matrice (§34).
+- **Complétude** : matrice des rôles (§28), analyse concurrentielle (§33), stratégie de tests (§32).
+
+### Session du 2026-06-15 — v1.4 → v1.5
+- **Nouveau module §36 — Captation et enregistrement audio/vidéo** : enregistrement audio depuis la **table de mixage** + captation vidéo multi-caméra via **clients mobiles** (smartphones). 43 exigences `REQ-REC`.
+- Répercussions : tables `capture_sessions` / `camera_clients` / `recordings` / `recording_tracks` (§19.20–19.23) ; schéma d'architecture (§18) ; phasage MVP (§23) ; matrice des rôles (§28) ; inventaire RGPD (§29) ; traçabilité (§34) ; références (§27) ; glossaire (§35).
+
+### Session du 2026-06-15 — v1.5 → v1.6
+- **§6.5 — Catalogue biblique du MVP** (décision ACT-002) : socle embarqué 100 % domaine public — **FR** : LSG (défaut), Darby, Ostervald 1877, Martin ; **EN** : KJV (défaut), WEB, ASV. Crampon 1923 et versions protégées renvoyées vers API/import. Stratégie §6.4 alignée.
+
+### Session du 2026-06-15 — v1.6 → v1.7
+- **Stack de développement actée** (§17.1, ACT-019) : desktop figé sur **Electron + React + TypeScript** (langage = **TypeScript**) ; **backend cloud futur optionnel = Spring Boot/Java** (§23.3, §26).
+
+### Session du 2026-06-15 — v1.7 → v1.8
+- **Périmètre V1 (MVP) figé** (§23.1, ACT-017) : V1 = outil de projection **100 % hors-ligne** ; **génération d'images IA et sondages reportés en V2**. Matrice §34 mise à jour (REQ-IMG, REQ-POLL → V2). Reste à faire valider par le commanditaire (ACT-020).
+
+### Session du 2026-06-15 — v1.8 → v1.9
+- **Conception V1** : schéma SQL exécutable (`db/`), maquettes 4 thèmes → **Studio retenu**, Studio décliné sur les 7 écrans V1 (`mockups/`).
+- **§15.1 — Fond d'image + emphase de mots** (`REQ-DISP-001 → 004`, V1) : image/vidéo de fond par élément + voile de lisibilité ; mise en valeur de mots à la projection (couche d'affichage, texte source intact). Démontré dans la maquette projection.
+
+### Session du 2026-06-15 — v1.9 → v1.10
+- **§4.4 — Sorties de projection** (`REQ-SCR-001 → 005`, V1) : choix du moniteur de projection, réassignation à chaud, **projection miroir multi-écran** ; contenu indépendant par écran en V2+. `app_settings` complété (affectation des écrans, revalidé). Sélecteur de sorties ajouté à la maquette.
+
+### Session du 2026-06-15 — Scaffold du projet (ACT-023)
+- **Projet Electron + React + TypeScript** initialisé (electron-vite) : `src/main` (fenêtres opérateur + projection, multi-écran, IPC, SQLite), `src/preload` (API typée), `src/renderer` (React, thème Studio).
+- **Tranche verticale fonctionnelle** : recherche biblique (référence + FTS5 préfixe, insensible aux accents) → **projection** (verset, écran noir/vide, masquer). Couche base **validée** via `node:sqlite`.
+- **Vérifié dans l'environnement courant** : `npm install --ignore-scripts` (471 paquets), **`npm run typecheck` OK**, **`npm run build` OK** (main + preload + 2 pages renderer bundlés). Le code compile et se bundle de bout en bout.
+- **Lancement GUI (`npm run dev`) non possible ici** : cet environnement n'a ni Python/MSVC (pour compiler better-sqlite3) ni le binaire Electron. À lancer sur une machine de dev outillée (Python + VS Build Tools). Pour les utilisateurs finaux, l'installeur electron-builder embarque le binaire natif compilé → aucun build tool requis côté église. Voir ACT-028.
+
+### Session du 2026-06-15 — Visualisation navigateur + module Chants
+- **Mock navigateur de `window.api`** (`src/renderer/src/lib/api.ts`, `isElectron` détecte le contexte) : permet de développer l'UI et de la **visualiser au navigateur** (HMR) sans Electron ni SQLite natif. Les composants utilisent `api` (de ce module), plus `window.api` directement.
+- **App visualisée** : build servi via `mockups/_serve.mjs` (port 4178) → fenêtres opérateur + projection rendues et vérifiées.
+- **Module Chants implémenté** (ACT-030) : `songs`/`getSong` dans `db.ts` (réel) + IPC + mock + écran Chants (`App.tsx`) avec sections projetables ; seed `db/seed_dev_songs.sql`. Typecheck + build OK.
+- Reste à implémenter : **Médias, Déroulé, Minuteurs, Paramètres** (mêmes patterns).
+
+### Session du 2026-06-15 — Tous les écrans V1 (ACT-031)
+- **Médias, Déroulé, Minuteurs, Paramètres implémentés** d'après `v1-screens-studio`. **Refactor** : un composant par écran sous `src/renderer/src/operator/screens/`, contrat `Stage` (`operator/stage.ts`) pour piloter aperçu/projection. API étendue (`media`, `deroule`, `settings`) côté preload + DB réelle (`db.ts`) + mock.
+- **Minuteurs** = compte à rebours **fonctionnel** (démarrer/pause/réinit/+1/+5, projetable). **Projection** gère désormais verset (fond/voile/emphase), chant, **image**, **timer**, texte, écran noir/vide.
+- **7 écrans vérifiés au rendu** (typecheck + build OK). V1 fonctionnellement complète côté UI (données réelles en Electron, mock au navigateur).
+- **Correctif (manques maquette)** : ajout de l'**écran Projection** opérateur (`screens/ProjectionScreen.tsx` — barre Fond d'image/Voile/Mettre en valeur/Style, aperçu WYSIWYG, emphase de mots cliquable, vignettes d'états) et du **sélecteur de sorties** (`OutputSelector.tsx` — moniteurs, miroir, écran de retour) dans le bandeau. Nav passée à 7 onglets. Vérifié au rendu.
+
+### Session du 2026-06-15 — Fin du statique : fonctions V1 opérationnelles (ACT-033)
+- **Couche d'écriture** ajoutée partout : SQLite réel (`db.ts` : createSong/saveSong/removeSong, saveDeroule, saveSettings, insertMedia) + IPC + **mock mutable** (les actions changent réellement les données en session).
+- **Chants** : CRUD complet (créer / éditer titre·auteur·CCLI·sections / supprimer). **Déroulé** : ajout/suppression/réordonnancement/duplication **persistés**. **Paramètres** : `<select>` éditables + bouton Enregistrer. **Médias** : import (dialogue fichier en Electron ; ajout en mock). **Minuteurs** : durée/seuil/heure-cible éditables + types horloge/chrono/décompteur/heure-cible fonctionnels.
+- Vérifié au rendu (Chants création+édition, Paramètres, Médias import) ; typecheck + build OK.
+- **Reste mineur (cosmétique/Electron)** : libellés d'en-tête (« Culte du dimanche », date, FR), boutons Sauvegarder/Restaurer (backup), bascule « écran de retour » non persistée, réassignation réelle des fenêtres multi-écran (Electron). Import réel des versets (ACT-022) toujours à faire.
+
+### Session du 2026-06-15 — Migration node:sqlite + app lancée (ACT-036/028)
+- **Erreur « Electron uninstall » résolue** : venait de l'install `--ignore-scripts` (binaire Electron absent).
+- **Migration `better-sqlite3` → `node:sqlite`** (module intégré, FTS5 inclus) : `db.ts` adapté (DatabaseSync, `txn()` au lieu de `.transaction()`, checkpoint+copie pour la sauvegarde), `better-sqlite3`/`@electron/rebuild` retirés, Electron bumpé à **41** (Node 24), `@types/node` → 24. **Plus aucune compilation native** : ni dev, ni utilisateurs finaux.
+- **Vérifié** : `npm install` (sans build tools) OK, `node:sqlite`+FTS5 (accents) OK dans Electron 41, typecheck + build OK, **`npm run dev` démarre l'app sans erreur**.
+- Doc mise à jour : cahier → **v1.11** (§17.1/§26), README et guide (suppression de la contrainte build tools).
+
+### Session du 2026-06-15 — Finitions V1 (ACT-034)
+- **En-tête dynamique** : titre de service + **date réelle** + langue (vérifié : « Culte du dimanche · lundi 15 juin », chip FR).
+- **Sauvegarde/Restauration** : backup SQLite en ligne (`db.backup`) via dialogue Electron ; restauration par copie de fichier (redémarrage requis) ; mock = message. Bouton **Importer une Bible** (Paramètres) → handler `bible:import` + parser `importBible` (format `db/sample-bible-import.json`).
+- **Multi-écran réel (Electron)** : `screens:setProjection` déplace la fenêtre de projection sur le moniteur choisi (plein écran) ; `screens:setMirror` ouvre/ferme des fenêtres **miroir** par écran ; `projection:show` diffuse à **toutes** les sorties. Non vérifiable au navigateur (Electron requis).
+- **Import des versets (ACT-022)** : mécanique prête ; reste à **obtenir** les fichiers PD (eBible.org/Zefania) puis importer — pas de données à charger dans cet environnement.
+- Typecheck + build OK.
+
+### Session du 2026-06-15 — 7 Bibles PD chargées et livrées (ACT-022, v1.12)
+- **Données obtenues, converties, chargées** : ≈ **218 000 versets** sur les 7 versions.
+  - Sources à **licence redistribuable explicite** : **eBible.org** USFX (`fraLSG`→LSG, `fra_fob`→OST, `eng-kjv`→KJV — *Redistributable=True / public domain*) + **getbible.net** JSON (`darby`→DRB, `martin`→FMAR, `web`→WEB, `asv`→ASV — *Public Domain*). Modules **CrossWire/SWORD écartés** (KJV en GPL, Segond « permission to CrossWire ») bien que le texte soit PD — conformité §6.4.
+- **Chaîne reproductible** : [scripts/download-bibles.sh](scripts/download-bibles.sh) → [scripts/build-bibles.mjs](scripts/build-bibles.mjs) (gère USFX via `bcv="LIVRE.CH.V"` et getbible `nr` 1–66 ; retire notes/réf./titres, nettoie le texte) → [scripts/gzip-bibles.mjs](scripts/gzip-bibles.mjs) → [scripts/verify-import.mjs](scripts/verify-import.mjs).
+- **Embarquées** dans `bibles/*.json.gz` (~9,6 Mo) + `extraResources` (electron-builder), **auto-importées au 1er lancement** par `seedBundledBibles()` ([src/main/db.ts](src/main/db.ts)) — idempotent (ignore les versions déjà chargées), tolérant aux erreurs.
+- **Vérifié** : import dans le **vrai schéma** SQLite (FTS sync **217 784 = 217 784**), recherche par référence + **FTS5 insensible aux accents** (`eternel`→« L'Éternel »), contrôles qualité (0 entité/balise/collage/espace résiduel, 66 livres, PSA=150 ch.), et **dans l'app réelle** (`npm run dev` → logs `[bibles] … versets importés` pour les 7, démarrage propre).
+- Typecheck OK. Cahier → **v1.12**.
+
+### Session du 2026-06-15 — Références multi-versets + navigateur de livres (ACT-037, v1.13)
+- **Références multi-versets** (§5.1, `REQ-BIB-007`) : plages `Jean 3:17-19`, listes `Jean 3:16;18;20`, combos `3:16-18;20`. `parseVerseSpec` + requête `verse IN (...)` dans [src/main/db.ts](src/main/db.ts) (et mock). Dans l'UI, les versets d'un même chapitre offrent une **projection groupée** (« Projeter les N versets ») en plus de la projection individuelle — rendu **un verset par ligne avec le numéro dans un badge coloré** (payload `verse.verses[]` + `Slide.verses[]`, classes `.vlines/.vrow/.vbadge`, dans le moniteur opérateur ET la fenêtre de projection).
+- **Navigateur de livres** (§5.5, `REQ-BIB-039/040/041`) : nouveau composant [BibleBrowser.tsx](src/renderer/src/operator/screens/BibleBrowser.tsx) — grille des **livres colorée par section** (Pentateuque/historiques/poétiques/prophètes/évangiles/Actes/épîtres/Apocalypse) → **chapitres** → **versets** → volet de **lecture**. **Sélection multiple de versets** : souris (clic / Maj+clic plage / Ctrl-Cmd+clic ajout) **et clavier** (flèches, Maj+flèches, Ctrl/Cmd+A, Échap, Entrée=projeter) ; surlignage dans la grille + la lecture ; util partagé [lib/verses.ts](src/renderer/src/lib/verses.ts) (`refRange`). Onglets **Recherche / Parcourir** dans [BibleScreen.tsx](src/renderer/src/operator/screens/BibleScreen.tsx).
+- Backend : `listBooks` (livres + nb de chapitres + section) et `listChapterVerses` ; IPC `bible:books` / `bible:chapterVerses` (preload + mock 66 livres pour la visualisation navigateur).
+- **Ajout au déroulé** (`REQ-BIB-042`) : bouton « + Déroulé » sur la recherche (groupe + chaque résultat) et la sélection du navigateur → ajoute le passage au déroulé du culte avec libellé auto (`Genèse 1:2-5 (LSG)`) + confirmation. Helper [lib/deroule.ts](src/renderer/src/lib/deroule.ts) (`addToDeroule`). L'élément **mémorise le contenu projetable** (nouvelle colonne `service_items.payload` JSON, **migration** idempotente dans `initDb`/`migrate()` ; `DerouleItem.payload?`) → `projectItem` **reprojette le passage exact** (badges) au lieu du seul libellé. **Vérifié** : migration headless (idempotente, round-trip JSON), et bout-en-bout au navigateur (ajout → Déroulé → clic → moniteur affiche les versets badgés).
+- **Auto-ajustement de la projection** (`REQ-DISP-005`, [Projection.tsx](src/renderer/src/projection/Projection.tsx)) : `useLayoutEffect` qui réduit la police du verset par **dichotomie** (max 64px, min 22px) jusqu'à ce que `.pc` tienne dans ~94 % de la hauteur d'écran, recalcul au `resize`. Corrige le **débordement/troncature** d'un passage multi-versets. Vérifié sur la page projection : 3 versets → 32px, 6 versets longs → 22px, tout tient sans coupure.
+- **Pagination des passages longs** (`REQ-DISP-006`, [App.tsx](src/renderer/src/operator/App.tsx)) : `stage.go` d'un passage multi-versets le découpe en **pages de versets entiers** (`paginate`, budget ~340 car.) ; l'opérateur défile **page par page** par **3 moyens synchronisés** : boutons transport **◀ ▶** (auparavant inactifs), boutons **◀ i/n ▶ sur le moniteur « en direct »** (`.monpage`), et **clavier PageUp/PageDown** (hors saisie de texte). Indicateur « i/n » + désactivation aux bornes ; chaque page affiche **sa propre plage** (`pageReference`) et bénéficie de l'auto-ajustement. Le moniteur live reflète la page courante. **Sélecteur « versets/page »** dans la barre transport (`perPage` : `'auto'` budget caractères, ou `1`…`6` versets/page) → `changePerPage` re-pagine le passage en direct (position conservée). **Vérifié** au navigateur : 19 versets → Auto 7 pages, 2/page → 10, 3/page → 7, 5/page → 4, 1/page → 19 ; navigation (transport + moniteur + clavier) toutes synchronisées ; bornes OK. → un passage de **n'importe quelle longueur** est projetable confortablement, densité réglable.
+- **Mise en valeur de mots** (`REQ-DISP-003`, [App.tsx](src/renderer/src/operator/App.tsx)) : bouton « Mettre en valeur » sur le moniteur **Aperçu** → mots cliquables (composant `Words`). **Sélection positionnelle** : clés `` `${vid}:${i}` `` (vid = numéro de verset, ou 0 pour un texte simple ; i = index du token) → surligne le mot **précis**, pas les occurrences identiques ; **Maj+clic = phrase** (remplit les index pairs entre l'ancre et le clic). **Couleur au choix** : `emphColor` + palette `EMPH_COLORS`, propagée via `emphasisColor` (payload/Slide) et la **variable CSS `--emph`** posée sur les `.slidebox`/`.pc` (`.hl { color: var(--emph,#f1c875) }`). `Projection.renderVerse` + `ProjectionScreen` alignés sur le modèle positionnel. `projectPreview` fusionne emphase + couleur et traverse la pagination. **Compatible multi-versets / badges / pagination.** Bouton **« + Déroulé » sur l'aperçu** (`addPreviewToDeroule`) qui **capture l'emphase** → l'élément de déroulé la mémorise (`service_items.payload.emphasis`) et `projectItem` la **rejoue** (slide live inclut `emphasis`). Vérifié au navigateur : clic Dieu/aimé/vie → aperçu + en direct surlignés ; round-trip déroulé (« monde/Fils » ajouté → rejoué à l'identique).
+- **Édition de l'emphase depuis le déroulé** : bouton « Éditer » par élément verset ([DerouleScreen.tsx](src/renderer/src/operator/screens/DerouleScreen.tsx)) → `stage.loadForEdit(payload, id)` rouvre l'élément dans l'aperçu (emphase + mode emphase, `editingDerouleId`). Le bouton « + Déroulé » devient **« Mettre à jour »** → `updatePreviewInDeroule` → `updateDerouleItem(id, {payload})` ([lib/deroule.ts](src/renderer/src/lib/deroule.ts)). Vérifié : monde+Fils → édité monde+vie → Mettre à jour → rejeu = monde+vie. **Rafraîchissement immédiat** : App expose un compteur `derouleRev` (incrémenté après ajout/mise à jour depuis l'aperçu) passé en `refreshKey` à `DerouleScreen`, qui recharge alors ses éléments — le rejeu depuis la liste **sans changer d'onglet** reflète aussitôt la modification (vérifié au navigateur).
+- **« Traitement Bible » appliqué aux chants** (`REQ-SONG-019`) : le payload `kind:'song'` porte désormais `emphasis`/`emphasisColor` ; `Projection` auto-ajuste et rend l'emphase pour `song`/`text` (`renderVerse`, var `--emph`) ; `App` (projectPreview/addPreviewToDeroule/updatePreviewInDeroule/loadForEdit) et `DerouleScreen` traitent `song` comme `verse`. [ChantsScreen.tsx](src/renderer/src/operator/screens/ChantsScreen.tsx) : Aperçu transmet le payload, **« + Déroulé »** par section. → un chant a auto-ajustement, mise en valeur de mots + couleur, ajout au déroulé (rejouable/éditable). Vérifié au navigateur (emphase turquoise aperçu+direct, +Déroulé chant rejoué/éditable, auto-fit 64→22px). **Reste à faire (proposé)** : pagination **section par section** (◀▶) d'un chant — l'infra `paged` est verset-centrée (`VerseLine[]`), à généraliser pour des « pages » de sections.
+- **Recueils de chants + onglet Parcourir** (`REQ-SONG-020/021`) : tables `song_collections` / `song_collection_items` (schéma + migration `CREATE IF NOT EXISTS` dans `migrate()`), fonctions `listCollections`/`createCollection`/`renameCollection`/`removeCollection`/`songsInCollection`/`getSongCollections`/`setSongCollections` (db.ts) + IPC (`collections:*`, `songs:collections`/`setCollections`) + preload (`api.collections.*`, `api.songs.collections/setCollections`) + mock. UI : bascule **Bibliothèque/Parcourir** dans [ChantsScreen.tsx](src/renderer/src/operator/screens/ChantsScreen.tsx) ; Parcourir = arbre recueil→chants (compteur, dépliage `.crow`/`.row.sub`, créer/supprimer) ; affectation par **puces** (`.recueil-chips .cp`) dans la fiche du chant (`setSongCollections`). Un chant peut être dans **plusieurs** recueils (M-N). Vérifié headless (migration/cascade) + au navigateur.
+- **Glisser-déposer des recueils** (`REQ-SONG-022`) : `addSongToCollection` (ajout en fin, `display_order` max+1) et `reorderCollectionSongs` (UPDATE `display_order`) ; `songsInCollection` trie par `display_order`. IPC `collections:add`/`reorder`, preload `api.collections.add/reorder`, mock (ordre). UI HTML5 DnD : en-têtes `.crow` = cibles d'ajout (surbrillance `.crow.dz`), lignes `.row.sub` draggables (réordonnancement même recueil, sinon ajout), poignée draggable sur la fiche du chant (source « depuis la bibliothèque »). Données de drag = `{songId, fromColl}` (JSON). Vérifié au navigateur (DataTransfer simulé : ajout 1→2, réordonnancement) + SQL headless.
+- **Listes du déroulé cliquables partout** : helper partagé `projectDerouleItem(item, stage)` ([operator/stage.ts](src/renderer/src/operator/stage.ts)) — `DerouleScreen.projectItem` et la carte « Déroulé du culte » de [BibleScreen.tsx](src/renderer/src/operator/screens/BibleScreen.tsx) l'utilisent (clic → projette, rejoue le payload exact). CSS `.row.clk`. Vérifié.
+- **Médias : import + aperçu visuel (images ET vidéos)** (`REQ-MED-019`) : protocole **`media://`** (`registerSchemesAsPrivileged` avant ready + `protocol.handle` → `net.fetch(pathToFileURL(file))`, streaming + Range vidéo) ; `getMediaPath`, `insertMedia` détecte le type par extension (`VIDEO_EXT`) et n'insère `image_assets` que pour les images ; `listMedia` renvoie `src='media://m/<id>'`. Dialogue d'import images+vidéos. [MediasScreen.tsx](src/renderer/src/operator/screens/MediasScreen.tsx) : grille `<img>`/`<video poster muted>` (badge ▶), panneau d'aperçu (image ou `<video controls>`), clic=aperçu / double-clic=projeter. [Projection.tsx](src/renderer/src/projection/Projection.tsx) : `payload.image.src`/`mediaType`/`poster` → `<img/video class="pmedia" object-fit:cover>` plein écran (sinon couleur). Mock = vignettes SVG data-URL (vérifiable au navigateur). Les moniteurs **Aperçu/En direct** affichent le **visuel** du média (`Slide.media` + `SlideBox` → `<img>`/`<video poster>`, `.mslide`) — MediasScreen transmet `media` au slide (aperçu + projection). Vérifié (UI + projection + moniteurs au navigateur, boot Electron sans erreur protocole). **Contrôles vidéo en projection** (`REQ-MED-010→014`) : `VideoControl` + `api.projection.control` → IPC `projection:control` (diffusé) → `Projection` agit sur `<video ref>` (`onControl`) ; barre dans l'en-tête du moniteur « en direct » (`.vidctl` : lecture/pause, stop, muet, volume, boucle) ; fenêtre projection `autoplayPolicy: no-user-gesture-required` ; mock = `BroadcastChannel('ipl-control')`. Vérifié (opérateur émet, projection répond : volume/muet/boucle/pause/stop). **Reste** : génération d'un vrai poster vidéo (FFmpeg, `REQ-MED-016`).
+- **Réordonnancement du déroulé par glisser-déposer** ([DerouleScreen.tsx](src/renderer/src/operator/screens/DerouleScreen.tsx)) : poignée `.grip` draggable (`onDragStart` + `setDragImage(row)`), lignes `.drow` cibles (`onDragOver`/`onDrop`), états `dragIdx`/`overIdx`, classes `.drow.over`/`.dragging`. `onDrop` → splice + `commit` (renumérote + persiste). Flèches Monter/Descendre conservées. Vérifié (« Annonces » 5→2).
+- **Vérifié** : logique dans le vrai schéma (plages/listes/combos exacts, 66 livres, Jean 3 = 36 v.) ; typecheck + build OK ; rendu **navigateur** (livres colorés, chapitres/versets, lecture) et **bloc groupé** vérifiés au navigateur. Cahier → **v1.13**.
+
+---
+
+## 4. Décisions clés (déjà actées)
+
+- **Catalogue biblique réaliste** : ne livrer en standard que le **domaine public**. Catalogue MVP **figé** (§6.5, ACT-002) — FR : **LSG (défaut)**, Darby, Ostervald 1877, Martin ; EN : **KJV (défaut)**, WEB, ASV. Crampon 1923 et toutes les versions protégées passent par **API sous licence** ou **import utilisateur**. Ne pas promettre les 19 versions FR « clé en main ».
+- **Convention d'exigences** : `REQ-<MODULE>-<NNN>`, un identifiant par exigence atomique vérifiable.
+- **Caméras mobiles** : application **web (navigateur)** recommandée plutôt qu'une app à installer ; appairage par **QR code** (réutilise l'infra des sondages).
+- **Audio = source console** : l'audio de la table de mixage est la référence (qualité), pas les micros de téléphone.
+- **Contrôle humain** : l'IA propose, l'opérateur valide ; aucune projection/diffusion automatique.
+- **Stack figée** : desktop en **Electron + React + TypeScript** (langage TypeScript) ; backend cloud futur optionnel en **Spring Boot/Java** (§17.1, §23.3).
+- **Périmètre V1 figé** (§23.1) : projection **hors-ligne** uniquement ; **IA images et sondages en V2**, IA audio en V2, captation en V2/V3. Reste la validation commanditaire (ACT-020).
+- **Direction de design = « Studio »** (console AV sombre, accent bleu électrique, police Archivo) — `mockups/v1-operator-pro.html`. À décliner sur tous les écrans V1.
+
+---
+
+## 5. Points ouverts
+
+Le détail et les statuts sont dans **[SUIVI_ACTIONS.md](SUIVI_ACTIONS.md)**. En résumé, les décisions en attente les plus structurantes :
+
+1. **Validation juridique** des statuts de licence des Bibles (§6.4) — bloquant pour le catalogue.
+2. **Phasage captation** : audio console en V2 seul, ou regroupé avec la vidéo ?
+3. **Mode par défaut des caméras mobiles** : streaming WebRTC temps réel vs enregistrement local + téléversement.
+4. Choix des **fournisseurs IA** (transcription audio, génération d'images) et validation des **coûts**.
+5. **Modèle de licence de l'application** elle-même (non encore couvert par le document).
+
+---
+
+## 6. Fichiers du projet
+
+| Fichier | Rôle |
+|---|---|
+| [docs/cahier_des_charges_ImpactParoleLive.md](docs/cahier_des_charges_ImpactParoleLive.md) | Cahier des charges (livrable principal). |
+| [SESSION_HANDOFF.md](SESSION_HANDOFF.md) | Ce document de passation. |
+| [SUIVI_ACTIONS.md](SUIVI_ACTIONS.md) | Suivi des actions avec statuts. |
+| [db/schema_v1.sql](db/schema_v1.sql) | Schéma SQL V1 exécutable (22 tables + FTS5 + triggers). Validé via `node:sqlite`. |
+| [db/seed_v1.sql](db/seed_v1.sql) | Données de référence V1 : 7 versions PD, 66 livres canoniques, paramètres. |
+| [mockups/v1-ui-mockups.html](mockups/v1-ui-mockups.html) | Maquettes UI V1 (version simple) : opérateur + projection. |
+| [mockups/v1-operator-pro.html](mockups/v1-operator-pro.html) | Console opérateur — 4 thèmes pro (Studio retenu) avec sélecteur. |
+| [mockups/v1-screens-studio.html](mockups/v1-screens-studio.html) | **Jeu d'écrans V1 complet en thème Studio** (navigable) : Bible, Chants, Médias, Déroulé, Minuteurs, Projection, Paramètres. |
+| [README.md](README.md) | Démarrage du projet (prérequis, install, scripts, structure). |
+| `package.json`, `electron.vite.config.ts`, `tsconfig*.json`, `electron-builder.yml` | Configuration du projet Electron + Vite + TypeScript. |
+| `src/main/` | Processus principal : fenêtres opérateur + projection, multi-écran, IPC, SQLite (`db.ts`). |
+| `src/preload/` | Pont `contextBridge` typé (`window.api`). |
+| `src/renderer/` | React (2 pages) : `operator/App.tsx`, `projection/Projection.tsx`, `styles/studio.css`. |
+| `bibles/*.json.gz` | **Les 7 Bibles PD complètes** (≈218 000 versets, ~9,6 Mo gzippés), embarquées et **auto-importées au 1er lancement** (`seedBundledBibles`, ACT-022). |
+| [scripts/download-bibles.sh](scripts/download-bibles.sh) | Télécharge les sources PD (eBible USFX + getbible JSON) → `data/sources/`. |
+| [scripts/build-bibles.mjs](scripts/build-bibles.mjs) | Convertit les sources (USFX + getbible) → `data/import/<CODE>.json` (+ contrôles qualité). |
+| [scripts/gzip-bibles.mjs](scripts/gzip-bibles.mjs) | Compresse `data/import/*.json` → `bibles/*.json.gz` (embarqué). |
+| [scripts/verify-import.mjs](scripts/verify-import.mjs) | Vérifie l'import des 7 Bibles dans le vrai schéma SQLite + recherches (FTS, référence). |
+| [db/seed_dev_verses.sql](db/seed_dev_verses.sql) | Versets de démo (LSG), désormais **fallback** si `bibles/` absent (l'import réel ACT-022 prime). |
+| [docs/guide-mise-en-route.md](docs/guide-mise-en-route.md) | Guide : lancer/packager + **Bibles livrées** (§2) + ajouter/régénérer des versions (§3). |
+| [scripts/zefania-to-import.mjs](scripts/zefania-to-import.mjs) | Convertisseur Zefania XML → JSON d'import (testé, sans dépendance). |
+| [db/sample-bible-import.json](db/sample-bible-import.json) | Exemple de format d'import de Bible. |
+
+> **Convention de nommage (depuis v1.7) :** le cahier des charges porte un **nom de fichier stable** (`cahier_des_charges_ImpactParoleLive.md`) ; la **version est suivie dans l'en-tête et l'historique des versions** du document, plus dans ce handoff. On ne renomme plus le fichier à chaque incrément (évite de recâbler les liens). Version courante : **1.13**.
+
+---
+
+## 7. Prochaines étapes suggérées
+
+1. **Faire valider le périmètre V1 figé par le commanditaire** (ACT-020) et le **statut juridique** des éditions PD embarquées (ACT-001 ; éditions eBible.org *Redistributable*, modules CrossWire GPL écartés — §6.4).
+2. Traiter les décisions encore ouvertes du §5 (fournisseurs IA + coûts pour la V2).
+3. **Développement V1 : terminé** — modules implémentés, app lancée (ACT-028), **7 Bibles PD chargées + auto-importées (ACT-022)**. Pistes : packaging signé (`npm run dist`, ACT-009), UAT église pilote (ACT-012), polices/assets de projection.
+4. (Optionnel) Annoter les sections techniques §15–§16 avec des REQ-IDs et produire une matrice de traçabilité exigence-par-exigence.
+
+---
+
+## 8. Comment reprendre (prochaine session Claude)
+
+1. Lire ce fichier puis **[SUIVI_ACTIONS.md](SUIVI_ACTIONS.md)**.
+2. Ouvrir le cahier des charges v1.10 ; se repérer via la **table des matières** et les **identifiants `REQ-*`**.
+3. Toute évolution fonctionnelle majeure → **incrémenter la version** (entrée dans l'historique en tête de document) et **mettre à jour la matrice §34** + le suivi d'actions.
+4. Maintenir la cohérence : TOC, numérotation des sections, séquences `REQ-*` contiguës (vérifiables par `grep -oE 'REQ-[A-Z]+-[0-9]{3}'`).

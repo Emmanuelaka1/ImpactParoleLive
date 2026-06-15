@@ -1,0 +1,444 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { api } from '@/lib/api'
+import { paginate, pageReference } from '@/lib/pagination'
+import { addToDeroule, updateDerouleItem } from '@/lib/deroule'
+import type { VerseLine, ProjectionPayload } from '@shared/types'
+import type { Slide, Stage } from './stage'
+import BibleScreen from './screens/BibleScreen'
+import ChantsScreen from './screens/ChantsScreen'
+import MediasScreen from './screens/MediasScreen'
+import DerouleScreen from './screens/DerouleScreen'
+import MinuteursScreen from './screens/MinuteursScreen'
+import ProjectionScreen from './screens/ProjectionScreen'
+import ParametresScreen from './screens/ParametresScreen'
+import OutputSelector from './OutputSelector'
+
+const NAV = [
+  { id: 'bible', icon: 'ti-book', label: 'Bible' },
+  { id: 'chants', icon: 'ti-music', label: 'Chants' },
+  { id: 'medias', icon: 'ti-photo', label: 'Médias' },
+  { id: 'deroule', icon: 'ti-list-check', label: 'Déroulé' },
+  { id: 'minuteurs', icon: 'ti-clock-hour-4', label: 'Minuteurs' },
+  { id: 'projection', icon: 'ti-device-tv', label: 'Projection' },
+  { id: 'parametres', icon: 'ti-settings', label: 'Paramètres' }
+] as const
+
+const EMPH_COLORS = ['#f1c875', '#5aa6ff', '#22e0ad', '#ff7a6b', '#7ee081', '#ffffff']
+
+function useClock(): string {
+  const [now, setNow] = useState(() => new Date())
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), 1000)
+    return () => clearInterval(t)
+  }, [])
+  return now.toLocaleTimeString('fr-FR')
+}
+
+/** Rend un texte mot à mot : surligne par position (clé `<vid>:<index>`), cliquable si `onToggle`. */
+function Words({ text, vid, emphasis, onToggle }: { text: string; vid: number; emphasis?: Set<string>; onToggle?: (vid: number, i: number, shift: boolean) => void }): JSX.Element {
+  return (
+    <>
+      {text.split(/(\s+)/).map((tok, i) =>
+        tok.trim() === '' ? (
+          tok
+        ) : (
+          <span
+            key={i}
+            className={`${onToggle ? 'word' : ''}${emphasis && emphasis.has(`${vid}:${i}`) ? ' hl' : ''}`}
+            onClick={onToggle ? (e) => onToggle(vid, i, e.shiftKey) : undefined}
+          >
+            {tok}
+          </span>
+        )
+      )}
+    </>
+  )
+}
+
+/** Contenu d'un moniteur : média (image/vidéo), versets avec badge, ou texte simple. */
+function SlideBox({ slide, emphasis, onToggle }: { slide: Slide; emphasis?: Set<string>; onToggle?: (vid: number, i: number, shift: boolean) => void }): JSX.Element {
+  if (slide.media) {
+    return (
+      <>
+        <div className="mslide">
+          {slide.media.type === 'video'
+            ? <video src={slide.media.src} poster={slide.media.poster} muted />
+            : <img src={slide.media.src} alt={slide.title} />}
+        </div>
+        <div className="sm">{slide.title}</div>
+      </>
+    )
+  }
+  return (
+    <>
+      {slide.verses ? (
+        <div className="big vlines">
+          {slide.verses.map((v) => (
+            <div className="vrow" key={v.n}><span className="vbadge">{v.n}</span><span><Words text={v.text} vid={v.n} emphasis={emphasis} onToggle={onToggle} /></span></div>
+          ))}
+        </div>
+      ) : (
+        <div className="big" style={{ whiteSpace: 'pre-line' }}><Words text={slide.text} vid={0} emphasis={emphasis} onToggle={onToggle} /></div>
+      )}
+      <div className="sm">{slide.title}</div>
+    </>
+  )
+}
+
+export default function App(): JSX.Element {
+  const [tab, setTab] = useState<string>('bible')
+  const [preview, setPreview] = useState<Slide | null>(null)
+  const [live, setLive] = useState<Slide | null>(null)
+  const [paged, setPaged] = useState<{ verses: VerseLine[]; pages: VerseLine[][]; reference: string; emphasis?: string[]; emphasisColor?: string; idx: number } | null>(null)
+  const [perPage, setPerPage] = useState<number | 'auto'>('auto')
+  const [previewPayload, setPreviewPayload] = useState<ProjectionPayload | null>(null)
+  const [emphasis, setEmphasis] = useState<Set<string>>(new Set())
+  const [emphColor, setEmphColor] = useState<string>(EMPH_COLORS[0])
+  const [emphAnchor, setEmphAnchor] = useState<{ vid: number; t: number } | null>(null)
+  const [emphMode, setEmphMode] = useState(false)
+  const [flash, setFlash] = useState('')
+  const [editingDerouleId, setEditingDerouleId] = useState<number | null>(null)
+  const [derouleRev, setDerouleRev] = useState(0) // bump → recharge l'écran Déroulé
+  const [vidPlaying, setVidPlaying] = useState(true)
+  const [vidMuted, setVidMuted] = useState(false)
+  const [vidVolume, setVidVolume] = useState(1)
+  const [vidLoop, setVidLoop] = useState(false)
+  // Élément <video> de l'aperçu Médias quand il « pilote » la projection (sync bidirectionnelle).
+  const pilotVidRef = useRef<HTMLVideoElement | null>(null)
+  const registerPilotVideo = useCallback((el: HTMLVideoElement | null) => { pilotVidRef.current = el }, [])
+  const [day, setDay] = useState('')
+  const [lang, setLang] = useState('FR')
+  const clock = useClock()
+
+  useEffect(() => {
+    api.service.current().then((s) => setDay(`${s.title} · ${s.date}`))
+    api.settings.get().then((s) => setLang(/eng|^en/i.test(s.appLanguage) ? 'EN' : 'FR'))
+  }, [])
+
+  /** Projette la page `idx` d'un passage paginé (et reflète dans le moniteur live). */
+  const showPage = (p: { pages: VerseLine[][]; reference: string; emphasis?: string[]; emphasisColor?: string }, idx: number): void => {
+    const pageVerses = p.pages[idx]
+    const text = pageVerses.map((v) => `${v.n} ${v.text}`).join(' ')
+    const ref = pageReference(p.reference, pageVerses, idx, p.pages.length)
+    api.projection.show({ kind: 'verse', text, reference: ref, verses: pageVerses, emphasis: p.emphasis, emphasisColor: p.emphasisColor })
+    setLive({ title: ref, text, verses: pageVerses, emphasis: p.emphasis, emphasisColor: p.emphasisColor })
+  }
+
+  const stage: Stage = {
+    preview: (slide, payload) => {
+      setPreview(slide)
+      setPreviewPayload(payload ?? null)
+      setEmphasis(new Set(slide.emphasis ?? []))
+      setEmphColor(slide.emphasisColor ?? EMPH_COLORS[0])
+      setEmphAnchor(null)
+      setEditingDerouleId(null)
+    },
+    loadForEdit: (payload, derouleId) => {
+      const slide: Slide =
+        payload.kind === 'verse'
+          ? { title: payload.reference, text: payload.text, verses: payload.verses, emphasis: payload.emphasis, emphasisColor: payload.emphasisColor }
+          : payload.kind === 'song'
+            ? { title: payload.title, text: payload.text, emphasis: payload.emphasis, emphasisColor: payload.emphasisColor }
+            : { title: '', text: 'text' in payload ? payload.text : '' }
+      const hasEmph = payload.kind === 'verse' || payload.kind === 'song'
+      setPreview(slide)
+      setPreviewPayload(payload)
+      setEmphasis(new Set(hasEmph ? payload.emphasis ?? [] : []))
+      setEmphColor((hasEmph ? payload.emphasisColor : undefined) ?? EMPH_COLORS[0])
+      setEmphAnchor(null)
+      setEmphMode(true)
+      setEditingDerouleId(derouleId)
+    },
+    go: (payload, slide) => {
+      // Vidéo projetée : repart en lecture, puis applique les réglages courants (volume/muet/boucle).
+      if (payload.kind === 'image' && payload.mediaType === 'video') {
+        setVidPlaying(true)
+        window.setTimeout(() => {
+          void api.projection.control({ action: 'volume', value: vidVolume })
+          void api.projection.control({ action: 'loop', value: vidLoop ? 1 : 0 })
+          if (vidMuted) void api.projection.control({ action: 'mute', value: 1 })
+        }, 150)
+      }
+      // Un passage de plusieurs versets est paginé pour rester lisible (défilement ◀ ▶).
+      if (payload.kind === 'verse' && payload.verses && payload.verses.length > 1) {
+        const verses = payload.verses
+        const p = { verses, pages: paginate(verses, perPage), reference: payload.reference, emphasis: payload.emphasis, emphasisColor: payload.emphasisColor, idx: 0 }
+        setPaged(p)
+        showPage(p, 0)
+      } else {
+        setPaged(null)
+        api.projection.show(payload)
+        setLive(slide)
+      }
+    }
+  }
+
+  /** Page précédente / suivante d'un passage paginé. */
+  const flipPage = (dir: -1 | 1): void => {
+    if (!paged) return
+    const idx = Math.min(paged.pages.length - 1, Math.max(0, paged.idx + dir))
+    if (idx === paged.idx) return
+    setPaged({ ...paged, idx })
+    showPage(paged, idx)
+  }
+
+  // Contrôles de la vidéo projetée (envoyés à la fenêtre de projection ET appliqués à l'aperçu
+  // pilote s'il est présent → les deux jeux de boutons restent synchronisés).
+  const pv = (): HTMLVideoElement | null => pilotVidRef.current
+  const vidToggle = (): void => {
+    const next = !vidPlaying
+    setVidPlaying(next)
+    void api.projection.control({ action: next ? 'play' : 'pause' })
+    const v = pv(); if (v) { if (next) void v.play().catch(() => {}); else v.pause() }
+  }
+  const vidStop = (): void => {
+    setVidPlaying(false)
+    void api.projection.control({ action: 'stop' })
+    const v = pv(); if (v) { v.pause(); v.currentTime = 0 }
+  }
+  const vidToggleMute = (): void => {
+    const m = !vidMuted; setVidMuted(m)
+    void api.projection.control({ action: 'mute', value: m ? 1 : 0 })
+  }
+  const vidSetVolume = (v: number): void => {
+    setVidVolume(v); setVidMuted(v === 0)
+    void api.projection.control({ action: 'volume', value: v })
+  }
+  const vidToggleLoop = (): void => {
+    const l = !vidLoop; setVidLoop(l)
+    void api.projection.control({ action: 'loop', value: l ? 1 : 0 })
+    const v = pv(); if (v) v.loop = l
+  }
+
+  /** Change le nombre de versets par page et re-pagine le passage en direct (position conservée). */
+  const changePerPage = (val: number | 'auto'): void => {
+    setPerPage(val)
+    if (!paged) return
+    const pages = paginate(paged.verses, val)
+    const idx = Math.min(paged.idx, pages.length - 1)
+    const p = { ...paged, pages, idx }
+    setPaged(p)
+    showPage(p, idx)
+  }
+
+  /** Active/désactive l'emphase d'UN mot par position ; Maj+clic sélectionne une plage (phrase). */
+  const toggleToken = (vid: number, t: number, shift: boolean): void => {
+    if (shift && emphAnchor && emphAnchor.vid === vid) {
+      const [a, b] = t < emphAnchor.t ? [t, emphAnchor.t] : [emphAnchor.t, t]
+      setEmphasis((s) => {
+        const next = new Set(s)
+        for (let i = a; i <= b; i += 2) next.add(`${vid}:${i}`) // mots = index pairs (texte sans espace initial)
+        return next
+      })
+    } else {
+      const key = `${vid}:${t}`
+      setEmphasis((s) => {
+        const next = new Set(s)
+        if (next.has(key)) next.delete(key)
+        else next.add(key)
+        return next
+      })
+      setEmphAnchor({ vid, t })
+    }
+  }
+
+  /** Projette l'aperçu courant (en conservant l'emphase et la pagination). */
+  const projectPreview = (): void => {
+    if (!preview) return
+    const emph = emphasis.size ? [...emphasis] : undefined
+    const color = emph ? emphColor : undefined
+    let payload: ProjectionPayload
+    if (previewPayload) {
+      payload = previewPayload.kind === 'verse' || previewPayload.kind === 'song' ? { ...previewPayload, emphasis: emph, emphasisColor: color } : previewPayload
+    } else {
+      payload = preview.verses
+        ? { kind: 'verse', text: preview.text, reference: preview.title, verses: preview.verses, emphasis: emph, emphasisColor: color }
+        : { kind: 'text', text: preview.text }
+    }
+    stage.go(payload, { ...preview, emphasis: emph, emphasisColor: color })
+  }
+
+  /** Ajoute l'aperçu courant au déroulé en conservant l'emphase choisie. */
+  const addPreviewToDeroule = (): void => {
+    if (!preview) return
+    const emph = emphasis.size ? [...emphasis] : undefined
+    const color = emph ? emphColor : undefined
+    const payload: ProjectionPayload | null = previewPayload
+      ? previewPayload.kind === 'verse' || previewPayload.kind === 'song'
+        ? { ...previewPayload, emphasis: emph, emphasisColor: color }
+        : previewPayload
+      : preview.verses
+        ? { kind: 'verse', text: preview.text, reference: preview.title, verses: preview.verses, emphasis: emph, emphasisColor: color }
+        : null
+    if (!payload) return
+    const label = preview.title.replace(/ · ([\p{Lu}0-9]+)$/u, ' ($1)')
+    void addToDeroule(label, payload.kind === 'song' ? 'song' : 'verse', payload).then(() => {
+      setDerouleRev((r) => r + 1)
+      setFlash(`Ajouté au déroulé : ${label}`)
+      window.setTimeout(() => setFlash(''), 1800)
+    })
+  }
+
+  /** Enregistre l'emphase modifiée dans l'élément de déroulé en cours d'édition. */
+  const updatePreviewInDeroule = (): void => {
+    if (editingDerouleId == null || !previewPayload || (previewPayload.kind !== 'verse' && previewPayload.kind !== 'song')) return
+    const emph = emphasis.size ? [...emphasis] : undefined
+    const color = emph ? emphColor : undefined
+    void updateDerouleItem(editingDerouleId, { payload: { ...previewPayload, emphasis: emph, emphasisColor: color } }).then(() => {
+      setDerouleRev((r) => r + 1)
+      setFlash('Déroulé mis à jour ✓')
+      window.setTimeout(() => setFlash(''), 1800)
+    })
+  }
+
+  // Défilement des pages au clavier (PageUp / PageDown), hors saisie de texte.
+  useEffect(() => {
+    if (!paged) return
+    const onKey = (e: KeyboardEvent): void => {
+      const t = e.target as HTMLElement | null
+      if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return
+      if (e.key === 'PageDown') {
+        e.preventDefault()
+        flipPage(1)
+      } else if (e.key === 'PageUp') {
+        e.preventDefault()
+        flipPage(-1)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [paged])
+
+  const project = (payload: Parameters<typeof api.projection.show>[0]): void => {
+    setPaged(null)
+    void api.projection.show(payload)
+  }
+
+  return (
+    <div className="op">
+      <aside className="nav">
+        <div className="logo">
+          <div className="ic"><i className="ti ti-broadcast" /></div>
+          <div><div className="nm">ImpactParole</div><div className="sb">Live · v1 · Studio</div></div>
+        </div>
+        {NAV.map((n) => (
+          <button key={n.id} data-tab={n.id} className={`nitem${tab === n.id ? ' on' : ''}`} onClick={() => setTab(n.id)}>
+            <i className={`ti ${n.icon}`} /> {n.label}
+          </button>
+        ))}
+        <div className="nspace" />
+        <div className="nuser"><div className="av">JD</div><div>Jean — opérateur</div></div>
+      </aside>
+
+      <div className="main">
+        <header className="top">
+          <div>
+            <div className="ttl">{NAV.find((n) => n.id === tab)?.label}</div>
+            <div className="day">{day || '—'}</div>
+          </div>
+          <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 12 }}>
+            <OutputSelector />
+            <div className="chip">{lang}</div>
+            <div className="clock">{clock}</div>
+          </div>
+        </header>
+
+        <div className="content">
+          {tab === 'bible' && <BibleScreen stage={stage} />}
+          {tab === 'chants' && <ChantsScreen stage={stage} />}
+          {tab === 'medias' && (
+            <MediasScreen
+              stage={stage}
+              live={live}
+              playing={vidPlaying}
+              onPlayingChange={setVidPlaying}
+              registerPilotVideo={registerPilotVideo}
+            />
+          )}
+          {tab === 'deroule' && <DerouleScreen stage={stage} refreshKey={derouleRev} />}
+          {tab === 'minuteurs' && <MinuteursScreen stage={stage} />}
+          {tab === 'projection' && <ProjectionScreen stage={stage} live={live} />}
+          {tab === 'parametres' && <ParametresScreen />}
+
+          <div className="mon">
+            <div>
+              <div className="mh"><i className="ti ti-eye" /> Aperçu
+                {preview && (
+                  <span className="prevacts">
+                    <button
+                      className={`hlbtn${emphMode ? ' on' : ''}`}
+                      onClick={() => setEmphMode((e) => !e)}
+                      title="Mettre des mots en valeur : active, puis clique les mots dans l'aperçu"
+                    ><i className="ti ti-highlight" /> Mettre en valeur</button>
+                    {editingDerouleId != null ? (
+                      <button className="hlbtn save" onClick={updatePreviewInDeroule} title="Enregistrer l'emphase modifiée dans l'élément du déroulé"><i className="ti ti-device-floppy" /> Mettre à jour</button>
+                    ) : (
+                      <button className="hlbtn" onClick={addPreviewToDeroule} title="Ajouter l'aperçu (avec l'emphase) au déroulé"><i className="ti ti-list-check" /> + Déroulé</button>
+                    )}
+                  </span>
+                )}
+              </div>
+              <div className={`slidebox${emphMode ? ' emph' : ''}`} style={{ '--emph': emphColor } as React.CSSProperties}>
+                {preview ? <SlideBox slide={preview} emphasis={emphasis} onToggle={emphMode ? toggleToken : undefined} /> : (<div className="sm">— sélectionne un contenu —</div>)}
+              </div>
+              {flash ? (
+                <div className="hlhint ok"><i className="ti ti-check" /> {flash}</div>
+              ) : emphMode && preview ? (
+                <div className="emphbar">
+                  <span className="swatches">
+                    {EMPH_COLORS.map((c) => (
+                      <button key={c} className={`sw${c === emphColor ? ' on' : ''}`} style={{ background: c }} onClick={() => setEmphColor(c)} aria-label={`Couleur ${c}`} title="Couleur du surlignage" />
+                    ))}
+                  </span>
+                  <span className="hlhint"><i className="ti ti-info-circle" /> Clique un mot · <b>Maj+clic</b> = phrase. Puis <b>{editingDerouleId != null ? 'Mettre à jour' : 'Projeter'}</b>.</span>
+                </div>
+              ) : null}
+            </div>
+            <div>
+              <div className="mh"><span className="dot" /> En direct
+                {paged && paged.pages.length > 1 && (
+                  <span className="monpage">
+                    <button className="iconbtn" onClick={() => flipPage(-1)} disabled={paged.idx === 0} title="Page précédente (PageUp)"><i className="ti ti-chevron-left" /></button>
+                    <span className="pg">{paged.idx + 1}/{paged.pages.length}</span>
+                    <button className="iconbtn" onClick={() => flipPage(1)} disabled={paged.idx >= paged.pages.length - 1} title="Page suivante (PageDown)"><i className="ti ti-chevron-right" /></button>
+                  </span>
+                )}
+                {live?.media?.type === 'video' && (
+                  <span className="vidctl">
+                    <button className="iconbtn" onClick={vidToggle} title={vidPlaying ? 'Pause' : 'Lecture'}><i className={`ti ${vidPlaying ? 'ti-player-pause' : 'ti-player-play'}`} /></button>
+                    <button className="iconbtn" onClick={vidStop} title="Stop (retour au début)"><i className="ti ti-player-stop" /></button>
+                    <button className="iconbtn" onClick={vidToggleMute} title={vidMuted ? 'Activer le son' : 'Couper le son'}><i className={`ti ${vidMuted ? 'ti-volume-off' : 'ti-volume'}`} /></button>
+                    <input className="vvol" type="range" min={0} max={1} step={0.05} value={vidMuted ? 0 : vidVolume} onChange={(e) => vidSetVolume(Number(e.target.value))} title="Volume" />
+                    <button className={`iconbtn${vidLoop ? ' on' : ''}`} onClick={vidToggleLoop} title="Boucle"><i className="ti ti-repeat" /></button>
+                  </span>
+                )}
+              </div>
+              <div className="slidebox" style={{ '--emph': live?.emphasisColor ?? EMPH_COLORS[0] } as React.CSSProperties}>
+                {live ? <SlideBox slide={live} emphasis={live.emphasis ? new Set(live.emphasis) : undefined} /> : (<div className="sm">— rien projeté —</div>)}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <footer className="bar">
+          <button className="tb" onClick={() => flipPage(-1)} disabled={!paged || paged.idx === 0} title="Page précédente"><i className="ti ti-player-skip-back" /></button>
+          <button className="tb go" onClick={projectPreview}><i className="ti ti-player-play" /> Projeter <span className="kbd">⏎</span></button>
+          <button className="tb" onClick={() => flipPage(1)} disabled={!paged || paged.idx >= paged.pages.length - 1} title="Page suivante"><i className="ti ti-player-skip-forward" /></button>
+          {paged && paged.pages.length > 1 && <span className="pageind">{paged.idx + 1}/{paged.pages.length}</span>}
+          <span className="perpage" title="Versets par page à la projection">
+            <i className="ti ti-layout-rows" />
+            <select className="fselect mini" value={String(perPage)} onChange={(e) => changePerPage(e.target.value === 'auto' ? 'auto' : Number(e.target.value))}>
+              <option value="auto">Auto</option>
+              {[1, 2, 3, 4, 5, 6].map((n) => <option key={n} value={n}>{n}/page</option>)}
+            </select>
+          </span>
+          <span className="sep" />
+          <button className="tb" onClick={() => { project({ kind: 'black' }); setLive(null) }}><i className="ti ti-square-x" /> Écran noir <span className="kbd">B</span></button>
+          <button className="tb" onClick={() => { project({ kind: 'blank' }); setLive(null) }}><i className="ti ti-square" /> Écran vide <span className="kbd">V</span></button>
+          <button className="tb" onClick={() => project({ kind: 'clear' })}><i className="ti ti-eye-off" /> Masquer <span className="kbd">H</span></button>
+          <span className="timer"><i className="ti ti-hourglass-high" /> 09:58</span>
+        </footer>
+      </div>
+    </div>
+  )
+}

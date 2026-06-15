@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ImpactParoleLive — Maquettes UI V1</title>
+<style>
+  :root{
+    --bg:#0b0d12; --panel:#151821; --panel2:#1c2030; --line:#2a3040;
+    --txt:#e8ecf4; --muted:#9aa3b8; --hint:#6b7488;
+    --accent:#5b8def; --accent-bg:#16233c; --ok:#1d9e75; --slide:#0e1019; --radius:10px;
+    --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+    --sans:"Segoe UI",system-ui,-apple-system,sans-serif;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);font-family:var(--sans);font-size:14px;padding:28px}
+  h1{font-size:18px;font-weight:500;margin:0 0 4px}
+  .sub{color:var(--muted);font-size:13px;margin:0 0 22px}
+  h2{font-size:13px;font-weight:500;color:var(--muted);text-transform:none;margin:26px 0 10px;display:flex;align-items:center;gap:8px}
+  .win{max-width:920px;border:1px solid var(--line);border-radius:14px;overflow:hidden}
+  /* operator */
+  .bar{display:flex;align-items:center;gap:10px;background:var(--panel2);padding:10px 14px;border-bottom:1px solid var(--line)}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--ok);display:inline-block}
+  .pill{font-size:12px;padding:3px 10px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
+  .pill.on{background:var(--accent-bg);color:var(--accent);border-color:var(--accent)}
+  .tabs{display:flex;gap:6px;padding:12px 14px;background:var(--panel)}
+  .tab{padding:7px 13px;border:1px solid var(--line);border-radius:8px;color:var(--muted);background:transparent;font-size:13px}
+  .tab.on{background:var(--accent-bg);color:var(--accent);border-color:var(--accent)}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:0 14px 14px;background:var(--panel)}
+  .card{background:var(--panel2);border:1px solid var(--line);border-radius:var(--radius);padding:14px}
+  .ph{font-size:12px;color:var(--muted);margin:0 0 10px}
+  .inp{border:1px solid var(--line);border-radius:8px;padding:9px 11px;color:var(--hint);font-size:13px}
+  .pills{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
+  .verse{border:1px solid var(--line);border-radius:8px;padding:10px;margin-top:9px}
+  .ref{font-size:12px;color:var(--accent);font-weight:500}
+  .vt{margin:4px 0 8px;color:var(--txt);line-height:1.5}
+  .b{display:inline-block;font-size:12px;padding:5px 10px;border:1px solid var(--line);border-radius:7px;color:var(--muted);margin-right:6px}
+  .b.go{color:var(--accent);border-color:var(--accent)}
+  .item{display:flex;gap:9px;align-items:center;padding:8px 9px;border-radius:8px;color:var(--muted)}
+  .item.on{background:var(--accent-bg);color:var(--accent)}
+  .slides{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:0 14px 14px;background:var(--panel)}
+  .slab{font-size:11px;color:var(--muted);margin-bottom:6px;display:flex;align-items:center;gap:6px}
+  .slide{background:var(--slide);border-radius:8px;min-height:104px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:16px;color:#fff}
+  .ctrl{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:12px 14px;background:var(--panel2);border-top:1px solid var(--line)}
+  .c{font-size:12px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;color:var(--txt)}
+  .c.go{background:var(--accent-bg);color:var(--accent);border-color:var(--accent)}
+  .key{font-family:var(--mono);font-size:10px;color:var(--hint);margin-left:4px}
+  /* projection */
+  .screen{background:var(--slide);border-radius:14px;min-height:300px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:48px;position:relative;color:#fff}
+  .screen .v{font-size:26px;line-height:1.5;max-width:760px}
+  .screen .r{margin-top:22px;font-size:14px;letter-spacing:.05em;color:#c9d2e6}
+  .screen .lg{position:absolute;right:20px;bottom:16px;font-size:12px;color:#8a93a8}
+  .row4{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:12px}
+  .mini{border-radius:8px;min-height:84px;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#fff;font-size:12px}
+  .cap{color:var(--hint);font-size:12px;margin-top:10px}
+</style>
+</head>
+<body>
+  <h1>ImpactParoleLive — Maquettes UI (V1)</h1>
+  <p class="sub">Conception du MVP — §4 du cahier des charges. Deux fenêtres : opérateur (contrôle) et projection (assemblée).</p>
+
+  <h2>1 · Fenêtre opérateur</h2>
+  <div class="win">
+    <div class="bar">
+      <strong style="font-weight:500">ImpactParoleLive</strong>
+      <span style="color:var(--hint)">·</span><span style="color:var(--muted)">Culte du dimanche</span>
+      <span style="margin-left:auto;display:inline-flex;align-items:center;gap:6px;color:var(--muted)"><span class="dot"></span> Projection · Écran 2</span>
+      <span class="pill">FR</span>
+      <span style="font-family:var(--mono);color:var(--muted)">10:30</span>
+    </div>
+    <div class="tabs">
+      <span class="tab on">Bible</span><span class="tab">Chants</span><span class="tab">Médias</span><span class="tab">Déroulé</span><span class="tab">Minuteurs</span>
+    </div>
+    <div class="grid">
+      <div class="card">
+        <p class="ph">Recherche biblique</p>
+        <div class="inp">Jean 3:16 ou un mot-clé…</div>
+        <div class="pills"><span class="pill on">LSG</span><span class="pill">DRB</span><span class="pill">OST</span><span class="pill">FMAR</span><span class="pill">KJV</span><span class="pill">WEB</span></div>
+        <div class="verse"><div class="ref">Jean 3:16 — LSG</div><div class="vt">Car Dieu a tant aimé le monde qu'il a donné son Fils unique…</div><span class="b">Aperçu</span><span class="b go">Projeter</span></div>
+        <div class="verse"><div class="ref">Psaume 23:1 — LSG</div><div class="vt">L'Éternel est mon berger : je ne manquerai de rien.</div><span class="b">Aperçu</span><span class="b">Projeter</span></div>
+      </div>
+      <div class="card">
+        <p class="ph">Déroulé du culte</p>
+        <div class="item">Image d'accueil</div>
+        <div class="item">Compte à rebours · 10:00</div>
+        <div class="item">Chant d'ouverture</div>
+        <div class="item on">Verset · Jean 3:16</div>
+        <div class="item">Annonces</div>
+        <div class="item">Prédication · 45 min</div>
+        <div class="item">Chant final</div>
+      </div>
+    </div>
+    <div class="slides">
+      <div><div class="slab">Aperçu</div><div class="slide"><div>Car Dieu a tant aimé le monde…</div><div style="font-size:11px;opacity:.7;margin-top:8px">Jean 3:16 · LSG</div></div></div>
+      <div><div class="slab"><span class="dot"></span> En direct</div><div class="slide"><div>Chant d'ouverture — couplet 1</div><div style="font-size:11px;opacity:.7;margin-top:8px">À toi la gloire</div></div></div>
+    </div>
+    <div class="ctrl">
+      <span class="c">◀</span><span class="c go">Projeter <span class="key">⏎</span></span><span class="c">▶</span>
+      <span style="width:1px;height:20px;background:var(--line)"></span>
+      <span class="c">Écran noir <span class="key">B</span></span><span class="c">Écran vide <span class="key">V</span></span><span class="c">Masquer <span class="key">H</span></span>
+      <span style="margin-left:auto;font-family:var(--mono);color:var(--muted)">⏱ 09:58</span>
+    </div>
+  </div>
+
+  <h2>2 · Fenêtre de projection (sortie assemblée)</h2>
+  <div class="win" style="padding:14px;background:var(--panel)">
+    <div class="screen">
+      <div class="v">Car Dieu a tant aimé le monde qu'il a donné son Fils unique, afin que quiconque croit en lui ne périsse point, mais qu'il ait la vie éternelle.</div>
+      <div class="r">JEAN 3:16 · LSG</div>
+      <div class="lg">Église</div>
+    </div>
+    <div class="row4">
+      <div class="mini" style="background:#15233a">Accueil</div>
+      <div class="mini" style="background:#1b2a1f">Chant</div>
+      <div class="mini" style="background:#2a2433"><span style="font-family:var(--mono);font-size:18px">09:58</span><span style="margin-top:4px">Compte à rebours</span></div>
+      <div class="mini" style="background:#000;color:#666">Écran noir</div>
+    </div>
+    <p class="cap">N'affiche que le contenu destiné à l'assemblée — aucun élément de l'interface opérateur.</p>
+  </div>
+</body>
+</html>
