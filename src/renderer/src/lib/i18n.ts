@@ -46,7 +46,63 @@ export const DICT: Record<string, { fr: string; en: string }> = {
   'set.saved': { fr: 'Enregistré', en: 'Saved' },
   'set.loading': { fr: 'Chargement des paramètres…', en: 'Loading settings…' },
   'common.french': { fr: 'Français', en: 'French' },
-  'common.english': { fr: 'Anglais', en: 'English' }
+  'common.english': { fr: 'Anglais', en: 'English' },
+  // Boutons communs
+  'btn.preview': { fr: 'Aperçu', en: 'Preview' },
+  'btn.project': { fr: 'Projeter', en: 'Project' },
+  'btn.toDeroule': { fr: '+ Déroulé', en: '+ Plan' },
+  'btn.edit': { fr: 'Modifier', en: 'Edit' },
+  'btn.new': { fr: 'Nouveau', en: 'New' },
+  'btn.create': { fr: 'Créer', en: 'Create' },
+  'btn.import': { fr: 'Importer', en: 'Import' },
+  'btn.export': { fr: 'Exporter', en: 'Export' },
+  // Bible
+  'bible.search': { fr: 'Recherche', en: 'Search' },
+  'bible.browse': { fr: 'Parcourir', en: 'Browse' },
+  'bible.compare': { fr: 'Comparer', en: 'Compare' },
+  'bible.searchTitle': { fr: 'Recherche biblique', en: 'Bible search' },
+  'bible.serviceList': { fr: 'Déroulé du culte', en: 'Service plan' },
+  'bible.compareTitle': { fr: 'Comparer un verset entre versions', en: 'Compare a verse across versions' },
+  'bible.compareEmpty': { fr: "Saisis la référence d'un verset (ex. « Jean 3:16 ») pour le comparer dans toutes les versions.", en: 'Enter a verse reference (e.g. “John 3:16”) to compare it across all versions.' },
+  'bible.noResults': { fr: 'Aucun résultat. Saisis une référence (ex. « Psaume 23 ») ou des mots-clés.', en: 'No result. Enter a reference (e.g. “Psalm 23”) or keywords.' },
+  // Chants
+  'songs.library': { fr: 'Bibliothèque', en: 'Library' },
+  'songs.title': { fr: 'Chants', en: 'Songs' },
+  'songs.placeholder': { fr: 'Titre ou parole…', en: 'Title or lyrics…' },
+  'songs.newSong': { fr: 'Nouveau chant', en: 'New song' },
+  'songs.importOL': { fr: 'Importer (OpenLyrics)', en: 'Import (OpenLyrics)' },
+  'songs.collections': { fr: 'Recueils :', en: 'Collections:' },
+  'songs.empty': { fr: 'Sélectionne un chant, ou crée-en un avec « Nouveau ».', en: 'Select a song, or create one with “New”.' },
+  // Médias
+  'media.library': { fr: 'Médiathèque', en: 'Media library' },
+  'media.importBtn': { fr: 'Importer (images / vidéos)', en: 'Import (images / videos)' },
+  'media.metadata': { fr: 'Métadonnées', en: 'Metadata' },
+  'media.category': { fr: 'Catégorie', en: 'Category' },
+  'media.rights': { fr: "Droits d'utilisation", en: 'Usage rights' },
+  'media.tags': { fr: 'Tags', en: 'Tags' },
+  'media.empty': { fr: "Sélectionne un média pour l'aperçu, puis projette-le.", en: 'Select a media to preview, then project it.' },
+  // Déroulé
+  'deroule.title': { fr: 'Déroulé — Culte du dimanche', en: 'Service plan — Sunday service' },
+  'deroule.duplicate': { fr: 'Dupliquer', en: 'Duplicate' },
+  'deroule.launch': { fr: 'Lancer', en: 'Start' },
+  'deroule.empty': { fr: 'Aucun élément. Ajoute-en ci-dessous.', en: 'No item. Add one below.' },
+  'deroule.addItem': { fr: 'Ajouter un élément', en: 'Add an item' },
+  // Minuteurs
+  'timer.type': { fr: 'Type de minuteur', en: 'Timer type' },
+  'timer.clock': { fr: 'Horloge', en: 'Clock' },
+  'timer.countdown': { fr: 'Compte à rebours (durée)', en: 'Countdown (duration)' },
+  'timer.target': { fr: 'Compte à rebours (heure cible)', en: 'Countdown (target time)' },
+  'timer.stopwatch': { fr: 'Chronomètre', en: 'Stopwatch' },
+  'timer.speaker': { fr: 'Décompteur de parole', en: 'Speaking-time counter' },
+  'timer.start': { fr: 'Démarrer', en: 'Start' },
+  'timer.pause': { fr: 'Pause', en: 'Pause' },
+  'timer.reset': { fr: 'Réinit.', en: 'Reset' },
+  'timer.projected': { fr: 'Projeté', en: 'Projected' },
+  // Projection
+  'proj.title': { fr: "Fenêtre de projection — fond d'image & voile de lisibilité", en: 'Projection window — background image & readability scrim' },
+  'proj.scrim': { fr: 'Voile de lisibilité', en: 'Readability scrim' },
+  'proj.noBg': { fr: 'Aucun fond', en: 'No background' },
+  'proj.projectText': { fr: 'Projeter ce texte', en: 'Project this text' }
 }
 
 /** Traduction pure (testable) : renvoie la clé brute si absente du dictionnaire. */

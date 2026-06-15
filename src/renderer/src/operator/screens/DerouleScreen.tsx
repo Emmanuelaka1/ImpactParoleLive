@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useState } from 'react'
 import type { DerouleItem, MediaItem } from '@shared/types'
 import { api } from '@/lib/api'
+import { useT } from '@/lib/i18n'
 import { projectDerouleItem, type Stage } from '../stage'
 
 type DType = DerouleItem['type']
@@ -19,6 +20,7 @@ const ADD: { type: DType; label: string }[] = [
 ]
 
 export default function DerouleScreen({ stage, refreshKey }: { stage: Stage; refreshKey?: number }): JSX.Element {
+  const t = useT()
   const [items, setItems] = useState<DerouleItem[]>([])
   const [active, setActive] = useState<number | null>(null)
   const [newType, setNewType] = useState<DType>('verse')
@@ -99,14 +101,14 @@ export default function DerouleScreen({ stage, refreshKey }: { stage: Stage; ref
 
   return (
     <div className="card">
-      <div className="ch"><i className="ti ti-list-check" /> Déroulé — Culte du dimanche
+      <div className="ch"><i className="ti ti-list-check" /> {t('deroule.title')}
         <span className="ch-r">
-          <button className="btn" onClick={() => active != null && duplicate(items.find((x) => x.id === active)!)} disabled={active == null}><i className="ti ti-copy" /> Dupliquer</button>
-          <button className="btn primary" onClick={() => items[0] && projectItem(items[0])}><i className="ti ti-player-play" /> Lancer</button>
+          <button className="btn" onClick={() => active != null && duplicate(items.find((x) => x.id === active)!)} disabled={active == null}><i className="ti ti-copy" /> {t('deroule.duplicate')}</button>
+          <button className="btn primary" onClick={() => items[0] && projectItem(items[0])}><i className="ti ti-player-play" /> {t('deroule.launch')}</button>
         </span>
       </div>
       {items.length === 0 ? (
-        <div className="empty">Aucun élément. Ajoute-en ci-dessous.</div>
+        <div className="empty">{t('deroule.empty')}</div>
       ) : (
         items.map((d, i) => (
           <Fragment key={d.id}>
@@ -148,7 +150,7 @@ export default function DerouleScreen({ stage, refreshKey }: { stage: Stage; ref
         <select className="fselect" style={{ maxWidth: 180 }} value={newType} onChange={(e) => setNewType(e.target.value as DType)}>
           {ADD.map((a) => <option key={a.type} value={a.type}>{a.label}</option>)}
         </select>
-        <button className="btn" onClick={add}><i className="ti ti-plus" /> Ajouter un élément</button>
+        <button className="btn" onClick={add}><i className="ti ti-plus" /> {t('deroule.addItem')}</button>
       </div>
     </div>
   )

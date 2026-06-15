@@ -3,6 +3,7 @@ import type { BibleVersion, VerseResult, VerseComparison, DerouleItem, Projectio
 import { api } from '@/lib/api'
 import { refRange } from '@/lib/verses'
 import { addToDeroule } from '@/lib/deroule'
+import { useT } from '@/lib/i18n'
 import { projectDerouleItem, type Stage } from '../stage'
 import BibleBrowser from './BibleBrowser'
 
@@ -10,6 +11,7 @@ import BibleBrowser from './BibleBrowser'
 const sup = (n: number): string => String(n).split('').map((d) => '⁰¹²³⁴⁵⁶⁷⁸⁹'[Number(d)]).join('')
 
 export default function BibleScreen({ stage }: { stage: Stage }): JSX.Element {
+  const t = useT()
   const [versions, setVersions] = useState<BibleVersion[]>([])
   const [active, setActive] = useState<number | null>(null)
   const [mode, setMode] = useState<'search' | 'browse' | 'compare'>('search')
@@ -68,9 +70,9 @@ export default function BibleScreen({ stage }: { stage: Stage }): JSX.Element {
           ))}
         </div>
         <div className="seg">
-          <button className={mode === 'search' ? 'on' : ''} onClick={() => setMode('search')}><i className="ti ti-search" /> Recherche</button>
-          <button className={mode === 'browse' ? 'on' : ''} onClick={() => setMode('browse')}><i className="ti ti-books" /> Parcourir</button>
-          <button className={mode === 'compare' ? 'on' : ''} onClick={() => setMode('compare')}><i className="ti ti-columns" /> Comparer</button>
+          <button className={mode === 'search' ? 'on' : ''} onClick={() => setMode('search')}><i className="ti ti-search" /> {t('bible.search')}</button>
+          <button className={mode === 'browse' ? 'on' : ''} onClick={() => setMode('browse')}><i className="ti ti-books" /> {t('bible.browse')}</button>
+          <button className={mode === 'compare' ? 'on' : ''} onClick={() => setMode('compare')}><i className="ti ti-columns" /> {t('bible.compare')}</button>
         </div>
       </div>
 
@@ -78,13 +80,13 @@ export default function BibleScreen({ stage }: { stage: Stage }): JSX.Element {
         active != null && <BibleBrowser versionId={active} stage={stage} />
       ) : mode === 'compare' ? (
         <div className="card">
-          <div className="ch"><i className="ti ti-columns" /> Comparer un verset entre versions</div>
+          <div className="ch"><i className="ti ti-columns" /> {t('bible.compareTitle')}</div>
           <div className="search">
             <i className="ti ti-search" />
             <input autoFocus value={query} placeholder="Référence d'un verset (ex. Jean 3:16)" onChange={(e) => setQuery(e.target.value)} />
           </div>
           {comparison.length === 0 ? (
-            <div className="empty">Saisis la référence d'un verset (ex. « Jean 3:16 ») pour le comparer dans toutes les versions.</div>
+            <div className="empty">{t('bible.compareEmpty')}</div>
           ) : (
             comparison.map((c) => (
               <div className="cmp" key={c.reference}>
@@ -103,7 +105,7 @@ export default function BibleScreen({ stage }: { stage: Stage }): JSX.Element {
       ) : (
         <div className="grid2">
           <div className="card">
-            <div className="ch"><i className="ti ti-search" /> Recherche biblique</div>
+            <div className="ch"><i className="ti ti-search" /> {t('bible.searchTitle')}</div>
             <div className="search">
               <i className="ti ti-search" />
               <input autoFocus value={query} placeholder="Jean 3:16 · Jean 3:17-19 · Jean 3:16;18;20 · ou un mot-clé…" onChange={(e) => setQuery(e.target.value)} />
@@ -126,7 +128,7 @@ export default function BibleScreen({ stage }: { stage: Stage }): JSX.Element {
             )}
 
             {results.length === 0 ? (
-              <div className="empty">Aucun résultat. Saisis une référence (ex. « Psaume 23 ») ou des mots-clés.</div>
+              <div className="empty">{t('bible.noResults')}</div>
             ) : (
               results.map((r, i) => {
                 const title = `${r.reference} · ${r.versionCode}`
@@ -146,7 +148,7 @@ export default function BibleScreen({ stage }: { stage: Stage }): JSX.Element {
           </div>
 
           <div className="card">
-            <div className="ch"><i className="ti ti-list-check" /> Déroulé du culte</div>
+            <div className="ch"><i className="ti ti-list-check" /> {t('bible.serviceList')}</div>
             {deroule.length === 0 ? (
               <div className="empty">Aucun déroulé. Crée-le dans l'onglet Déroulé.</div>
             ) : (

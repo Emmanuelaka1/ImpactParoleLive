@@ -2,11 +2,13 @@ import { useEffect, useState } from 'react'
 import type { Song, SongDetail, SongSection, SongCollection } from '@shared/types'
 import { api } from '@/lib/api'
 import { addToDeroule } from '@/lib/deroule'
+import { useT } from '@/lib/i18n'
 import type { Stage } from '../stage'
 
 const clone = (s: SongDetail): SongDetail => ({ ...s, sections: s.sections.map((x) => ({ ...x })) })
 
 export default function ChantsScreen({ stage }: { stage: Stage }): JSX.Element {
+  const t = useT()
   const [mode, setMode] = useState<'lib' | 'browse'>('lib')
   const [songs, setSongs] = useState<Song[]>([])
   const [query, setQuery] = useState('')
@@ -161,11 +163,11 @@ export default function ChantsScreen({ stage }: { stage: Stage }): JSX.Element {
   return (
     <div className="grid2">
       <div className="card">
-        <div className="ch"><i className="ti ti-music" /> Chants
+        <div className="ch"><i className="ti ti-music" /> {t('songs.title')}
           <span className="ch-r">
             <div className="seg">
-              <button className={mode === 'lib' ? 'on' : ''} onClick={() => setMode('lib')}><i className="ti ti-list" /> Bibliothèque</button>
-              <button className={mode === 'browse' ? 'on' : ''} onClick={() => setMode('browse')}><i className="ti ti-books" /> Parcourir</button>
+              <button className={mode === 'lib' ? 'on' : ''} onClick={() => setMode('lib')}><i className="ti ti-list" /> {t('songs.library')}</button>
+              <button className={mode === 'browse' ? 'on' : ''} onClick={() => setMode('browse')}><i className="ti ti-books" /> {t('bible.browse')}</button>
             </div>
           </span>
         </div>
@@ -174,11 +176,11 @@ export default function ChantsScreen({ stage }: { stage: Stage }): JSX.Element {
           <>
             <div className="search">
               <i className="ti ti-search" />
-              <input value={query} placeholder="Titre ou parole…" onChange={(e) => setQuery(e.target.value)} />
+              <input value={query} placeholder={t('songs.placeholder')} onChange={(e) => setQuery(e.target.value)} />
             </div>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 8 }}>
-              <button className="btn" onClick={() => void importFile()}><i className="ti ti-file-import" /> Importer (OpenLyrics)</button>
-              <button className="btn" onClick={() => void create()}><i className="ti ti-plus" /> Nouveau chant</button>
+              <button className="btn" onClick={() => void importFile()}><i className="ti ti-file-import" /> {t('songs.importOL')}</button>
+              <button className="btn" onClick={() => void create()}><i className="ti ti-plus" /> {t('songs.newSong')}</button>
             </div>
             <div style={{ marginTop: 8 }}>
               {songs.map((s) => (
@@ -243,7 +245,7 @@ export default function ChantsScreen({ stage }: { stage: Stage }): JSX.Element {
 
       <div className="card">
         {!song ? (
-          <div className="empty">Sélectionne un chant, ou crée-en un avec « Nouveau ».</div>
+          <div className="empty">{t('songs.empty')}</div>
         ) : draft ? (
           <>
             <div className="ch"><i className="ti ti-edit" /> Édition du chant
@@ -278,12 +280,12 @@ export default function ChantsScreen({ stage }: { stage: Stage }): JSX.Element {
               <i className="ti ti-layout-list" /> {song.title}
               <span className="ch-r">
                 {[song.author, song.ccli && `CCLI ${song.ccli}`].filter(Boolean).join(' · ')}
-                <button className="btn" onClick={() => void exportFile()}><i className="ti ti-file-export" /> Exporter</button>
-                <button className="btn" onClick={startEdit}><i className="ti ti-edit" /> Modifier</button>
+                <button className="btn" onClick={() => void exportFile()}><i className="ti ti-file-export" /> {t('btn.export')}</button>
+                <button className="btn" onClick={startEdit}><i className="ti ti-edit" /> {t('btn.edit')}</button>
               </span>
             </div>
             <div className="recueil-chips">
-              <span className="rc-lbl"><i className="ti ti-books" /> Recueils :</span>
+              <span className="rc-lbl"><i className="ti ti-books" /> {t('songs.collections')}</span>
               {collections.length === 0 ? (
                 <span className="hint">aucun — crée-en dans « Parcourir ».</span>
               ) : (

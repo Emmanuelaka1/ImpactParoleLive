@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { MediaItem, MediaPatch, ProjectionPayload } from '@shared/types'
 import { api } from '@/lib/api'
 import { parseTags, formatTags } from '@/lib/tags'
+import { useT } from '@/lib/i18n'
 import type { Stage, Slide } from '../stage'
 
 const CATEGORIES = ['Tous', 'Fonds', 'Annonces', 'Événements', 'Prédication', 'Logos', 'Vidéos']
@@ -37,6 +38,7 @@ function Thumb({ m }: { m: MediaItem }): JSX.Element {
 }
 
 export default function MediasScreen({ stage, live, playing, onPlayingChange, registerPilotVideo }: Props): JSX.Element {
+  const t = useT()
   const [category, setCategory] = useState('Tous')
   const [items, setItems] = useState<MediaItem[]>([])
   const [selId, setSelId] = useState<number | null>(null)
@@ -119,8 +121,8 @@ export default function MediasScreen({ stage, live, playing, onPlayingChange, re
   return (
     <div className="grid2">
       <div className="card">
-        <div className="ch"><i className="ti ti-photo" /> Médiathèque
-          <span className="ch-r"><button className="btn" onClick={() => void importMedia()}><i className="ti ti-upload" /> Importer (images / vidéos)</button></span>
+        <div className="ch"><i className="ti ti-photo" /> {t('media.library')}
+          <span className="ch-r"><button className="btn" onClick={() => void importMedia()}><i className="ti ti-upload" /> {t('media.importBtn')}</button></span>
         </div>
         <div className="chips">
           {CATEGORIES.map((c) => (
@@ -152,7 +154,7 @@ export default function MediasScreen({ stage, live, playing, onPlayingChange, re
 
       <div className="card">
         {!sel ? (
-          <div className="empty">Sélectionne un média pour l'aperçu, puis projette-le.</div>
+          <div className="empty">{t('media.empty')}</div>
         ) : (
           <>
             <div className="ch"><i className="ti ti-eye" /> Aperçu — {sel.title}
@@ -213,14 +215,14 @@ export default function MediasScreen({ stage, live, playing, onPlayingChange, re
             </div>
 
             <div className="metasec">
-              <div className="sectitle">Métadonnées</div>
-              <div className="frow"><div className="lb">Catégorie</div>
+              <div className="sectitle">{t('media.metadata')}</div>
+              <div className="frow"><div className="lb">{t('media.category')}</div>
                 <select className="fselect" value={sel.category} onChange={(e) => saveMeta({ category: e.target.value })}>
                   {CATEGORIES.filter((c) => c !== 'Tous').map((c) => <option key={c}>{c}</option>)}
                   {!CATEGORIES.includes(sel.category) && <option>{sel.category}</option>}
                 </select>
               </div>
-              <div className="frow"><div className="lb">Droits d'utilisation</div>
+              <div className="frow"><div className="lb">{t('media.rights')}</div>
                 <select className="fselect" value={sel.usageRights ?? ''} onChange={(e) => saveMeta({ usageRights: e.target.value })}>
                   <option value="">— non précisé —</option>
                   {RIGHTS.map((r) => <option key={r}>{r}</option>)}

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '@/lib/api'
+import { useT } from '@/lib/i18n'
 import type { Stage } from '../stage'
 
 type TType = 'clock' | 'countdown' | 'target' | 'stopwatch' | 'speaker'
@@ -19,6 +20,7 @@ const fmt = (s: number): string => {
 }
 
 export default function MinuteursScreen({ stage }: { stage: Stage }): JSX.Element {
+  const tr = useT()
   const [type, setType] = useState<TType>('countdown')
   const [total, setTotal] = useState(600)
   const [remaining, setRemaining] = useState(600)
@@ -72,30 +74,30 @@ export default function MinuteursScreen({ stage }: { stage: Stage }): JSX.Elemen
   return (
     <div className="grid2">
       <div className="card">
-        <div className="ch"><i className="ti ti-clock-hour-4" /> Type de minuteur</div>
-        {TYPES.map((t) => (
-          <div key={t.id} className={`row${type === t.id ? ' on' : ''}`} style={{ cursor: 'pointer' }} onClick={() => { setType(t.id); setRunning(false) }}>
-            <i className={`ti ${t.icon}`} /> {t.label}
+        <div className="ch"><i className="ti ti-clock-hour-4" /> {tr('timer.type')}</div>
+        {TYPES.map((ty) => (
+          <div key={ty.id} className={`row${type === ty.id ? ' on' : ''}`} style={{ cursor: 'pointer' }} onClick={() => { setType(ty.id); setRunning(false) }}>
+            <i className={`ti ${ty.icon}`} /> {tr(`timer.${ty.id}`)}
           </div>
         ))}
       </div>
 
       <div className="card">
-        <div className="ch"><i className="ti ti-adjustments" /> {TYPES.find((t) => t.id === type)?.label}</div>
+        <div className="ch"><i className="ti ti-adjustments" /> {tr(`timer.${type}`)}</div>
         <div className="big-timer" style={threshold && isCountdown && remaining <= threshold && remaining > 0 ? { color: 'var(--danger, #e24b4a)' } : undefined}>{display}</div>
 
         <div className="timer-ctrls">
           {type !== 'clock' && type !== 'target' && (
             <>
               <button className="btn primary" onClick={() => setRunning((r) => !r)}>
-                <i className={`ti ${running ? 'ti-player-pause' : 'ti-player-play'}`} /> {running ? 'Pause' : 'Démarrer'}
+                <i className={`ti ${running ? 'ti-player-pause' : 'ti-player-play'}`} /> {running ? tr('timer.pause') : tr('timer.start')}
               </button>
-              <button className="btn" onClick={reset}><i className="ti ti-refresh" /> Réinit.</button>
+              <button className="btn" onClick={reset}><i className="ti ti-refresh" /> {tr('timer.reset')}</button>
             </>
           )}
           {isCountdown && (<><button className="btn" onClick={() => setRemaining((r) => r + 60)}>+1 min</button><button className="btn" onClick={() => setRemaining((r) => r + 300)}>+5 min</button></>)}
           <button className={`btn${projected ? ' primary' : ''}`} onClick={() => setProjected((p) => !p)}>
-            <i className="ti ti-device-tv" /> {projected ? 'Projeté' : 'Projeter'}
+            <i className="ti ti-device-tv" /> {projected ? tr('timer.projected') : tr('btn.project')}
           </button>
         </div>
 

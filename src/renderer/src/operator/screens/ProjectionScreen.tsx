@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react'
 import type { MediaItem } from '@shared/types'
 import { api } from '@/lib/api'
+import { useT } from '@/lib/i18n'
 import type { Stage, Slide } from '../stage'
 
 const DEFAULT_TEXT =
   "Car Dieu a tant aimé le monde qu'il a donné son Fils unique, afin que quiconque croit en lui ne périsse point, mais qu'il ait la vie éternelle."
 
 export default function ProjectionScreen({ stage, live }: { stage: Stage; live: Slide | null }): JSX.Element {
+  const t = useT()
   const [fonds, setFonds] = useState<MediaItem[]>([])
   const [bgId, setBgId] = useState<number | null>(null)
   const [voile, setVoile] = useState(45)
@@ -25,13 +27,13 @@ export default function ProjectionScreen({ stage, live }: { stage: Stage; live: 
 
   return (
     <div>
-      <div className="ch"><i className="ti ti-device-tv" /> Fenêtre de projection — fond d'image &amp; voile de lisibilité</div>
+      <div className="ch"><i className="ti ti-device-tv" /> {t('proj.title')}</div>
 
       <div className="ptool">
-        <span className="lb" style={{ width: 'auto' }}>Voile de lisibilité</span>
-        <input className="vvol" style={{ width: 160 }} type="range" min={0} max={100} step={5} value={voile} onChange={(e) => setVoile(Number(e.target.value))} title="Opacité du voile" />
+        <span className="lb" style={{ width: 'auto' }}>{t('proj.scrim')}</span>
+        <input className="vvol" style={{ width: 160 }} type="range" min={0} max={100} step={5} value={voile} onChange={(e) => setVoile(Number(e.target.value))} title={t('proj.scrim')} />
         <span className="vttime">{voile} %</span>
-        <button className={`cp${bgId === null ? ' on' : ''}`} onClick={() => setBgId(null)}><i className="ti ti-ban" /> Aucun fond</button>
+        <button className={`cp${bgId === null ? ' on' : ''}`} onClick={() => setBgId(null)}><i className="ti ti-ban" /> {t('proj.noBg')}</button>
       </div>
 
       <div className="bgpick">
@@ -69,7 +71,7 @@ export default function ProjectionScreen({ stage, live }: { stage: Stage; live: 
       </div>
 
       <div className="acts" style={{ marginTop: 12 }}>
-        <button className="btn primary" onClick={() => stage.go({ kind: 'verse', text, reference }, { title: reference, text })}><i className="ti ti-player-play" /> Projeter ce texte</button>
+        <button className="btn primary" onClick={() => stage.go({ kind: 'verse', text, reference }, { title: reference, text })}><i className="ti ti-player-play" /> {t('proj.projectText')}</button>
         <span className="hint" style={{ alignSelf: 'center' }}>Le fond &amp; le voile s'appliquent en direct à la fenêtre de projection, derrière tout texte projeté.</span>
       </div>
 
