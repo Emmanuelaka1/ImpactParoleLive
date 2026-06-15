@@ -12,6 +12,7 @@ import MediasScreen from './screens/MediasScreen'
 import DerouleScreen from './screens/DerouleScreen'
 import MinuteursScreen from './screens/MinuteursScreen'
 import IAAudioScreen from './screens/IAAudioScreen'
+import IAImagesScreen from './screens/IAImagesScreen'
 import SondagesScreen from './screens/SondagesScreen'
 import ProjectionScreen from './screens/ProjectionScreen'
 import ParametresScreen from './screens/ParametresScreen'
@@ -24,6 +25,7 @@ const NAV = [
   { id: 'deroule', icon: 'ti-list-check', label: 'Déroulé' },
   { id: 'minuteurs', icon: 'ti-clock-hour-4', label: 'Minuteurs' },
   { id: 'audio', icon: 'ti-microphone', label: 'IA Audio' },
+  { id: 'visuels', icon: 'ti-sparkles', label: 'IA Visuels' },
   { id: 'sondages', icon: 'ti-chart-bar', label: 'Sondages' },
   { id: 'projection', icon: 'ti-device-tv', label: 'Projection' },
   { id: 'parametres', icon: 'ti-settings', label: 'Paramètres' }
@@ -369,6 +371,7 @@ export default function App(): JSX.Element {
           {tab === 'deroule' && <DerouleScreen stage={stage} refreshKey={derouleRev} />}
           {tab === 'minuteurs' && <MinuteursScreen stage={stage} />}
           {tab === 'audio' && <IAAudioScreen stage={stage} />}
+          {tab === 'visuels' && <IAImagesScreen stage={stage} />}
           {tab === 'sondages' && <SondagesScreen stage={stage} />}
           {tab === 'projection' && <ProjectionScreen stage={stage} live={live} />}
           {tab === 'parametres' && <ParametresScreen onSaved={(st) => { setUiLang(toLang(st.appLanguage)); setTheme(st.theme) }} onThemeChange={setTheme} />}

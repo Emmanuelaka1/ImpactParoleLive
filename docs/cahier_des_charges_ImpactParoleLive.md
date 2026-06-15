@@ -846,6 +846,8 @@ Résultat attendu : l'application génère un ou plusieurs visuels prêts à pr�
 
 ---
 
+> 🟡 **Module IA images — flux démontré hors-ligne (2026-06-16, ACT-061).** Onglet **IA Visuels** : prompt + **style** + **format**, **génération** (générateur mock déterministe [visuals.ts](src/renderer/src/lib/visuals.ts) produisant un SVG stylisé), **bibliothèque** des visuels, **validation humaine** avant projection (§21.6), projection / + déroulé. **Reste pour la V2** : brancher une **vraie API de génération** (remplacer `buildMockVisual`), images de référence, intégration logo/identité, éditeur post-génération, modèles de prompts.
+
 ### 10.1. Objectifs du module
 
 Le module devra permettre de :

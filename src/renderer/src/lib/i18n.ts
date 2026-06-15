@@ -17,6 +17,18 @@ export const DICT: Record<string, { fr: string; en: string }> = {
   'nav.parametres': { fr: 'Paramètres', en: 'Settings' },
   'nav.sondages': { fr: 'Sondages', en: 'Polls' },
   'nav.audio': { fr: 'IA Audio', en: 'Audio AI' },
+  'nav.visuels': { fr: 'IA Visuels', en: 'AI Visuals' },
+  // IA Visuels
+  'visual.title': { fr: 'Génération de visuels', en: 'Visual generation' },
+  'visual.prompt': { fr: 'Décris le visuel souhaité (ex. « lumière douce, montagne au lever du jour »)…', en: 'Describe the desired visual (e.g. “soft light, mountain at dawn”)…' },
+  'visual.style': { fr: 'Style', en: 'Style' },
+  'visual.ratio': { fr: 'Format', en: 'Ratio' },
+  'visual.generate': { fr: 'Générer', en: 'Generate' },
+  'visual.gallery': { fr: 'Bibliothèque générée', en: 'Generated library' },
+  'visual.preview': { fr: 'Aperçu', en: 'Preview' },
+  'visual.empty': { fr: 'Génère un visuel, puis sélectionne-le ici.', en: 'Generate a visual, then select it here.' },
+  'visual.mockNote': { fr: 'Générateur de démonstration (visuel SVG stylisé). Brancher une API de génération réelle = V2.', en: 'Demo generator (styled SVG). Wiring a real generation API = V2.' },
+  'visual.validate': { fr: 'Valide le visuel avant de le projeter (contrôle humain, §21.6).', en: 'Validate the visual before projecting it (human control, §21.6).' },
   // IA Audio
   'audio.title': { fr: 'Transcription en direct', en: 'Live transcription' },
   'audio.listen': { fr: "Démarrer l'écoute", en: 'Start listening' },
