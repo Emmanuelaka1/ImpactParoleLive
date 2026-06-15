@@ -1,0 +1,30 @@
+import { resolve } from 'path'
+import { defineConfig } from 'vitest/config'
+
+export default defineConfig({
+  resolve: {
+    alias: {
+      '@': resolve('src/renderer/src'),
+      '@shared': resolve('src/shared')
+    }
+  },
+  test: {
+    environment: 'node',
+    include: ['test/**/*.test.ts'],
+    coverage: {
+      provider: 'v8',
+      reporter: ['text', 'html'],
+      reportsDirectory: 'coverage',
+      // Périmètre du gate : la logique métier pure (les modules extraits, testables sans Electron/DOM).
+      include: [
+        'src/renderer/src/lib/verses.ts',
+        'src/renderer/src/lib/pagination.ts',
+        'src/renderer/src/lib/deroule.ts',
+        'src/renderer/src/operator/stage.ts',
+        'src/main/media.ts',
+        'src/main/refs.ts'
+      ],
+      thresholds: { lines: 80, functions: 80, branches: 80, statements: 80 }
+    }
+  }
+})
