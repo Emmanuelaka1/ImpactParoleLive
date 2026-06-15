@@ -1,0 +1,9 @@
+#!/bin/sh
+# Hook pre-commit : bloque le commit si le typecheck échoue, si un test échoue,
+# ou si la couverture passe sous le seuil de 80 %.
+# Contournement ponctuel : git commit --no-verify
+set -e
+echo "▶ pre-commit — typecheck + tests (couverture 80 %)…"
+npm run typecheck
+npm run test:coverage
+echo "✓ pre-commit OK"

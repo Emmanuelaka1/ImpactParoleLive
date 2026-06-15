@@ -1,0 +1,52 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi } from 'vitest'
+import { render, screen, act } from '@testing-library/react'
+import type { ProjectionPayload } from '@shared/types'
+
+// Capture les callbacks branchés par la fenêtre de projection (mise à jour + contrôle).
+const h = vi.hoisted(() => ({ update: null as ((p: ProjectionPayload) => void) | null }))
+vi.mock('@/lib/api', () => ({
+  api: {
+    projection: {
+      onUpdate: (cb: (p: ProjectionPayload) => void) => { h.update = cb; return () => {} },
+      onControl: () => () => {}
+    }
+  }
+}))
+
+import Projection from '@/projection/Projection'
+
+const send = (p: ProjectionPayload): void => act(() => { h.update?.(p) })
+
+describe('Projection — rendu', () => {
+  it('affiche l’écran de bienvenue par défaut', () => {
+    render(<Projection />)
+    expect(screen.getByText('Bienvenue')).toBeInTheDocument()
+  })
+
+  it('rend un verset avec sa référence', () => {
+    render(<Projection />)
+    send({ kind: 'verse', text: 'Car Dieu a tant aimé le monde', reference: 'Jean 3:16' })
+    expect(screen.getByText(/Car Dieu a tant aimé/)).toBeInTheDocument()
+    expect(screen.getByText('Jean 3:16')).toBeInTheDocument()
+  })
+
+  it('rend un passage groupé avec badges numérotés', () => {
+    render(<Projection />)
+    send({ kind: 'verse', text: 'AB', reference: 'Jean 3:16-17', verses: [{ n: 16, text: 'A' }, { n: 17, text: 'B' }] })
+    expect(screen.getByText('16')).toBeInTheDocument()
+    expect(screen.getByText('17')).toBeInTheDocument()
+  })
+
+  it('rend une image de fond plein écran', () => {
+    const { container } = render(<Projection />)
+    send({ kind: 'image', label: 'Fond', src: 'media://m/2', mediaType: 'image' })
+    expect(container.querySelector('img.pmedia')).not.toBeNull()
+  })
+
+  it('passe à l’écran noir', () => {
+    const { container } = render(<Projection />)
+    send({ kind: 'black' })
+    expect(container.querySelector('.pscreen.black')).not.toBeNull()
+  })
+})
