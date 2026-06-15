@@ -18,6 +18,16 @@ export const DICT: Record<string, { fr: string; en: string }> = {
   'nav.sondages': { fr: 'Sondages', en: 'Polls' },
   'nav.audio': { fr: 'IA Audio', en: 'Audio AI' },
   'nav.visuels': { fr: 'IA Visuels', en: 'AI Visuals' },
+  'nav.captation': { fr: 'Captation', en: 'Recording' },
+  // Captation
+  'rec.audioTitle': { fr: "Enregistrement audio du culte", en: 'Service audio recording' },
+  'rec.start': { fr: 'Démarrer', en: 'Start' },
+  'rec.stop': { fr: 'Arrêter', en: 'Stop' },
+  'rec.recordings': { fr: 'Enregistrements', en: 'Recordings' },
+  'rec.empty': { fr: 'Aucun enregistrement. Démarre une captation.', en: 'No recording. Start a capture.' },
+  'rec.download': { fr: 'Télécharger', en: 'Download' },
+  'rec.noMic': { fr: "Micro indisponible ou accès refusé.", en: 'Microphone unavailable or access denied.' },
+  'rec.cameraNote': { fr: 'Captation vidéo multi-caméra via smartphones = serveur de session (V3).', en: 'Multi-camera capture via smartphones = session server (V3).' },
   // IA Visuels
   'visual.title': { fr: 'Génération de visuels', en: 'Visual generation' },
   'visual.prompt': { fr: 'Décris le visuel souhaité (ex. « lumière douce, montagne au lever du jour »)…', en: 'Describe the desired visual (e.g. “soft light, mountain at dawn”)…' },
