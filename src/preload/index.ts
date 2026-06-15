@@ -42,6 +42,8 @@ const api = {
     create: (title: string): Promise<SongDetail> => ipcRenderer.invoke('songs:create', title),
     save: (song: SongDetail): Promise<SongDetail> => ipcRenderer.invoke('songs:save', song),
     remove: (id: number): Promise<void> => ipcRenderer.invoke('songs:remove', id),
+    importFile: (): Promise<SongDetail | null> => ipcRenderer.invoke('songs:importFile'),
+    exportFile: (id: number): Promise<ActionResult> => ipcRenderer.invoke('songs:exportFile', id),
     collections: (id: number): Promise<number[]> => ipcRenderer.invoke('songs:collections', id),
     setCollections: (id: number, ids: number[]): Promise<void> => ipcRenderer.invoke('songs:setCollections', id, ids)
   },

@@ -26,7 +26,8 @@ export default defineConfig({
         'src/renderer/src/lib/tags.ts',
         'src/renderer/src/operator/stage.ts',
         'src/main/media.ts',
-        'src/main/refs.ts'
+        'src/main/refs.ts',
+        'src/main/openlyrics.ts'
       ],
       thresholds: { lines: 80, functions: 80, branches: 80, statements: 80 }
     }

@@ -1,7 +1,8 @@
 import { app, BrowserWindow, screen, ipcMain, dialog, protocol } from 'electron'
 import { basename, join } from 'path'
-import { copyFileSync, readFileSync } from 'fs'
+import { copyFileSync, readFileSync, writeFileSync } from 'fs'
 import { serveFile } from './media'
+import { parseOpenLyrics, toOpenLyrics } from './openlyrics'
 import {
   initDb,
   listVersions,
@@ -17,6 +18,7 @@ import {
   createSong,
   saveSong,
   removeSong,
+  importSong,
   listCollections,
   createCollection,
   renameCollection,
@@ -140,6 +142,25 @@ function registerIpc(): void {
   ipcMain.handle('songs:create', (_e, title: string) => createSong(title))
   ipcMain.handle('songs:save', (_e, song: SongDetail) => saveSong(song))
   ipcMain.handle('songs:remove', (_e, id: number) => removeSong(id))
+  ipcMain.handle('songs:importFile', async (): Promise<SongDetail | null> => {
+    const res = await dialog.showOpenDialog({ title: 'Importer un chant (OpenLyrics)', properties: ['openFile'], filters: [{ name: 'OpenLyrics', extensions: ['xml'] }] })
+    if (res.canceled || !res.filePaths[0]) return null
+    try {
+      const parsed = parseOpenLyrics(readFileSync(res.filePaths[0], 'utf8'))
+      return parsed ? importSong(parsed) : null
+    } catch {
+      return null
+    }
+  })
+  ipcMain.handle('songs:exportFile', async (_e, id: number): Promise<ActionResult> => {
+    const song = getSong(id)
+    if (!song) return { ok: false, message: 'Chant introuvable.' }
+    const safe = song.title.replace(/[^\p{L}\d ._-]/gu, '').trim() || 'chant'
+    const res = await dialog.showSaveDialog({ title: 'Exporter le chant (OpenLyrics)', defaultPath: `${safe}.xml`, filters: [{ name: 'OpenLyrics', extensions: ['xml'] }] })
+    if (res.canceled || !res.filePath) return { ok: false, message: 'Export annulé.' }
+    writeFileSync(res.filePath, toOpenLyrics(song), 'utf8')
+    return { ok: true, message: `Chant exporté : ${res.filePath}` }
+  })
   ipcMain.handle('collections:list', () => listCollections())
   ipcMain.handle('collections:create', (_e, name: string) => createCollection(name))
   ipcMain.handle('collections:rename', (_e, id: number, name: string) => renameCollection(id, name))

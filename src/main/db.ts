@@ -476,6 +476,18 @@ export function removeSong(id: number): void {
   db.prepare('DELETE FROM songs WHERE id=?').run(id)
 }
 
+/** Crée un chant à partir de données importées (ex. OpenLyrics). */
+export function importSong(data: { title: string; author?: string | null; language?: string | null; sections: { type: string; lyrics: string }[] }): SongDetail {
+  return txn(() => {
+    const info = db.prepare('INSERT INTO songs (title, author, language) VALUES (?,?,?)').run(data.title || 'Chant importé', data.author ?? null, data.language ?? 'fr')
+    const id = Number(info.lastInsertRowid)
+    const ins = db.prepare('INSERT INTO song_sections (song_id, section_type, section_order, lyrics) VALUES (?,?,?,?)')
+    const secs = data.sections.length ? data.sections : [{ type: 'Couplet 1', lyrics: '' }]
+    secs.forEach((s, i) => ins.run(id, s.type, i + 1, s.lyrics))
+    return getSong(id) as SongDetail
+  })
+}
+
 // --- Recueils de chants ---
 
 export function listCollections(): SongCollection[] {

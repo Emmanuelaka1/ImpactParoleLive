@@ -262,6 +262,19 @@ function createBrowserMock(): Api {
         const i = SONGS.findIndex((s) => s.id === id)
         if (i >= 0) SONGS.splice(i, 1)
       },
+      importFile: async (): Promise<SongDetail | null> => {
+        const song: SongDetail = {
+          id: Math.max(0, ...SONGS.map((s) => s.id)) + 1,
+          title: 'Amazing Grace (importé)', author: 'John Newton', language: 'en', ccli: null,
+          sections: [
+            { type: 'Couplet 1', order: 1, lyrics: 'Amazing grace how sweet the sound\nThat saved a wretch like me' },
+            { type: 'Refrain', order: 2, lyrics: 'Praise God\nPraise God' }
+          ]
+        }
+        SONGS.push(song)
+        return song
+      },
+      exportFile: async (): Promise<{ ok: boolean; message: string }> => ({ ok: true, message: 'Export OpenLyrics simulé (mode navigateur). En Electron : fichier .xml enregistré.' }),
       collections: async (id: number): Promise<number[]> => MEMBERSHIPS.filter((m) => m.songId === id).map((m) => m.collectionId),
       setCollections: async (id: number, ids: number[]): Promise<void> => {
         MEMBERSHIPS = MEMBERSHIPS.filter((m) => m.songId !== id)

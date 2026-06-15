@@ -73,6 +73,19 @@ export default function ChantsScreen({ stage }: { stage: Stage }): JSX.Element {
     if (list[0]) void select(list[0].id)
   }
 
+  const importFile = async (): Promise<void> => {
+    const s = await api.songs.importFile()
+    if (!s) { notify('Import annulé ou fichier OpenLyrics non reconnu.'); return }
+    await refresh()
+    setSong(s); setDraft(null)
+    notify(`Chant importé : ${s.title}`)
+  }
+  const exportFile = async (): Promise<void> => {
+    if (!song) return
+    const r = await api.songs.exportFile(song.id)
+    notify(r.message)
+  }
+
   const upd = (patch: Partial<SongDetail>): void => { if (draft) setDraft({ ...draft, ...patch }) }
   const updSec = (i: number, patch: Partial<SongSection>): void => {
     if (draft) setDraft({ ...draft, sections: draft.sections.map((s, k) => (k === i ? { ...s, ...patch } : s)) })
@@ -163,7 +176,8 @@ export default function ChantsScreen({ stage }: { stage: Stage }): JSX.Element {
               <i className="ti ti-search" />
               <input value={query} placeholder="Titre ou parole…" onChange={(e) => setQuery(e.target.value)} />
             </div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 8 }}>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 8 }}>
+              <button className="btn" onClick={() => void importFile()}><i className="ti ti-file-import" /> Importer (OpenLyrics)</button>
               <button className="btn" onClick={() => void create()}><i className="ti ti-plus" /> Nouveau chant</button>
             </div>
             <div style={{ marginTop: 8 }}>
@@ -264,6 +278,7 @@ export default function ChantsScreen({ stage }: { stage: Stage }): JSX.Element {
               <i className="ti ti-layout-list" /> {song.title}
               <span className="ch-r">
                 {[song.author, song.ccli && `CCLI ${song.ccli}`].filter(Boolean).join(' · ')}
+                <button className="btn" onClick={() => void exportFile()}><i className="ti ti-file-export" /> Exporter</button>
                 <button className="btn" onClick={startEdit}><i className="ti ti-edit" /> Modifier</button>
               </span>
             </div>

@@ -737,11 +737,13 @@ L'application devra permettre :
 **REQ-SONG-018** — L'application devra prévoir l'import/export dans des formats standards, notamment :
 
 ```text
-OpenLyrics
-CSV
-JSON
-TXT
+OpenLyrics   ✅ V1 (import + export)
+CSV          (ultérieur)
+JSON         (ultérieur)
+TXT          (ultérieur)
 ```
+
+> ✅ **OpenLyrics implémenté V1** : module [openlyrics.ts](src/main/openlyrics.ts) (parseur léger sans DOM + sérialiseur 0.9, mapping des strophes v/c/b/p…↔Couplet/Refrain/Pont/Pré-refrain). Import par dialogue → nouveau chant (`songs:importFile` → `importSong`) ; export du chant courant en `.xml` (`songs:exportFile` → `toOpenLyrics`). Boutons « Importer (OpenLyrics) » et « Exporter » dans l'écran Chants. Aller-retour testé (titre/auteur/paroles/sections). CSV/JSON/TXT restent ultérieurs.
 
 ---
 
