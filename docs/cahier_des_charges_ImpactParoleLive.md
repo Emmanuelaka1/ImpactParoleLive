@@ -2957,6 +2957,8 @@ Fonctionnalités prioritaires :
 19. décompteur de temps de parole ;
 20. sauvegarde et restauration des données.
 
+> ✅ **Périmètre V1 fonctionnellement complet (2026-06-16, ACT-051→055).** Les 20 fonctionnalités sont implémentées et vérifiées. Derniers écarts clôturés : tags/droits des médias (`REQ-MED-021`), comparaison de versions (`REQ-BIB-023/024`), import/export OpenLyrics (`REQ-SONG-018`), interface bilingue FR/EN (`REQ-I18N-003`, chrome + paramètres réactifs), thèmes appliqués + fond d'image/voile (`REQ-DISP-001/002`). Restent comme **enrichissements progressifs** (non bloquants) : traduction des libellés profonds de chaque écran, options fines de thème (police/marges/ombre par type de contenu), surcharge de fond par élément du déroulé.
+
 ### 23.2. Version 2 — IA audio et interaction
 
 Ajouter :
