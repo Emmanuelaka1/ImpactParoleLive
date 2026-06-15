@@ -215,6 +215,8 @@ button { font-family: inherit; color: inherit; cursor: pointer; }
 .poll-o .poll-h { display: flex; justify-content: space-between; font-size: clamp(18px, 2.2vw, 34px); color: var(--p-color, #fff); margin-bottom: 1vh; text-shadow: 0 1px 10px rgba(0,0,0,.6); }
 .poll-bar { height: 3.2vh; border-radius: 1.6vh; background: rgba(255,255,255,.12); overflow: hidden; }
 .poll-bar > span { display: block; height: 100%; background: var(--accent); border-radius: 1.6vh; transition: width .4s; }
+.rec-dot { width: 9px; height: 9px; border-radius: 50%; background: #e24b4a; display: inline-block; margin-right: 6px; animation: recpulse 1.1s infinite; }
+@keyframes recpulse { 0%,100% { opacity: 1 } 50% { opacity: .3 } }
 
 /* ---------- minuteurs ---------- */
 .big-timer { font-family: var(--mono); font-size: 58px; font-weight: 500; letter-spacing: 1px; text-align: center; margin: 10px 0; }

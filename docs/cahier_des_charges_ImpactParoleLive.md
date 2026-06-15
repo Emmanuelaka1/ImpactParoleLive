@@ -539,6 +539,8 @@ EN : NIV, ESV, NLT, NKJV
 
 ## 7. Module IA de recherche audio en direct
 
+> 🟡 **Module IA audio — base fonctionnelle livrée (2026-06-16, ACT-060).** Onglet **IA Audio** : **transcription en direct** via Web Speech API (repli saisie manuelle si indisponible) + **détection de références** ([refdetect.ts](src/renderer/src/lib/refdetect.ts), testé). Les versets proposés sont **récupérés depuis la Bible embarquée** (jamais inventés, §7.6) et exigent une **validation humaine** avant projection (§7.5). **Reste pour la V2/V3** : transcription cloud temps réel de meilleure qualité, recherche par **fragment de texte** prononcé (≠ référence), historique des détections, mode offline (Whisper/Vosk).
+
 ### 7.1. Objectif
 
 **REQ-AUD-001** — L'application devra intégrer un module d'intelligence artificielle capable d'écouter l'audio du pasteur en direct et de proposer automatiquement des versets bibliques.

@@ -16,6 +16,17 @@ export const DICT: Record<string, { fr: string; en: string }> = {
   'nav.projection': { fr: 'Projection', en: 'Projection' },
   'nav.parametres': { fr: 'Paramètres', en: 'Settings' },
   'nav.sondages': { fr: 'Sondages', en: 'Polls' },
+  'nav.audio': { fr: 'IA Audio', en: 'Audio AI' },
+  // IA Audio
+  'audio.title': { fr: 'Transcription en direct', en: 'Live transcription' },
+  'audio.listen': { fr: "Démarrer l'écoute", en: 'Start listening' },
+  'audio.stop': { fr: "Arrêter l'écoute", en: 'Stop listening' },
+  'audio.listening': { fr: 'Écoute en cours…', en: 'Listening…' },
+  'audio.noSpeech': { fr: 'Reconnaissance vocale indisponible — saisie manuelle.', en: 'Speech recognition unavailable — manual input.' },
+  'audio.placeholder': { fr: 'La transcription apparaît ici… (ou colle/saisis le texte prononcé)', en: 'Transcription appears here… (or paste/type the spoken text)' },
+  'audio.safety': { fr: 'Les versets proposés proviennent de la Bible embarquée (jamais inventés) et exigent ta validation avant projection.', en: 'Suggested verses come from the embedded Bible (never invented) and require your validation before projection.' },
+  'audio.detected': { fr: 'Références détectées', en: 'Detected references' },
+  'audio.none': { fr: 'Aucune référence détectée pour l’instant.', en: 'No reference detected yet.' },
   // Sondages
   'poll.title': { fr: 'Sondages', en: 'Polls' },
   'poll.new': { fr: 'Nouveau sondage', en: 'New poll' },
