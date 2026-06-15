@@ -7,16 +7,16 @@ const DEFAULT_TEXT =
   "Car Dieu a tant aimé le monde qu'il a donné son Fils unique, afin que quiconque croit en lui ne périsse point, mais qu'il ait la vie éternelle."
 
 export default function ProjectionScreen({ stage, live }: { stage: Stage; live: Slide | null }): JSX.Element {
-  const [images, setImages] = useState<MediaItem[]>([])
+  const [fonds, setFonds] = useState<MediaItem[]>([])
   const [bgId, setBgId] = useState<number | null>(null)
   const [voile, setVoile] = useState(45)
 
-  useEffect(() => { api.media.list('Tous').then((m) => setImages(m.filter((x) => x.type === 'image'))) }, [])
+  useEffect(() => { api.media.list('Tous').then((m) => setFonds(m.filter((x) => x.type === 'image' || x.type === 'video'))) }, [])
 
-  const bg = images.find((m) => m.id === bgId) ?? null
+  const bg = fonds.find((m) => m.id === bgId) ?? null
   // Applique le fond + voile à la fenêtre de projection (et les renvoie à chaque changement).
   useEffect(() => {
-    void api.projection.setBackground({ src: bg?.src, mediaType: 'image', scrim: voile / 100 })
+    void api.projection.setBackground({ src: bg?.src, mediaType: bg?.type === 'video' ? 'video' : 'image', scrim: voile / 100 })
   }, [bgId, voile]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const text = live?.text ?? DEFAULT_TEXT
@@ -35,12 +35,19 @@ export default function ProjectionScreen({ stage, live }: { stage: Stage; live: 
       </div>
 
       <div className="bgpick">
-        {images.length === 0 ? (
-          <div className="empty">Aucune image. Importe des fonds dans l'onglet Médias.</div>
+        {fonds.length === 0 ? (
+          <div className="empty">Aucun fond. Importe des images ou vidéos dans l'onglet Médias.</div>
         ) : (
-          images.map((m) => (
+          fonds.map((m) => (
             <button key={m.id} className={`bgtile${bgId === m.id ? ' on' : ''}`} onClick={() => setBgId(m.id)} title={m.title}>
-              {m.src ? <img src={m.src} alt={m.title} /> : <span className="bgph" style={{ background: m.color }} />}
+              {m.type === 'video' ? (
+                <video src={m.src} poster={m.poster} muted preload="metadata" />
+              ) : m.src ? (
+                <img src={m.src} alt={m.title} />
+              ) : (
+                <span className="bgph" style={{ background: m.color }} />
+              )}
+              {m.type === 'video' && <span className="bgvid"><i className="ti ti-video" /></span>}
               <span className="bgname">{m.title}</span>
             </button>
           ))
@@ -48,7 +55,11 @@ export default function ProjectionScreen({ stage, live }: { stage: Stage; live: 
       </div>
 
       <div className="pslide">
-        {bg?.src ? <img className="pbg pmedia" src={bg.src} alt="" /> : <div className="pbg" style={{ background: 'var(--slide)' }} />}
+        {bg?.src ? (
+          bg.type === 'video'
+            ? <video className="pbg pmedia" src={bg.src} poster={bg.poster} autoPlay loop muted playsInline />
+            : <img className="pbg pmedia" src={bg.src} alt="" />
+        ) : <div className="pbg" style={{ background: 'var(--slide)' }} />}
         <div className="pscrim" style={{ opacity: voile / 100 }} />
         <div className="pc">
           <div className="big">{text}</div>

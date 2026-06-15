@@ -10,7 +10,8 @@ vi.mock('@/lib/api', () => ({
     projection: {
       onUpdate: (cb: (p: ProjectionPayload) => void) => { h.update = cb; return () => {} },
       onControl: () => () => {},
-      onBackground: () => () => {}
+      onBackground: () => () => {},
+      onTheme: () => () => {}
     },
     settings: { get: async () => ({ theme: 'Studio' }) }
   }

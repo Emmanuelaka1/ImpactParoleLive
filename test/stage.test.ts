@@ -1,6 +1,13 @@
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { DerouleItem, ProjectionPayload } from '@shared/types'
+
+vi.mock('@/lib/api', () => ({ api: { projection: { setBackground: vi.fn() } } }))
+
+import { api } from '@/lib/api'
 import { projectDerouleItem, type Stage } from '@/operator/stage'
+
+const setBackground = api.projection.setBackground as ReturnType<typeof vi.fn>
+beforeEach(() => vi.clearAllMocks())
 
 function fakeStage(): { stage: Stage; go: ReturnType<typeof vi.fn> } {
   const go = vi.fn()
@@ -55,5 +62,18 @@ describe('projectDerouleItem', () => {
     const { stage, go } = fakeStage()
     projectDerouleItem(item({ type: 'announcement', label: 'Bienvenue', payload: undefined }), stage)
     expect(go).toHaveBeenCalledWith({ kind: 'text', text: 'Bienvenue' }, { title: 'Déroulé', text: 'Bienvenue' })
+  })
+
+  it('applique le fond propre à l’élément quand il en a un', () => {
+    const { stage } = fakeStage()
+    const bg = { src: 'media://m/2', mediaType: 'image' as const, scrim: 0.5 }
+    projectDerouleItem(item({ background: bg, payload: { kind: 'text', text: 'x' } }), stage)
+    expect(setBackground).toHaveBeenCalledWith(bg)
+  })
+
+  it('ne touche pas au fond global si l’élément n’a pas de fond', () => {
+    const { stage } = fakeStage()
+    projectDerouleItem(item({ payload: { kind: 'text', text: 'x' } }), stage)
+    expect(setBackground).not.toHaveBeenCalled()
   })
 })

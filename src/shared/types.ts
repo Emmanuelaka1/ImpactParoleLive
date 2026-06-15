@@ -103,6 +103,8 @@ export interface DerouleItem {
   duration?: string
   /** Contenu projetable exact (ex. passage biblique) pour rejouer l'élément depuis le déroulé. */
   payload?: ProjectionPayload
+  /** Fond d'image/vidéo + voile propre à cet élément (surcharge le fond global, §15.1). */
+  background?: ProjectionBackground
 }
 
 export interface CurrentService {

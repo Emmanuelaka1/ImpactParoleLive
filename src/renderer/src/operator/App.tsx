@@ -119,7 +119,7 @@ export default function App(): JSX.Element {
     api.service.current().then((s) => setDay(`${s.title} · ${s.date}`))
     api.settings.get().then((s) => { setUiLang(toLang(s.appLanguage)); setTheme(s.theme) })
   }, [])
-  useEffect(() => applyTheme(theme), [theme])
+  useEffect(() => { applyTheme(theme); void api.projection.setTheme(theme) }, [theme])
 
   /** Projette la page `idx` d'un passage paginé (et reflète dans le moniteur live). */
   const showPage = (p: { pages: VerseLine[][]; reference: string; emphasis?: string[]; emphasisColor?: string }, idx: number): void => {

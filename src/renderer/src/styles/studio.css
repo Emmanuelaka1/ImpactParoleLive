@@ -174,14 +174,14 @@ button { font-family: inherit; color: inherit; cursor: pointer; }
 .pilot-x { color: var(--muted); opacity: .85; }
 .pilot i { font-size: 15px; }
 .pilot.on { border-color: var(--accent2); color: var(--accent2); background: color-mix(in srgb, var(--accent2) 12%, transparent); }
-.pilot b { color: var(--text); font-weight: 600; }
+.pilot b { color: var(--txt); font-weight: 600; }
 .pilot.on b { color: var(--accent2); }
 .metasec { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 12px; }
 .tagchips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .tagchip { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--line); background: rgba(255,255,255,.03); color: var(--muted); }
 .tagchip i { font-size: 12px; opacity: .7; }
 .cmp { margin-top: 10px; }
-.cmp-h { font-weight: 600; color: var(--text); margin: 12px 0 6px; display: flex; align-items: center; gap: 8px; }
+.cmp-h { font-weight: 600; color: var(--txt); margin: 12px 0 6px; display: flex; align-items: center; gap: 8px; }
 .cmp-row { display: grid; grid-template-columns: 52px 1fr auto; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); }
 .cmp-v { font-size: 11px; font-weight: 700; text-align: center; padding: 3px 0; border-radius: 6px; background: rgba(255,255,255,.05); color: var(--muted); }
 .cmp-v[data-lang="en"] { color: var(--accent2); }
@@ -193,6 +193,12 @@ button { font-family: inherit; color: inherit; cursor: pointer; }
 .bgtile img, .bgtile .bgph { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
 .bgtile.on { border-color: var(--accent); }
 .bgname { position: absolute; left: 0; right: 0; bottom: 0; padding: 4px 7px; font-size: 11px; color: #fff; background: linear-gradient(transparent, rgba(0,0,0,.7)); text-align: left; }
+.bgvid { position: absolute; top: 5px; right: 5px; width: 20px; height: 20px; border-radius: 50%; background: rgba(0,0,0,.55); display: grid; place-items: center; color: #fff; font-size: 11px; }
+.bgrow { display: flex; flex-wrap: wrap; gap: 6px; padding: 7px 0 10px 30px; }
+.bgmini { width: 56px; height: 32px; border-radius: 6px; overflow: hidden; border: 2px solid var(--line); background: var(--bg3); cursor: pointer; padding: 0; position: relative; flex: 0 0 auto; }
+.bgmini img, .bgmini video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.bgmini.none { display: grid; place-items: center; color: var(--muted); }
+.bgmini.on { border-color: var(--accent); }
 
 /* ---------- minuteurs ---------- */
 .big-timer { font-family: var(--mono); font-size: 58px; font-weight: 500; letter-spacing: 1px; text-align: center; margin: 10px 0; }

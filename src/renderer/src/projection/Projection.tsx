@@ -17,6 +17,7 @@ export default function Projection(): JSX.Element {
   useEffect(() => api.projection.onUpdate(setPayload), [])
   useEffect(() => api.projection.onBackground(setBg), [])
   useEffect(() => { void api.settings.get().then((s) => applyTheme(s.theme)) }, [])
+  useEffect(() => api.projection.onTheme(applyTheme), [])
 
   // Auto-ajustement : réduit la taille du texte (verset, chant, texte) pour que tout
   // tienne à l'écran sans être tronqué ; recalcul au redimensionnement.

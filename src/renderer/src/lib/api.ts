@@ -203,6 +203,7 @@ function createBrowserMock(): Api {
   const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('ipl-projection') : null
   const ctrlChannel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('ipl-control') : null
   const bgChannel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('ipl-bg') : null
+  const themeChannel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('ipl-theme') : null
   return {
     bible: {
       versions: async () => VERSIONS,
@@ -375,6 +376,12 @@ function createBrowserMock(): Api {
         const handler = (e: MessageEvent): void => cb(e.data as ProjectionBackground)
         bgChannel?.addEventListener('message', handler)
         return () => bgChannel?.removeEventListener('message', handler)
+      },
+      setTheme: async (theme: string) => { themeChannel?.postMessage(theme) },
+      onTheme: (cb) => {
+        const handler = (e: MessageEvent): void => cb(e.data as string)
+        themeChannel?.addEventListener('message', handler)
+        return () => themeChannel?.removeEventListener('message', handler)
       }
     },
     screens: {

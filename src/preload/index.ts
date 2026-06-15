@@ -92,6 +92,13 @@ const api = {
       const handler = (_e: unknown, bg: ProjectionBackground): void => cb(bg)
       ipcRenderer.on('projection:background', handler)
       return () => ipcRenderer.removeListener('projection:background', handler)
+    },
+    // Thème (opérateur → projection, application à chaud)
+    setTheme: (theme: string): Promise<void> => ipcRenderer.invoke('projection:theme', theme),
+    onTheme: (cb: (theme: string) => void): (() => void) => {
+      const handler = (_e: unknown, theme: string): void => cb(theme)
+      ipcRenderer.on('projection:theme', handler)
+      return () => ipcRenderer.removeListener('projection:theme', handler)
     }
   },
   screens: {
