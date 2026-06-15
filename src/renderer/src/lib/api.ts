@@ -7,6 +7,7 @@ import type {
   SongDetail,
   SongCollection,
   MediaItem,
+  MediaPatch,
   DerouleItem,
   AppSettingsView
 } from '@shared/types'
@@ -80,8 +81,8 @@ const svgThumb = (color: string, label: string): string =>
 
 const MEDIA: MediaItem[] = (
   [
-    { id: 1, type: 'image', title: 'Fond bleu nuit', category: 'Fonds', color: '#1c2e4a' },
-    { id: 2, type: 'video', title: 'Boucle louange', category: 'Fonds', color: '#3a2a44' },
+    { id: 1, type: 'image', title: 'Fond bleu nuit', category: 'Fonds', color: '#1c2e4a', usageRights: 'Domaine public', tags: ['nuit', 'fond'] },
+    { id: 2, type: 'video', title: 'Boucle louange', category: 'Fonds', color: '#3a2a44', usageRights: 'Libre de droits', tags: ['louange'] },
     { id: 3, type: 'image', title: 'Bienvenue', category: 'Annonces', color: '#2a3b2e' },
     { id: 4, type: 'image', title: 'Conférence jeunes', category: 'Événements', color: '#43361f' },
     { id: 5, type: 'video', title: 'Témoignage', category: 'Prédication', color: '#26384a' },
@@ -294,6 +295,14 @@ function createBrowserMock(): Api {
         const item: MediaItem = { id, type: 'image', title: `Image importée ${id}`, category: 'Fonds', color, src: svgThumb(color, `Image importée ${id}`) }
         MEDIA.unshift(item)
         return [item]
+      },
+      update: async (id: number, patch: MediaPatch): Promise<MediaItem | null> => {
+        const m = MEDIA.find((x) => x.id === id)
+        if (!m) return null
+        if (patch.category !== undefined) m.category = patch.category
+        if (patch.tags !== undefined) m.tags = patch.tags
+        if (patch.usageRights !== undefined) m.usageRights = patch.usageRights
+        return m
       }
     },
     deroule: {

@@ -10,6 +10,7 @@ import type {
   SongDetail,
   SongCollection,
   MediaItem,
+  MediaPatch,
   DerouleItem,
   AppSettingsView,
   CurrentService,
@@ -53,7 +54,8 @@ const api = {
   },
   media: {
     list: (category?: string): Promise<MediaItem[]> => ipcRenderer.invoke('media:list', category),
-    import: (): Promise<MediaItem[]> => ipcRenderer.invoke('media:import')
+    import: (): Promise<MediaItem[]> => ipcRenderer.invoke('media:import'),
+    update: (id: number, patch: MediaPatch): Promise<MediaItem | null> => ipcRenderer.invoke('media:update', id, patch)
   },
   deroule: {
     current: (): Promise<DerouleItem[]> => ipcRenderer.invoke('deroule:current'),

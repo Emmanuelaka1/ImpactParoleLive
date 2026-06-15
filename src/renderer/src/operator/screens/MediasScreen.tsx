@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import type { MediaItem, ProjectionPayload } from '@shared/types'
+import type { MediaItem, MediaPatch, ProjectionPayload } from '@shared/types'
 import { api } from '@/lib/api'
+import { parseTags, formatTags } from '@/lib/tags'
 import type { Stage, Slide } from '../stage'
 
 const CATEGORIES = ['Tous', 'Fonds', 'Annonces', 'Événements', 'Prédication', 'Logos', 'Vidéos']
+const RIGHTS = ['Domaine public', 'Libre de droits', 'Sous licence', 'Usage interne', 'Achat / abonnement', 'Inconnu']
 const ICON: Record<MediaItem['type'], string> = { image: 'ti-photo', video: 'ti-video', logo: 'ti-discount' }
 const LABEL: Record<MediaItem['type'], string> = { image: 'Image', video: 'Vidéo', logo: 'Logo' }
 
@@ -42,6 +44,7 @@ export default function MediasScreen({ stage, live, playing, onPlayingChange, re
   const [elPlaying, setElPlaying] = useState(false) // état réel de l'élément d'aperçu
   const [cur, setCur] = useState(0)
   const [dur, setDur] = useState(0)
+  const [tagsInput, setTagsInput] = useState('')
 
   const reload = (): void => {
     api.media.list(category).then(setItems)
@@ -108,6 +111,10 @@ export default function MediasScreen({ stage, live, playing, onPlayingChange, re
     media: m.src ? { src: m.src, type: m.type === 'video' ? 'video' : 'image', poster: m.poster } : undefined
   })
   const project = (m: MediaItem): void => stage.go(payloadOf(m), slideOf(m))
+
+  // Initialise l'éditeur de tags à la sélection d'un média.
+  useEffect(() => { setTagsInput(formatTags(items.find((m) => m.id === selId)?.tags)) }, [selId]) // eslint-disable-line react-hooks/exhaustive-deps
+  const saveMeta = (patch: MediaPatch): void => { if (sel) void api.media.update(sel.id, patch).then(reload) }
 
   return (
     <div className="grid2">
@@ -203,6 +210,32 @@ export default function MediasScreen({ stage, live, playing, onPlayingChange, re
             <div className="acts" style={{ marginTop: 12 }}>
               <button className="btn" onClick={() => stage.preview(slideOf(sel), payloadOf(sel))}><i className="ti ti-eye" /> Aperçu moniteur</button>
               <button className="btn primary" onClick={() => project(sel)}><i className="ti ti-player-play" /> Projeter</button>
+            </div>
+
+            <div className="metasec">
+              <div className="sectitle">Métadonnées</div>
+              <div className="frow"><div className="lb">Catégorie</div>
+                <select className="fselect" value={sel.category} onChange={(e) => saveMeta({ category: e.target.value })}>
+                  {CATEGORIES.filter((c) => c !== 'Tous').map((c) => <option key={c}>{c}</option>)}
+                  {!CATEGORIES.includes(sel.category) && <option>{sel.category}</option>}
+                </select>
+              </div>
+              <div className="frow"><div className="lb">Droits d'utilisation</div>
+                <select className="fselect" value={sel.usageRights ?? ''} onChange={(e) => saveMeta({ usageRights: e.target.value })}>
+                  <option value="">— non précisé —</option>
+                  {RIGHTS.map((r) => <option key={r}>{r}</option>)}
+                  {sel.usageRights && !RIGHTS.includes(sel.usageRights) && <option>{sel.usageRights}</option>}
+                </select>
+              </div>
+              <div className="frow"><div className="lb">Tags<small>séparés par des virgules</small></div>
+                <input className="finput" style={{ maxWidth: 260, fontFamily: 'var(--font)' }} value={tagsInput} placeholder="louange, fête, prière"
+                  onChange={(e) => setTagsInput(e.target.value)}
+                  onBlur={() => saveMeta({ tags: parseTags(tagsInput) })}
+                  onKeyDown={(e) => { if (e.key === 'Enter') saveMeta({ tags: parseTags(tagsInput) }) }} />
+              </div>
+              {!!sel.tags?.length && (
+                <div className="tagchips">{sel.tags.map((t) => <span className="tagchip" key={t}><i className="ti ti-tag" /> {t}</span>)}</div>
+              )}
             </div>
           </>
         )}

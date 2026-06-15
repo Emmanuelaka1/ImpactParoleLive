@@ -29,6 +29,7 @@ import {
   saveSettings,
   insertMedia,
   getMediaPath,
+  updateMedia,
   getCurrentService,
   importBible,
   checkpoint,
@@ -161,6 +162,7 @@ function registerIpc(): void {
     if (res.canceled) return []
     return insertMedia(res.filePaths.map((p) => ({ path: p, title: basename(p) })))
   })
+  ipcMain.handle('media:update', (_e, id: number, patch) => updateMedia(id, patch))
 
   ipcMain.handle('deroule:current', () => currentDeroule())
   ipcMain.handle('deroule:save', (_e, items: DerouleItem[]) => saveDeroule(items))

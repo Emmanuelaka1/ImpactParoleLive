@@ -758,7 +758,8 @@ L'utilisateur devra pouvoir :
 - **REQ-MED-003** — afficher une image en plein écran ;
 - **REQ-MED-004** — utiliser une image comme arrière-plan ;
 - **REQ-MED-005** — créer des catégories : annonces, fonds, événements, prédication ;
-- **REQ-MED-006** — prévisualiser une image avant projection.
+- **REQ-MED-006** — prévisualiser une image avant projection ;
+- **REQ-MED-021** — annoter chaque média de **tags** (mots-clés libres) et de **droits d'utilisation** (licence). ✅ implémenté V1 (images **et** vidéos) — éditeur de métadonnées dans l'aperçu (catégorie, droits via liste de présets, tags) ; stockage `image_assets.category`/`license_status` + table `image_tags` ; `media:update` (IPC).
 
 **REQ-MED-007** — Formats à prévoir :
 

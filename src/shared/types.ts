@@ -71,6 +71,15 @@ export interface MediaItem {
   color: string // couleur de repli si pas de visuel
   src?: string // URL du fichier (protocole media://) pour l'aperçu réel
   poster?: string // image d'aperçu (vidéos)
+  tags?: string[] // mots-clés libres (§9.1)
+  usageRights?: string // droits d'utilisation / licence (§9.1)
+}
+
+/** Champs modifiables d'un média (catégorie, tags, droits). */
+export interface MediaPatch {
+  category?: string
+  tags?: string[]
+  usageRights?: string
 }
 
 export interface DerouleItem {

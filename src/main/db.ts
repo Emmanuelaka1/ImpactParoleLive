@@ -13,6 +13,7 @@ import type {
   SongSection,
   SongCollection,
   MediaItem,
+  MediaPatch,
   DerouleItem,
   AppSettingsView,
   CurrentService
@@ -307,13 +308,17 @@ interface MediaRow {
   type: 'image' | 'video'
   title: string | null
   category: string | null
+  rights: string | null
+  tags: string | null
 }
 
 export function listMedia(category?: string): MediaItem[] {
   const where = category && category !== 'Tous' ? 'WHERE COALESCE(ia.category, mf.type) = ?' : ''
   const rows = db
     .prepare(
-      `SELECT mf.id, mf.type, COALESCE(ia.title, mf.title) AS title, ia.category
+      `SELECT mf.id, mf.type, COALESCE(ia.title, mf.title) AS title, ia.category,
+              ia.license_status AS rights,
+              (SELECT GROUP_CONCAT(t.tag, ',') FROM image_tags t WHERE t.image_asset_id = ia.id) AS tags
        FROM media_files mf LEFT JOIN image_assets ia ON ia.media_file_id = mf.id ${where}
        ORDER BY mf.created_at DESC`
     )
@@ -324,8 +329,37 @@ export function listMedia(category?: string): MediaItem[] {
     title: r.title ?? 'Sans titre',
     category: r.category ?? (r.type === 'video' ? 'Vidéos' : '—'),
     color: MEDIA_COLORS[r.type] ?? '#1c2e4a',
-    src: `media://m/${r.id}`
+    src: `media://m/${r.id}`,
+    tags: r.tags ? r.tags.split(',').filter(Boolean) : [],
+    usageRights: r.rights ?? undefined
   }))
+}
+
+/** Garantit une ligne image_assets pour un média (images ET vidéos) et renvoie son id. */
+function ensureAssetRow(mediaId: number, type: 'image' | 'video'): number {
+  const found = db.prepare('SELECT id FROM image_assets WHERE media_file_id = ?').get(mediaId) as { id: number } | undefined
+  if (found) return found.id
+  const title = (db.prepare('SELECT title FROM media_files WHERE id = ?').get(mediaId) as { title: string | null } | undefined)?.title ?? null
+  const cat = type === 'video' ? 'Vidéos' : 'Fonds'
+  return Number(db.prepare("INSERT INTO image_assets (media_file_id, title, category, asset_origin) VALUES (?, ?, ?, 'imported')").run(mediaId, title, cat).lastInsertRowid)
+}
+
+/** Met à jour les métadonnées d'un média (catégorie, droits, tags). */
+export function updateMedia(id: number, patch: MediaPatch): MediaItem | null {
+  const mf = db.prepare('SELECT type FROM media_files WHERE id = ?').get(id) as { type: 'image' | 'video' } | undefined
+  if (!mf) return null
+  txn(() => {
+    const assetId = ensureAssetRow(id, mf.type)
+    if (patch.category !== undefined) db.prepare('UPDATE image_assets SET category = ? WHERE id = ?').run(patch.category, assetId)
+    if (patch.usageRights !== undefined) db.prepare('UPDATE image_assets SET license_status = ? WHERE id = ?').run(patch.usageRights || null, assetId)
+    if (patch.tags !== undefined) {
+      db.prepare('DELETE FROM image_tags WHERE image_asset_id = ?').run(assetId)
+      const ins = db.prepare('INSERT INTO image_tags (image_asset_id, tag) VALUES (?, ?)')
+      for (const tag of patch.tags) ins.run(assetId, tag)
+    }
+    db.prepare("UPDATE image_assets SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?").run(assetId)
+  })
+  return listMedia().find((m) => m.id === id) ?? null
 }
 
 /** Chemin disque d'un média (pour le protocole media://). */

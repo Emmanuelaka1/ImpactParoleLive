@@ -176,6 +176,10 @@ button { font-family: inherit; color: inherit; cursor: pointer; }
 .pilot.on { border-color: var(--accent2); color: var(--accent2); background: color-mix(in srgb, var(--accent2) 12%, transparent); }
 .pilot b { color: var(--text); font-weight: 600; }
 .pilot.on b { color: var(--accent2); }
+.metasec { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 12px; }
+.tagchips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.tagchip { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--line); background: rgba(255,255,255,.03); color: var(--muted); }
+.tagchip i { font-size: 12px; opacity: .7; }
 
 /* ---------- minuteurs ---------- */
 .big-timer { font-family: var(--mono); font-size: 58px; font-weight: 500; letter-spacing: 1px; text-align: center; margin: 10px 0; }
