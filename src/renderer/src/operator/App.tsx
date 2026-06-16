@@ -486,30 +486,30 @@ export default function App(): JSX.Element {
             </div>
           </div>
 
-          {/* Envoi de l'aperçu (assemblée / écran pasteur) + choix de la couleur de surlignage, regroupés. */}
+          {/* Couleurs de surlignage + aide (gauche) · cibles d'envoi de l'aperçu (droite), regroupées. */}
           <div className="pushbar">
-            <span className="pblabel"><i className="ti ti-arrow-bar-to-down" /> {t('mon.pushLabel')}</span>
-            <button className="hlbtn go" onClick={projectPreview} disabled={!preview} title="Projeter l'aperçu sur l'écran de l'assemblée">
-              <i className="ti ti-device-tv" /> {t('mon.pushScreen')}
-            </button>
-            <button className="hlbtn go pastor" onClick={pushToPastor} disabled={!preview} title="Envoyer l'aperçu uniquement sur l'écran de retour du pasteur">
-              <i className="ti ti-broadcast" /> {t('mon.pushPastor')}
-            </button>
             {emphMode && preview && (
-              <>
-                <span className="prevsep" />
-                <span className="swatches">
-                  {EMPH_COLORS.map((c) => (
-                    <button key={c} className={`sw${c === emphColor ? ' on' : ''}`} style={{ background: c }} onClick={() => setEmphColor(c)} aria-label={`Couleur ${c}`} title="Couleur du surlignage" />
-                  ))}
-                </span>
-              </>
+              <span className="swatches">
+                {EMPH_COLORS.map((c) => (
+                  <button key={c} className={`sw${c === emphColor ? ' on' : ''}`} style={{ background: c }} onClick={() => setEmphColor(c)} aria-label={`Couleur ${c}`} title="Couleur du surlignage" />
+                ))}
+              </span>
             )}
             {flash ? (
               <span className="hlhint ok"><i className="ti ti-check" /> {flash}</span>
             ) : emphMode && preview ? (
               <span className="hlhint"><i className="ti ti-info-circle" /> Clique un mot · <b>Maj+clic</b> = phrase</span>
-            ) : null}
+            ) : (
+              <span className="pblabel"><i className="ti ti-arrow-bar-to-down" /> {t('mon.pushLabel')}</span>
+            )}
+            <span className="pushtargets">
+              <button className="hlbtn go" onClick={projectPreview} disabled={!preview} title="Projeter l'aperçu sur l'écran de l'assemblée">
+                <i className="ti ti-device-tv" /> {t('mon.pushScreen')}
+              </button>
+              <button className="hlbtn go pastor" onClick={pushToPastor} disabled={!preview} title="Envoyer l'aperçu uniquement sur l'écran de retour du pasteur">
+                <i className="ti ti-broadcast" /> {t('mon.pushPastor')}
+              </button>
+            </span>
           </div>
 
           {/* Écran de retour pasteur (§4.3) : aperçu de ce que voit le pasteur (horloge + contenu + décompteur). */}

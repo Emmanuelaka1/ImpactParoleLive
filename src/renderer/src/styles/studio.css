@@ -88,8 +88,8 @@ button { font-family: inherit; color: inherit; cursor: pointer; }
 .pushbar .pblabel { font-size: 11.5px; font-weight: 600; letter-spacing: .3px; text-transform: uppercase; color: var(--hint); display: inline-flex; align-items: center; gap: 6px; margin-right: 2px; }
 .pushbar .hlbtn { font-size: 12px; padding: 6px 12px; }
 .pushbar .hlbtn:disabled { opacity: .4; cursor: default; }
-.pushbar .prevsep { width: 1px; align-self: stretch; min-height: 22px; background: var(--line); margin: 0 4px; }
 .pushbar .hlhint { margin-top: 0; }
+.pushtargets { margin-left: auto; display: flex; align-items: center; gap: 8px; } /* cibles d'envoi poussées à droite */
 /* Boutons « push » : vers l'assemblée (vert) / vers l'écran pasteur (bleu). */
 .hlbtn.go { color: var(--accent2); border-color: rgba(34, 224, 173, .5); }
 .hlbtn.go:hover:not(:disabled) { background: rgba(34, 224, 173, .14); color: var(--accent2); }
