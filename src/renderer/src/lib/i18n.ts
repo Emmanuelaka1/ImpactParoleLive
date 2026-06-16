@@ -79,7 +79,6 @@ export const DICT: Record<string, { fr: string; en: string }> = {
   'mon.previewPastor': { fr: 'Aperçu Pasteur', en: 'Pastor preview' },
   'mon.livePastor': { fr: 'En Direct Pasteur', en: 'Pastor live' },
   'mon.returnIdle': { fr: 'En attente…', en: 'Standby…' },
-  'mon.pushLabel': { fr: "Envoyer l'aperçu →", en: 'Send preview →' },
   'mon.pushScreen': { fr: "Projection (assemblée)", en: 'Projection (room)' },
   'mon.pushPastor': { fr: 'Écran pasteur', en: 'Pastor screen' },
   // Paramètres

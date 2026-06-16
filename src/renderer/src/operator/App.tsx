@@ -492,9 +492,9 @@ export default function App(): JSX.Element {
             </div>
           </div>
 
-          {/* Deux cartes : palette de surlignage (gauche) · cibles d'envoi de l'aperçu (droite). */}
+          {/* Deux cartes : palette de surlignage (gauche, seulement en mode « Mettre en valeur ») · cibles d'envoi (droite). */}
           <div className="pushrow">
-            {emphMode && preview ? (
+            {emphMode && preview && (
               <div className="pcard pushcolors">
                 <span className="swatches">
                   {EMPH_COLORS.map((c) => (
@@ -503,8 +503,6 @@ export default function App(): JSX.Element {
                 </span>
                 <span className="hlhint">· Clique un mot · <b>Maj+clic</b> = phrase</span>
               </div>
-            ) : (
-              <span className="pblabel"><i className="ti ti-arrow-bar-to-down" /> {t('mon.pushLabel')}</span>
             )}
             <div className="pcard pushsend">
               {flash && <span className="hlhint ok"><i className="ti ti-check" /> {flash}</span>}
