@@ -68,8 +68,9 @@ button { font-family: inherit; color: inherit; cursor: pointer; }
 .row.clk { transition: .12s; }
 .row.clk:hover { background: var(--bg3); color: var(--txt); }
 
-/* Cartes de même hauteur (stretch) ; chaque cellule = en-tête + carte qui remplit le reste. */
-.mon { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; align-items: stretch; }
+/* Cartes de même hauteur (stretch) ; chaque cellule = en-tête + carte qui remplit le reste.
+   minmax(0,1fr) → les colonnes restent strictement à 50 % et rétrécissent sans déborder en vue étroite. */
+.mon { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; margin-top: 16px; align-items: stretch; }
 .mon > div { display: flex; flex-direction: column; }
 .mon > div > .slidebox, .mon > div > .rprev { flex: 1; } /* la carte remplit la cellule → tops + hauteurs alignés */
 /* min-height commune aux en-têtes → cartes alignées même quand l'Aperçu porte des boutons. */
@@ -84,8 +85,8 @@ button { font-family: inherit; color: inherit; cursor: pointer; }
 .vvol { width: 66px; height: 4px; accent-color: var(--accent); cursor: pointer; }
 .prevacts { margin-left: auto; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 /* Deux cartes calées sur les colonnes des moniteurs (même largeur) : palette de surlignage · cibles d'envoi. */
-.pushrow { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; align-items: stretch; }
-.pcard { display: flex; align-items: center; gap: 10px; padding: 9px 14px; border: 1px dashed var(--line); border-radius: var(--radius); background: var(--slide); }
+.pushrow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; margin-top: 16px; align-items: stretch; }
+.pcard { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 9px 14px; border: 1px dashed var(--line); border-radius: var(--radius); background: var(--slide); }
 .pushsend { grid-column: 2; justify-content: center; gap: 10px; } /* toujours dans la colonne de droite, cibles centrées */
 .pcard .hlbtn { font-size: 12px; padding: 6px 12px; }
 .pcard .hlbtn:disabled { opacity: .4; cursor: default; }
