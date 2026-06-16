@@ -90,6 +90,7 @@ button { font-family: inherit; color: inherit; cursor: pointer; }
 .pushbar .hlbtn:disabled { opacity: .4; cursor: default; }
 .pushbar .hlhint { margin-top: 0; }
 .pushtargets { margin-left: auto; display: flex; align-items: center; gap: 8px; } /* cibles d'envoi poussées à droite */
+.pushtargets .psep { width: 1px; align-self: stretch; min-height: 22px; background: var(--line); margin-right: 4px; } /* séparateur « | » avant les cibles */
 /* Boutons « push » : vers l'assemblée (vert) / vers l'écran pasteur (bleu). */
 .hlbtn.go { color: var(--accent2); border-color: rgba(34, 224, 173, .5); }
 .hlbtn.go:hover:not(:disabled) { background: rgba(34, 224, 173, .14); color: var(--accent2); }
