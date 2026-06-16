@@ -3,6 +3,7 @@ import type { ProjectionPayload, ReturnTimer } from '@shared/types'
 import { api } from '@/lib/api'
 import { applyTheme } from '@/lib/theme'
 import { returnContentOf } from '@/lib/returncontent'
+import { renderEmphasis } from '@/lib/emphasis'
 
 /**
  * Écran de retour pasteur (§4.3) — fenêtre dédiée sur le moniteur de retour : horloge,
@@ -31,13 +32,18 @@ export default function ReturnView(): JSX.Element {
   useEffect(() => api.projection.onTheme(applyTheme), [])
 
   const content = returnContentOf(payload)
+  const emph = content?.emphasis && content.emphasis.length ? new Set(content.emphasis) : undefined
   return (
-    <div className="rscreen">
+    <div className="rscreen" style={{ '--emph': content?.emphasisColor ?? '#f1c875' } as React.CSSProperties}>
       <div className="rclock">{clock}</div>
       <div className="rmain">
         {content ? (
           <>
-            <div className="rtext">{content.text}</div>
+            <div className="rtext">
+              {content.verses && content.verses.length
+                ? content.verses.map((v) => <span key={v.n}>{renderEmphasis(v.text, v.n, emph)}{' '}</span>)
+                : renderEmphasis(content.text, 0, emph)}
+            </div>
             {content.ref && <div className="rref">{content.ref}</div>}
           </>
         ) : (

@@ -5,7 +5,8 @@ import { addToDeroule, updateDerouleItem } from '@/lib/deroule'
 import { LangContext, toLang, translate, type Lang } from '@/lib/i18n'
 import { applyTheme } from '@/lib/theme'
 import { getReturnTimer, subscribeReturnTimer } from '@/lib/returnbus'
-import { returnContentOf } from '@/lib/returncontent'
+import { returnContentOf, type ReturnContent } from '@/lib/returncontent'
+import { renderEmphasis } from '@/lib/emphasis'
 import type { VerseLine, ProjectionPayload, ReturnTimer } from '@shared/types'
 import type { Slide, Stage } from './stage'
 import BibleScreen from './screens/BibleScreen'
@@ -99,23 +100,28 @@ function SlideBox({ slide, emphasis, onToggle }: { slide: Slide; emphasis?: Set<
 }
 
 /** Contenu lisible mis en miroir sur l'écran de retour pasteur (verset/chant/texte ; rien pour un média). */
-function slideContent(slide: Slide | null): { ref: string; text: string } | null {
+function slideContent(slide: Slide | null): ReturnContent | null {
   if (!slide || slide.media) return null
-  return { ref: slide.title, text: slide.text }
+  return { ref: slide.title, text: slide.text, verses: slide.verses, emphasis: slide.emphasis, emphasisColor: slide.emphasisColor }
 }
 
 /**
- * Miniature fidèle de l'écran de retour pasteur (§4.3) : horloge en haut, contenu projeté au centre,
- * décompteur de parole en bas — exactement la mise en page de la fenêtre de retour, à l'échelle du moniteur.
+ * Miniature fidèle de l'écran de retour pasteur (§4.3) : horloge en haut, contenu projeté au centre
+ * (surlignage des mots compris), décompteur de parole en bas — la mise en page de la fenêtre de retour.
  */
-function ReturnPreview({ content, timer, clock, idle }: { content: { ref: string; text: string } | null; timer: ReturnTimer | null; clock: string; idle: string }): JSX.Element {
+function ReturnPreview({ content, timer, clock, idle }: { content: ReturnContent | null; timer: ReturnTimer | null; clock: string; idle: string }): JSX.Element {
+  const emph = content?.emphasis && content.emphasis.length ? new Set(content.emphasis) : undefined
   return (
-    <div className="rprev">
+    <div className="rprev" style={{ '--emph': content?.emphasisColor ?? EMPH_COLORS[0] } as React.CSSProperties}>
       <div className="rprev-clock">{clock}</div>
       <div className="rprev-main">
         {content ? (
           <>
-            <div className="rprev-text">{content.text}</div>
+            <div className="rprev-text">
+              {content.verses && content.verses.length
+                ? content.verses.map((v) => <span key={v.n}>{renderEmphasis(v.text, v.n, emph)}{' '}</span>)
+                : renderEmphasis(content.text, 0, emph)}
+            </div>
             {content.ref && <div className="rprev-ref">{content.ref}</div>}
           </>
         ) : (
@@ -517,7 +523,10 @@ export default function App(): JSX.Element {
           <div className="mon">
             <div>
               <div className="mh"><i className="ti ti-device-tv" /> {t('mon.previewPastor')}</div>
-              <ReturnPreview content={slideContent(preview)} timer={returnTimer} clock={clock} idle={t('mon.returnIdle')} />
+              <ReturnPreview
+                content={preview && !preview.media ? { ref: preview.title, text: preview.text, verses: preview.verses, emphasis: [...emphasis], emphasisColor: emphColor } : null}
+                timer={returnTimer} clock={clock} idle={t('mon.returnIdle')}
+              />
             </div>
             <div>
               <div className="mh"><span className="dot" /> {t('mon.livePastor')}</div>

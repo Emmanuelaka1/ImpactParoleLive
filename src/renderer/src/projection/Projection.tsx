@@ -2,14 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ProjectionPayload, ProjectionBackground } from '@shared/types'
 import { api } from '@/lib/api'
 import { applyTheme } from '@/lib/theme'
-
-/** Met en valeur les mots par position (clé `<vid>:<index>`) — couche d'affichage (§15.1). */
-function renderVerse(text: string, vid: number, emphasis?: Set<string>): React.ReactNode {
-  if (!emphasis || emphasis.size === 0) return text
-  return text.split(/(\s+)/).map((tok, i) =>
-    tok.trim() !== '' && emphasis.has(`${vid}:${i}`) ? <span className="hl" key={i}>{tok}</span> : <span key={i}>{tok}</span>
-  )
-}
+import { renderEmphasis as renderVerse } from '@/lib/emphasis'
 
 export default function Projection(): JSX.Element {
   const [payload, setPayload] = useState<ProjectionPayload | null>(null)
