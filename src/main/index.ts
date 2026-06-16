@@ -42,6 +42,7 @@ import {
 import type {
   DisplayInfo,
   ProjectionPayload,
+  ReturnTimer,
   SongDetail,
   DerouleItem,
   AppSettingsView,
@@ -53,6 +54,7 @@ let projectionWin: BrowserWindow | null = null
 let returnWin: BrowserWindow | null = null
 let mirrorWins = new Map<number, BrowserWindow>()
 let lastProjectionPayload: ProjectionPayload | null = null
+let lastReturnTimer: ReturnTimer | null = null
 
 const preload = join(__dirname, '../preload/index.js')
 const rendererUrl = process.env['ELECTRON_RENDERER_URL']
@@ -128,9 +130,10 @@ function createReturnWindow(display: Electron.Display): void {
   })
   loadPage(returnWin, 'return')
   returnWin.on('closed', () => (returnWin = null))
-  // Pousse le contenu courant dès que la page est prête.
+  // Pousse le contenu + le décompteur courants dès que la page est prête (replay).
   returnWin.webContents.once('did-finish-load', () => {
     if (lastProjectionPayload) returnWin?.webContents.send('projection:update', lastProjectionPayload)
+    if (lastReturnTimer && lastReturnTimer.text) returnWin?.webContents.send('return:timer', lastReturnTimer)
   })
 }
 
@@ -248,8 +251,9 @@ function registerIpc(): void {
   relayToProjection('projection:control')
   relayToProjection('projection:background')
   relayToProjection('projection:theme')
-  // Décompteur de l'écran de retour pasteur.
-  ipcMain.handle('return:timer', (_e, tm) => {
+  // Décompteur de l'écran de retour pasteur (mémorisé pour replay à l'ouverture de la fenêtre).
+  ipcMain.handle('return:timer', (_e, tm: ReturnTimer) => {
+    lastReturnTimer = tm
     if (returnWin && !returnWin.isDestroyed()) returnWin.webContents.send('return:timer', tm)
   })
   ipcMain.handle('screens:list', () => listDisplays())
