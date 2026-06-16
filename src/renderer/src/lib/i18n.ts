@@ -19,6 +19,11 @@ export const DICT: Record<string, { fr: string; en: string }> = {
   'nav.audio': { fr: 'IA Audio', en: 'Audio AI' },
   'nav.visuels': { fr: 'IA Visuels', en: 'AI Visuals' },
   'nav.captation': { fr: 'Captation', en: 'Recording' },
+  // Sections de navigation
+  'navsec.content': { fr: 'Contenu', en: 'Content' },
+  'navsec.ia': { fr: 'IA & interaction', en: 'AI & interaction' },
+  'navsec.live': { fr: 'Direct', en: 'Live' },
+  'navsec.system': { fr: 'Système', en: 'System' },
   // Captation
   'rec.audioTitle': { fr: "Enregistrement audio du culte", en: 'Service audio recording' },
   'rec.start': { fr: 'Démarrer', en: 'Start' },

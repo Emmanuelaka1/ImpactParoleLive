@@ -40,6 +40,24 @@ export const THEMES: Record<string, ThemeVars> = {
     '--warn': '#e0b34a', '--danger': '#d9694f',
     '--p-font': "Georgia, 'Times New Roman', serif", '--p-color': '#f7efe2', '--p-align': 'center',
     '--p-shadow': '0 2px 16px rgba(0,0,0,.7)', '--p-ref-color': '#e0b063', '--p-ref-transform': 'uppercase'
+  },
+  // Contraste élevé : noir profond, accents vifs — lisibilité maximale (faible luminosité, malvoyance).
+  Contraste: {
+    '--bg': '#000000', '--bg2': '#0a0a0a', '--bg3': '#171717', '--line': '#3a3a3a',
+    '--txt': '#ffffff', '--muted': '#cccccc', '--hint': '#8c8c8c',
+    '--accent': '#ffd400', '--accent2': '#00e5ff', '--accent-ink': '#000000', '--slide': '#000000',
+    '--warn': '#ffd400', '--danger': '#ff5252',
+    '--p-font': "'Archivo', system-ui, sans-serif", '--p-color': '#ffffff', '--p-align': 'center',
+    '--p-shadow': '0 2px 20px rgba(0,0,0,.9)', '--p-ref-color': '#ffd400', '--p-ref-transform': 'uppercase'
+  },
+  // Brume : clair sobre, gris-bleu doux — alternative reposante au Daylight plus tranché.
+  Brume: {
+    '--bg': '#eef1f6', '--bg2': '#f8fafc', '--bg3': '#e4e9f1', '--line': '#cfd6e4',
+    '--txt': '#26303f', '--muted': '#64708a', '--hint': '#9aa6bd',
+    '--accent': '#4f6bed', '--accent2': '#2aa897', '--accent-ink': '#ffffff', '--slide': '#0c0e16',
+    '--warn': '#a86a00', '--danger': '#d64545',
+    '--p-font': "'Archivo', system-ui, sans-serif", '--p-color': '#ffffff', '--p-align': 'center',
+    '--p-shadow': '0 2px 14px rgba(0,0,0,.7)', '--p-ref-color': '#a9b6d2', '--p-ref-transform': 'none'
   }
 }
 

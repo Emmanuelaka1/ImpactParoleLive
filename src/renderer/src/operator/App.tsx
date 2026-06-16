@@ -23,19 +23,27 @@ import ProjectionScreen from './screens/ProjectionScreen'
 import ParametresScreen from './screens/ParametresScreen'
 import OutputSelector from './OutputSelector'
 
-// Libellés via i18n (clés `nav.<id>`) — pas de texte en dur ici.
-const NAV = [
-  { id: 'bible', icon: 'ti-book' },
-  { id: 'chants', icon: 'ti-music' },
-  { id: 'medias', icon: 'ti-photo' },
-  { id: 'deroule', icon: 'ti-list-check' },
-  { id: 'minuteurs', icon: 'ti-clock-hour-4' },
-  { id: 'audio', icon: 'ti-microphone' },
-  { id: 'visuels', icon: 'ti-sparkles' },
-  { id: 'captation', icon: 'ti-microphone-2' },
-  { id: 'sondages', icon: 'ti-chart-bar' },
-  { id: 'projection', icon: 'ti-device-tv' },
-  { id: 'parametres', icon: 'ti-settings' }
+// Navigation groupée par sections. Libellés via i18n (clés `nav.<id>` et `navsec.<key>`).
+const NAV_SECTIONS = [
+  { titleKey: 'navsec.content', items: [
+    { id: 'bible', icon: 'ti-book' },
+    { id: 'chants', icon: 'ti-music' },
+    { id: 'medias', icon: 'ti-photo' },
+    { id: 'deroule', icon: 'ti-list-check' }
+  ] },
+  { titleKey: 'navsec.ia', items: [
+    { id: 'audio', icon: 'ti-microphone' },
+    { id: 'visuels', icon: 'ti-sparkles' },
+    { id: 'captation', icon: 'ti-microphone-2' },
+    { id: 'sondages', icon: 'ti-chart-bar' }
+  ] },
+  { titleKey: 'navsec.live', items: [
+    { id: 'minuteurs', icon: 'ti-clock-hour-4' },
+    { id: 'projection', icon: 'ti-device-tv' }
+  ] },
+  { titleKey: 'navsec.system', items: [
+    { id: 'parametres', icon: 'ti-settings' }
+  ] }
 ] as const
 
 const EMPH_COLORS = ['#f1c875', '#5aa6ff', '#22e0ad', '#ff7a6b', '#7ee081', '#ffffff']
@@ -426,13 +434,20 @@ export default function App(): JSX.Element {
       <aside className="nav">
         <div className="logo">
           <div className="ic"><i className="ti ti-broadcast" /></div>
-          <div><div className="nm">ImpactParole</div><div className="sb">Live · v1 · Studio</div></div>
+          <div><div className="nm">ImpactParole</div><div className="sb">Live · v1 · {theme}</div></div>
         </div>
-        {NAV.map((n) => (
-          <button key={n.id} data-tab={n.id} className={`nitem${tab === n.id ? ' on' : ''}`} onClick={() => setTab(n.id)}>
-            <i className={`ti ${n.icon}`} /> {t(`nav.${n.id}`)}
-          </button>
-        ))}
+        <nav className="navlist">
+          {NAV_SECTIONS.map((sec) => (
+            <div className="navsec" key={sec.titleKey}>
+              <div className="navsec-t">{t(sec.titleKey)}</div>
+              {sec.items.map((n) => (
+                <button key={n.id} data-tab={n.id} className={`nitem${tab === n.id ? ' on' : ''}`} onClick={() => setTab(n.id)}>
+                  <i className={`ti ${n.icon}`} /> {t(`nav.${n.id}`)}
+                </button>
+              ))}
+            </div>
+          ))}
+        </nav>
         <div className="nspace" />
         <div className="nuser"><div className="av">JD</div><div>Jean — {t('app.operator')}</div></div>
       </aside>
@@ -575,22 +590,18 @@ export default function App(): JSX.Element {
         </div>
 
         <footer className="bar">
-          <button className="tb" onClick={() => flipPage(-1)} disabled={!paged || paged.idx === 0} title="Page précédente"><i className="ti ti-player-skip-back" /></button>
+          <button className="tb" onClick={() => flipPage(-1)} disabled={!paged || paged.idx === 0} title="Page précédente (PageUp)"><i className="ti ti-player-skip-back" /></button>
           <button className="tb go" onClick={projectPreview}><i className="ti ti-player-play" /> Projeter <span className="kbd">⏎</span></button>
-          <button className="tb" onClick={() => flipPage(1)} disabled={!paged || paged.idx >= paged.pages.length - 1} title="Page suivante"><i className="ti ti-player-skip-forward" /></button>
+          <button className="tb" onClick={() => flipPage(1)} disabled={!paged || paged.idx >= paged.pages.length - 1} title="Page suivante (PageDown)"><i className="ti ti-player-skip-forward" /></button>
           {paged && paged.pages.length > 1 && <span className="pageind">{paged.idx + 1}/{paged.pages.length}</span>}
           <span className="perpage" title="Versets par page à la projection">
             <i className="ti ti-layout-rows" />
-            <select className="fselect mini" value={String(perPage)} onChange={(e) => changePerPage(e.target.value === 'auto' ? 'auto' : Number(e.target.value))}>
+            <select className="fselect mini" value={String(perPage)} onChange={(e) => changePerPage(e.target.value === 'auto' ? 'auto' : Number(e.target.value))} aria-label="Versets par page">
               <option value="auto">Auto</option>
               {[1, 2, 3, 4, 5, 6].map((n) => <option key={n} value={n}>{n}/page</option>)}
             </select>
           </span>
-          <span className="sep" />
-          <button className="tb" onClick={() => { project({ kind: 'black' }); setLive(null) }}><i className="ti ti-square-x" /> Écran noir <span className="kbd">B</span></button>
-          <button className="tb" onClick={() => { project({ kind: 'blank' }); setLive(null) }}><i className="ti ti-square" /> Écran vide <span className="kbd">V</span></button>
-          <button className="tb" onClick={() => project({ kind: 'clear' })}><i className="ti ti-eye-off" /> Masquer <span className="kbd">H</span></button>
-          <span className="timer"><i className="ti ti-hourglass-high" /> 09:58</span>
+          <span className="barhint"><i className="ti ti-keyboard" /> Écran : <kbd>B</kbd> noir · <kbd>V</kbd> vide · <kbd>H</kbd> masquer</span>
         </footer>
       </div>
     </div>
