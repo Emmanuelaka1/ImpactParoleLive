@@ -50,12 +50,14 @@ import type {
 
 let operatorWin: BrowserWindow | null = null
 let projectionWin: BrowserWindow | null = null
+let returnWin: BrowserWindow | null = null
 let mirrorWins = new Map<number, BrowserWindow>()
+let lastProjectionPayload: ProjectionPayload | null = null
 
 const preload = join(__dirname, '../preload/index.js')
 const rendererUrl = process.env['ELECTRON_RENDERER_URL']
 
-function loadPage(win: BrowserWindow, page: 'index' | 'projection'): void {
+function loadPage(win: BrowserWindow, page: 'index' | 'projection' | 'return'): void {
   if (rendererUrl) win.loadURL(`${rendererUrl}/${page}.html`)
   else win.loadFile(join(__dirname, `../renderer/${page}.html`))
 }
@@ -90,6 +92,7 @@ function createOperatorWindow(): void {
   operatorWin.on('closed', () => {
     operatorWin = null
     projectionWin?.close()
+    returnWin?.close()
     mirrorWins.forEach((w) => w.close())
   })
 }
@@ -104,6 +107,31 @@ function createProjectionWindow(): void {
 
 function projectionWindows(): BrowserWindow[] {
   return [projectionWin, ...mirrorWins.values()].filter((w): w is BrowserWindow => !!w && !w.isDestroyed())
+}
+
+/** Toutes les fenêtres de sortie (projection + miroirs + écran de retour) — destinataires du contenu/thème. */
+function outputWindows(): BrowserWindow[] {
+  return [...projectionWindows(), returnWin].filter((w): w is BrowserWindow => !!w && !w.isDestroyed())
+}
+
+/** Écran de retour pasteur (§4.3) : fenêtre plein écran sur le moniteur de retour, miroir du contenu. */
+function createReturnWindow(display: Electron.Display): void {
+  returnWin = new BrowserWindow({
+    x: display.bounds.x,
+    y: display.bounds.y,
+    width: display.bounds.width,
+    height: display.bounds.height,
+    fullscreen: true,
+    backgroundColor: '#06070e',
+    autoHideMenuBar: true,
+    webPreferences: { preload, sandbox: false }
+  })
+  loadPage(returnWin, 'return')
+  returnWin.on('closed', () => (returnWin = null))
+  // Pousse le contenu courant dès que la page est prête.
+  returnWin.webContents.once('did-finish-load', () => {
+    if (lastProjectionPayload) returnWin?.webContents.send('projection:update', lastProjectionPayload)
+  })
 }
 
 function listDisplays(): DisplayInfo[] {
@@ -209,16 +237,21 @@ function registerIpc(): void {
   })
 
   ipcMain.handle('projection:show', (_e, payload: ProjectionPayload) => {
-    projectionWindows().forEach((w) => w.webContents.send('projection:update', payload))
+    lastProjectionPayload = payload
+    outputWindows().forEach((w) => w.webContents.send('projection:update', payload))
     return true
   })
-  // Relais opérateur → fenêtres de projection : même mécanisme pour contrôle vidéo, fond, thème.
+  // Relais opérateur → fenêtres de sortie : même mécanisme pour contrôle vidéo, fond, thème.
   const relayToProjection = (channel: string): void => {
-    ipcMain.handle(channel, (_e, payload) => projectionWindows().forEach((w) => w.webContents.send(channel, payload)))
+    ipcMain.handle(channel, (_e, payload) => outputWindows().forEach((w) => w.webContents.send(channel, payload)))
   }
   relayToProjection('projection:control')
   relayToProjection('projection:background')
   relayToProjection('projection:theme')
+  // Décompteur de l'écran de retour pasteur.
+  ipcMain.handle('return:timer', (_e, tm) => {
+    if (returnWin && !returnWin.isDestroyed()) returnWin.webContents.send('return:timer', tm)
+  })
   ipcMain.handle('screens:list', () => listDisplays())
   ipcMain.handle('screens:setProjection', (_e, displayId: number) => {
     const d = screen.getAllDisplays().find((x) => x.id === displayId)
@@ -226,6 +259,12 @@ function registerIpc(): void {
     projectionWin.setFullScreen(false)
     projectionWin.setBounds(d.bounds)
     projectionWin.setFullScreen(true)
+  })
+  ipcMain.handle('screens:setReturn', (_e, displayId: number | null) => {
+    if (returnWin && !returnWin.isDestroyed()) { returnWin.close(); returnWin = null }
+    if (displayId == null) return
+    const d = screen.getAllDisplays().find((x) => x.id === displayId)
+    if (d) createReturnWindow(d)
   })
   ipcMain.handle('screens:setMirror', (_e, displayIds: number[]) => {
     const wanted = new Set(displayIds)

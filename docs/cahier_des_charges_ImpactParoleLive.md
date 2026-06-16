@@ -225,6 +225,8 @@ Elle pourra afficher :
 - le verset actuellement projeté ;
 - le sondage en cours ou le nombre de réponses reçues, si nécessaire.
 
+> ✅ **Écran de retour livré (2026-06-16, ACT-065)** — initialement prévu V3, avancé. Fenêtre Electron dédiée ([return.html](src/renderer/return.html) → [ReturnView.tsx](src/renderer/src/return/ReturnView.tsx)) plein écran sur le moniteur choisi (sélecteur dans Paramètres → `screens:setReturn`), affichant **l'horloge**, le **miroir du contenu projeté** (verset/chant/texte) et le **décompteur de temps de parole** (poussé par l'écran Minuteurs, bascule « écran de retour »). Reçoit aussi le **thème** à chaud. Reste possible : afficher le sondage en cours.
+
 ### 4.4. Sélection et duplication des sorties de projection
 
 L'opérateur devra pouvoir choisir sur quel écran projeter et, si besoin, projeter sur plusieurs écrans à la fois. Pour la robustesse en direct (détection, déconnexion à chaud), voir §31.1.

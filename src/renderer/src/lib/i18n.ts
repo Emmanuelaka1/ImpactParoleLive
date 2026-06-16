@@ -89,6 +89,7 @@ export const DICT: Record<string, { fr: string; en: string }> = {
   'set.screens': { fr: 'Écrans', en: 'Screens' },
   'set.projectionScreen': { fr: 'Fenêtre de projection', en: 'Projection window' },
   'set.returnScreen': { fr: 'Écran de retour pasteur', en: 'Pastor return screen' },
+  'set.returnNone': { fr: 'Aucun', en: 'None' },
   'set.dataFolders': { fr: 'Dossiers & données', en: 'Folders & data' },
   'set.mediaFolder': { fr: 'Dossier médias', en: 'Media folder' },
   'set.backup': { fr: 'Sauvegarde', en: 'Backup' },

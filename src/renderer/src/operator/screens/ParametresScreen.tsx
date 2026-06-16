@@ -70,7 +70,15 @@ export default function ParametresScreen({ onSaved, onThemeChange }: { onSaved?:
         </select>
       </div>
       <div className="frow"><div className="lb">{t('set.returnScreen')}</div>
-        <button className={`tog${s.returnScreen ? '' : ' off'}`} aria-label="Bascule" onClick={() => set({ returnScreen: s.returnScreen ? null : 'Moniteur 3' })} />
+        <select className="fselect" value={s.returnScreen ?? ''} onChange={(e) => {
+          const label = e.target.value
+          set({ returnScreen: label || null })
+          const d = screens.find((m) => m.label === label)
+          void api.screens.setReturn(d ? d.id : null)
+        }}>
+          <option value="">{t('set.returnNone')}</option>
+          {screens.map((m) => <option key={m.id}>{m.label}</option>)}
+        </select>
       </div>
 
       <div className="sectitle">{t('set.dataFolders')}</div>

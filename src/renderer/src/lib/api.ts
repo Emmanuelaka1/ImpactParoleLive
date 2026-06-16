@@ -11,6 +11,7 @@ import type {
   MediaPatch,
   ProjectionBackground,
   VideoControl,
+  ReturnTimer,
   DerouleItem,
   AppSettingsView
 } from '@shared/types'
@@ -218,6 +219,7 @@ function createBrowserMock(): Api {
   const ctrl = mkChannel<VideoControl>('ipl-control')
   const bgc = mkChannel<ProjectionBackground>('ipl-bg')
   const thc = mkChannel<string>('ipl-theme')
+  const ret = mkChannel<ReturnTimer>('ipl-return')
   return {
     bible: {
       versions: async () => VERSIONS,
@@ -386,6 +388,10 @@ function createBrowserMock(): Api {
       setTheme: thc.send,
       onTheme: thc.on
     },
+    returnScreen: {
+      setTimer: ret.send,
+      onTimer: ret.on
+    },
     screens: {
       list: async () => [
         { id: 1, label: 'Moniteur 1', width: 1920, height: 1080, primary: true },
@@ -393,7 +399,8 @@ function createBrowserMock(): Api {
         { id: 3, label: 'Moniteur 3', width: 1280, height: 720, primary: false }
       ],
       setProjection: async () => undefined,
-      setMirror: async () => undefined
+      setMirror: async () => undefined,
+      setReturn: async () => undefined
     }
   }
 }

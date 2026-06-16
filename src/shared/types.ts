@@ -127,6 +127,12 @@ export interface AppSettingsView {
   mediaFolder: string
 }
 
+/** Décompteur affiché sur l'écran de retour pasteur (§4.3). text vide = masquer. */
+export interface ReturnTimer {
+  text: string
+  label?: string
+}
+
 /** Fond d'image/vidéo + voile de lisibilité appliqués derrière le texte projeté (§15.1, REQ-DISP-001/002). */
 export interface ProjectionBackground {
   src?: string // media:// d'une image/vidéo ; absent = pas de fond

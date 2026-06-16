@@ -6,6 +6,7 @@ import type {
   VerseComparison,
   VideoControl,
   ProjectionBackground,
+  ReturnTimer,
   DisplayInfo,
   ProjectionPayload,
   Song,
@@ -92,10 +93,15 @@ const api = {
     setTheme: send<string>('projection:theme'),
     onTheme: subscribe<string>('projection:theme')
   },
+  returnScreen: {
+    setTimer: send<ReturnTimer>('return:timer'),
+    onTimer: subscribe<ReturnTimer>('return:timer')
+  },
   screens: {
     list: (): Promise<DisplayInfo[]> => ipcRenderer.invoke('screens:list'),
     setProjection: (displayId: number): Promise<void> => ipcRenderer.invoke('screens:setProjection', displayId),
-    setMirror: (displayIds: number[]): Promise<void> => ipcRenderer.invoke('screens:setMirror', displayIds)
+    setMirror: (displayIds: number[]): Promise<void> => ipcRenderer.invoke('screens:setMirror', displayIds),
+    setReturn: (displayId: number | null): Promise<void> => ipcRenderer.invoke('screens:setReturn', displayId)
   }
 }
 

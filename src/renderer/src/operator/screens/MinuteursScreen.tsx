@@ -62,6 +62,9 @@ export default function MinuteursScreen({ stage }: { stage: Stage }): JSX.Elemen
   useEffect(() => {
     if (projected) stage.go({ kind: 'timer', text: display, label }, { title: 'Minuteur', text: display })
   }, [display, projected, label, stage])
+  // Écran de retour pasteur (§4.3) : pousse le décompteur tant que la bascule est active.
+  useEffect(() => { if (onReturn) void api.returnScreen.setTimer({ text: display, label }) }, [onReturn, display, label])
+  useEffect(() => { if (!onReturn) void api.returnScreen.setTimer({ text: '' }) }, [onReturn])
 
   const reset = (): void => { setRunning(false); setRemaining(total); setElapsed(0) }
   const setDuration = (min: number): void => { const s = min * 60; setTotal(s); setRemaining(s); setRunning(false) }
