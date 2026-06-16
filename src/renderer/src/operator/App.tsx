@@ -492,31 +492,29 @@ export default function App(): JSX.Element {
             </div>
           </div>
 
-          {/* Couleurs de surlignage + aide (gauche) · cibles d'envoi de l'aperçu (droite), regroupées. */}
-          <div className="pushbar">
-            {emphMode && preview && (
-              <span className="swatches">
-                {EMPH_COLORS.map((c) => (
-                  <button key={c} className={`sw${c === emphColor ? ' on' : ''}`} style={{ background: c }} onClick={() => setEmphColor(c)} aria-label={`Couleur ${c}`} title="Couleur du surlignage" />
-                ))}
-              </span>
-            )}
-            {flash ? (
-              <span className="hlhint ok"><i className="ti ti-check" /> {flash}</span>
-            ) : emphMode && preview ? (
-              <span className="hlhint">· <b>Maj+clic</b></span>
+          {/* Deux cartes : palette de surlignage (gauche) · cibles d'envoi de l'aperçu (droite). */}
+          <div className="pushrow">
+            {emphMode && preview ? (
+              <div className="pcard pushcolors">
+                <span className="swatches">
+                  {EMPH_COLORS.map((c) => (
+                    <button key={c} className={`sw${c === emphColor ? ' on' : ''}`} style={{ background: c }} onClick={() => setEmphColor(c)} aria-label={`Couleur ${c}`} title="Couleur du surlignage" />
+                  ))}
+                </span>
+                <span className="hlhint">· Clique un mot · <b>Maj+clic</b> = phrase</span>
+              </div>
             ) : (
               <span className="pblabel"><i className="ti ti-arrow-bar-to-down" /> {t('mon.pushLabel')}</span>
             )}
-            <span className="pushtargets">
-              <span className="psep" aria-hidden="true" />
+            <div className="pcard pushsend">
+              {flash && <span className="hlhint ok"><i className="ti ti-check" /> {flash}</span>}
               <button className="hlbtn go" onClick={projectPreview} disabled={!preview} title="Projeter l'aperçu sur l'écran de l'assemblée">
                 <i className="ti ti-device-tv" /> {t('mon.pushScreen')}
               </button>
               <button className="hlbtn go pastor" onClick={pushToPastor} disabled={!preview} title="Envoyer l'aperçu uniquement sur l'écran de retour du pasteur">
                 <i className="ti ti-broadcast" /> {t('mon.pushPastor')}
               </button>
-            </span>
+            </div>
           </div>
 
           {/* Écran de retour pasteur (§4.3) : aperçu de ce que voit le pasteur (horloge + contenu + décompteur). */}
