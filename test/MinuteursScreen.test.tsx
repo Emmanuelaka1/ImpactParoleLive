@@ -28,4 +28,11 @@ describe('MinuteursScreen — écran de retour pasteur', () => {
     fireEvent.click(btn) // off
     expect(setTimer).toHaveBeenCalledWith({ text: '' })
   })
+
+  it('accepte une durée personnalisée saisie (ex. 90 min → 90:00)', () => {
+    const { container } = render(<MinuteursScreen />)
+    const input = container.querySelector('input[type="number"]') as HTMLInputElement
+    fireEvent.change(input, { target: { value: '90' } })
+    expect(container.querySelector('.big-timer')?.textContent).toBe('90:00')
+  })
 })

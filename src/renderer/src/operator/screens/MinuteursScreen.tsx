@@ -11,7 +11,7 @@ const TYPES: { id: TType; icon: string; label: string }[] = [
   { id: 'stopwatch', icon: 'ti-stopwatch', label: 'Chronomètre' },
   { id: 'speaker', icon: 'ti-microphone-2', label: 'Décompteur de parole' }
 ]
-const DURATIONS = [1, 3, 5, 10, 15, 30, 45, 60]
+const DURATIONS = [1, 3, 5, 10, 15, 30, 45, 60, 90, 120, 180]
 const THRESHOLDS = [1, 2, 5]
 
 export default function MinuteursScreen(): JSX.Element {
@@ -103,9 +103,17 @@ export default function MinuteursScreen(): JSX.Element {
 
         {isCountdown && (
           <div className="frow"><div className="lb">Durée</div>
-            <select className="fselect" value={total / 60} onChange={(e) => setDuration(Number(e.target.value))}>
-              {DURATIONS.map((d) => <option key={d} value={d}>{d} min</option>)}
-            </select>
+            <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <select className="fselect" value={total / 60} onChange={(e) => setDuration(Number(e.target.value))}>
+                {DURATIONS.map((d) => <option key={d} value={d}>{d} min</option>)}
+                {!DURATIONS.includes(total / 60) && <option value={total / 60}>{total / 60} min</option>}
+              </select>
+              <input className="finput" type="number" min={1} max={600} step={1} style={{ maxWidth: 78 }}
+                value={Math.round(total / 60)}
+                onChange={(e) => { const m = Math.floor(Number(e.target.value)); if (m >= 1) setDuration(m) }}
+                title="Durée personnalisée (minutes)" aria-label="Durée personnalisée (minutes)" />
+              <span className="meta">min</span>
+            </span>
           </div>
         )}
         {type === 'target' && (
