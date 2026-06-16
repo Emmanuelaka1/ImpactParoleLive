@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, fireEvent } from '@testing-library/react'
+import { render, fireEvent, act } from '@testing-library/react'
 
 const { setTimer } = vi.hoisted(() => ({ setTimer: vi.fn() }))
 vi.mock('@/lib/api', () => ({ api: { returnScreen: { setTimer } } }))
@@ -46,5 +46,19 @@ describe('MinuteursScreen — écran de retour pasteur', () => {
     fireEvent.change(input, { target: { value: '1' } }) // 1 min, sous le seuil par défaut (2 min)
     fireEvent.click(pastorBtn(container))
     expect(setTimer).toHaveBeenCalledWith({ text: '01:00', label: 'Compte à rebours', alert: true })
+  })
+
+  it('continue en négatif (dépassement) après 00:00', () => {
+    vi.useFakeTimers()
+    try {
+      const { container } = renderScreen()
+      const input = container.querySelector('input[type="number"]') as HTMLInputElement
+      fireEvent.change(input, { target: { value: '1' } }) // 60 s
+      fireEvent.click(container.querySelector('.timer-ctrls .btn.primary') as HTMLElement) // Démarrer
+      act(() => { vi.advanceTimersByTime(65_000) }) // 65 s → -00:05
+      expect(container.querySelector('.big-timer')?.textContent).toBe('-00:05')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

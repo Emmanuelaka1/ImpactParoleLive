@@ -1,5 +1,5 @@
-/** Formate une durée en secondes au format « MM:SS » (minutes paddées, négatifs ramenés à 0). */
+/** Formate une durée en secondes au format « MM:SS » ; un temps négatif (dépassement) donne « -MM:SS ». */
 export function formatDuration(seconds: number): string {
-  const s = Math.max(0, Math.floor(seconds))
-  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`
+  const s = Math.floor(Math.abs(seconds))
+  return `${seconds < 0 ? '-' : ''}${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`
 }

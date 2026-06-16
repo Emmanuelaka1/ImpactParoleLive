@@ -62,7 +62,7 @@ export function TimerProvider({ children }: { children: ReactNode }): JSX.Elemen
       if (type === 'clock' || type === 'target') setNow(new Date())
       else if (running) {
         if (type === 'stopwatch') setElapsed((e) => e + 1)
-        else setRemaining((r) => Math.max(0, r - 1))
+        else setRemaining((r) => r - 1) // peut passer en négatif (dépassement de temps de parole)
       }
     }, 1000)
     return () => clearInterval(id)
@@ -90,7 +90,8 @@ export function TimerProvider({ children }: { children: ReactNode }): JSX.Elemen
   const isCountdown = type === 'countdown' || type === 'speaker'
   // Secondes restantes pertinentes pour l'alerte (décompte/parole → remaining ; heure cible → targetRemaining).
   const alertSeconds = isCountdown ? remaining : type === 'target' ? targetRemaining : null
-  const alert = alertSeconds != null && threshold > 0 && alertSeconds <= threshold && alertSeconds > 0
+  // Alerte (rouge) dès qu'on atteint le seuil, et maintenue à 0 et en dépassement (négatif).
+  const alert = alertSeconds != null && threshold > 0 && alertSeconds <= threshold
 
   // Écran de retour pasteur (§4.3) : pousse le décompteur tant que la bascule est active, avec un
   // battement par seconde pour qu'un écran de retour ouvert/rafraîchi tardivement le rattrape (≤ 1 s).
