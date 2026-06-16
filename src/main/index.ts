@@ -55,6 +55,8 @@ let returnWin: BrowserWindow | null = null
 let mirrorWins = new Map<number, BrowserWindow>()
 let lastProjectionPayload: ProjectionPayload | null = null
 let lastReturnTimer: ReturnTimer | null = null
+// Contenu poussé spécifiquement sur l'écran pasteur (prioritaire sur le miroir jusqu'à la prochaine projection).
+let lastReturnContent: ProjectionPayload | null = null
 
 const preload = join(__dirname, '../preload/index.js')
 const rendererUrl = process.env['ELECTRON_RENDERER_URL']
@@ -132,7 +134,9 @@ function createReturnWindow(display: Electron.Display): void {
   returnWin.on('closed', () => (returnWin = null))
   // Pousse le contenu + le décompteur courants dès que la page est prête (replay).
   returnWin.webContents.once('did-finish-load', () => {
-    if (lastProjectionPayload) returnWin?.webContents.send('projection:update', lastProjectionPayload)
+    // Envoi pasteur dédié prioritaire ; sinon miroir de la dernière projection assemblée.
+    if (lastReturnContent) returnWin?.webContents.send('return:content', lastReturnContent)
+    else if (lastProjectionPayload) returnWin?.webContents.send('projection:update', lastProjectionPayload)
     if (lastReturnTimer && lastReturnTimer.text) returnWin?.webContents.send('return:timer', lastReturnTimer)
   })
 }
@@ -241,6 +245,7 @@ function registerIpc(): void {
 
   ipcMain.handle('projection:show', (_e, payload: ProjectionPayload) => {
     lastProjectionPayload = payload
+    lastReturnContent = null // une projection assemblée reprend la main sur l'écran pasteur (miroir)
     outputWindows().forEach((w) => w.webContents.send('projection:update', payload))
     return true
   })
@@ -255,6 +260,11 @@ function registerIpc(): void {
   ipcMain.handle('return:timer', (_e, tm: ReturnTimer) => {
     lastReturnTimer = tm
     if (returnWin && !returnWin.isDestroyed()) returnWin.webContents.send('return:timer', tm)
+  })
+  // Contenu poussé spécifiquement sur l'écran pasteur (indépendant de la projection assemblée).
+  ipcMain.handle('return:content', (_e, payload: ProjectionPayload | null) => {
+    lastReturnContent = payload
+    if (returnWin && !returnWin.isDestroyed()) returnWin.webContents.send('return:content', payload)
   })
   ipcMain.handle('screens:list', () => listDisplays())
   ipcMain.handle('screens:setProjection', (_e, displayId: number) => {

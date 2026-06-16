@@ -27,6 +27,7 @@ export default defineConfig({
         'src/renderer/src/lib/polls.ts',
         'src/renderer/src/lib/refdetect.ts',
         'src/renderer/src/lib/visuals.ts',
+        'src/renderer/src/lib/returncontent.ts',
         'src/renderer/src/operator/stage.ts',
         'src/main/media.ts',
         'src/main/refs.ts',

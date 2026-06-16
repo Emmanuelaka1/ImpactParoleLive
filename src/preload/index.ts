@@ -95,7 +95,10 @@ const api = {
   },
   returnScreen: {
     setTimer: send<ReturnTimer>('return:timer'),
-    onTimer: subscribe<ReturnTimer>('return:timer')
+    onTimer: subscribe<ReturnTimer>('return:timer'),
+    // Contenu dédié à l'écran de retour pasteur (indépendant de la projection assemblée)
+    setContent: send<ProjectionPayload | null>('return:content'),
+    onContent: subscribe<ProjectionPayload | null>('return:content')
   },
   screens: {
     list: (): Promise<DisplayInfo[]> => ipcRenderer.invoke('screens:list'),

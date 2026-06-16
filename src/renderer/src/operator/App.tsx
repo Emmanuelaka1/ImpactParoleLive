@@ -5,6 +5,7 @@ import { addToDeroule, updateDerouleItem } from '@/lib/deroule'
 import { LangContext, toLang, translate, type Lang } from '@/lib/i18n'
 import { applyTheme } from '@/lib/theme'
 import { getReturnTimer, subscribeReturnTimer } from '@/lib/returnbus'
+import { returnContentOf } from '@/lib/returncontent'
 import type { VerseLine, ProjectionPayload, ReturnTimer } from '@shared/types'
 import type { Slide, Stage } from './stage'
 import BibleScreen from './screens/BibleScreen'
@@ -154,6 +155,8 @@ export default function App(): JSX.Element {
   const registerPilotVideo = useCallback((el: HTMLVideoElement | null) => { pilotVidRef.current = el }, [])
   const [day, setDay] = useState('')
   const [returnTimer, setReturnTimer] = useState<ReturnTimer | null>(getReturnTimer())
+  // Contenu envoyé spécifiquement à l'écran pasteur ; sinon il reflète la projection (live). null = miroir.
+  const [pastorContent, setPastorContent] = useState<ProjectionPayload | null>(null)
   const [uiLang, setUiLang] = useState<Lang>('fr')
   const [theme, setTheme] = useState('Studio')
   const t = (key: string): string => translate(uiLang, key)
@@ -175,6 +178,7 @@ export default function App(): JSX.Element {
     const ref = pageReference(p.reference, pageVerses, idx, p.pages.length)
     api.projection.show({ kind: 'verse', text, reference: ref, verses: pageVerses, emphasis: p.emphasis, emphasisColor: p.emphasisColor })
     setLive({ title: ref, text, verses: pageVerses, emphasis: p.emphasis, emphasisColor: p.emphasisColor })
+    setPastorContent(null) // la projection assemblée reprend la main sur l'écran pasteur
   }
 
   const stage: Stage = {
@@ -222,6 +226,7 @@ export default function App(): JSX.Element {
         setPaged(null)
         api.projection.show(payload)
         setLive(slide)
+        setPastorContent(null) // la projection assemblée reprend la main sur l'écran pasteur
       }
     }
   }
@@ -295,20 +300,35 @@ export default function App(): JSX.Element {
     }
   }
 
-  /** Projette l'aperçu courant (en conservant l'emphase et la pagination). */
-  const projectPreview = (): void => {
-    if (!preview) return
+  /** Construit le payload + le slide de l'aperçu courant (emphase comprise), ou null s'il n'y a pas d'aperçu. */
+  const buildPreview = (): { payload: ProjectionPayload; slide: Slide } | null => {
+    if (!preview) return null
     const emph = emphasis.size ? [...emphasis] : undefined
     const color = emph ? emphColor : undefined
-    let payload: ProjectionPayload
-    if (previewPayload) {
-      payload = previewPayload.kind === 'verse' || previewPayload.kind === 'song' ? { ...previewPayload, emphasis: emph, emphasisColor: color } : previewPayload
-    } else {
-      payload = preview.verses
-        ? { kind: 'verse', text: preview.text, reference: preview.title, verses: preview.verses, emphasis: emph, emphasisColor: color }
-        : { kind: 'text', text: preview.text }
-    }
-    stage.go(payload, { ...preview, emphasis: emph, emphasisColor: color })
+    const payload: ProjectionPayload = previewPayload
+      ? (previewPayload.kind === 'verse' || previewPayload.kind === 'song'
+          ? { ...previewPayload, emphasis: emph, emphasisColor: color }
+          : previewPayload)
+      : (preview.verses
+          ? { kind: 'verse', text: preview.text, reference: preview.title, verses: preview.verses, emphasis: emph, emphasisColor: color }
+          : { kind: 'text', text: preview.text })
+    return { payload, slide: { ...preview, emphasis: emph, emphasisColor: color } }
+  }
+
+  /** Projette l'aperçu courant sur l'écran de l'assemblée (en conservant l'emphase et la pagination). */
+  const projectPreview = (): void => {
+    const b = buildPreview()
+    if (b) stage.go(b.payload, b.slide)
+  }
+
+  /** Envoie l'aperçu courant uniquement sur l'écran de retour pasteur (sans le projeter à l'assemblée). */
+  const pushToPastor = (): void => {
+    const b = buildPreview()
+    if (!b) return
+    void api.returnScreen.setContent(b.payload)
+    setPastorContent(b.payload)
+    setFlash('Envoyé à l’écran pasteur ✓')
+    window.setTimeout(() => setFlash(''), 1600)
   }
 
   /** Ajoute l'aperçu courant au déroulé en conservant l'emphase choisie. */
@@ -364,6 +384,7 @@ export default function App(): JSX.Element {
 
   const project = (payload: Parameters<typeof api.projection.show>[0]): void => {
     setPaged(null)
+    setPastorContent(null) // écran noir/vide/masquer : l'écran pasteur suit la projection
     void api.projection.show(payload)
   }
 
@@ -477,6 +498,17 @@ export default function App(): JSX.Element {
             </div>
           </div>
 
+          {/* Envoi de l'aperçu vers une cible : écran de l'assemblée (projection) ou écran de retour pasteur. */}
+          <div className="pushbar">
+            <span className="pblabel"><i className="ti ti-arrow-bar-to-down" /> {t('mon.pushLabel')}</span>
+            <button className="hlbtn go" onClick={projectPreview} disabled={!preview} title="Projeter l'aperçu sur l'écran de l'assemblée">
+              <i className="ti ti-device-tv" /> {t('mon.pushScreen')}
+            </button>
+            <button className="hlbtn go pastor" onClick={pushToPastor} disabled={!preview} title="Envoyer l'aperçu uniquement sur l'écran de retour du pasteur">
+              <i className="ti ti-broadcast" /> {t('mon.pushPastor')}
+            </button>
+          </div>
+
           {/* Écran de retour pasteur (§4.3) : aperçu de ce que voit le pasteur (horloge + contenu + décompteur). */}
           <div className="mon">
             <div>
@@ -485,7 +517,7 @@ export default function App(): JSX.Element {
             </div>
             <div>
               <div className="mh"><span className="dot" /> {t('mon.livePastor')}</div>
-              <ReturnPreview content={slideContent(live)} timer={returnTimer} clock={clock} idle={t('mon.returnIdle')} />
+              <ReturnPreview content={pastorContent ? returnContentOf(pastorContent) : slideContent(live)} timer={returnTimer} clock={clock} idle={t('mon.returnIdle')} />
             </div>
           </div>
         </div>

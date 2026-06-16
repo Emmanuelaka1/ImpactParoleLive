@@ -68,8 +68,12 @@ button { font-family: inherit; color: inherit; cursor: pointer; }
 .row.clk { transition: .12s; }
 .row.clk:hover { background: var(--bg3); color: var(--txt); }
 
-.mon { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
-.mh { display: flex; align-items: center; gap: 8px; font-size: 11.5px; font-weight: 600; letter-spacing: .4px; text-transform: uppercase; color: var(--hint); margin-bottom: 9px; }
+/* Cartes de même hauteur (stretch) ; chaque cellule = en-tête + carte qui remplit le reste. */
+.mon { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; align-items: stretch; }
+.mon > div { display: flex; flex-direction: column; }
+.mon > div > .slidebox, .mon > div > .rprev { flex: 1; } /* la carte remplit la cellule → tops + hauteurs alignés */
+/* min-height commune aux en-têtes → cartes alignées même quand l'Aperçu porte des boutons. */
+.mh { display: flex; align-items: center; gap: 8px; min-height: 26px; font-size: 11.5px; font-weight: 600; letter-spacing: .4px; text-transform: uppercase; color: var(--hint); margin-bottom: 9px; }
 .monpage { margin-left: auto; display: flex; align-items: center; gap: 7px; text-transform: none; letter-spacing: 0; }
 .monpage .pg { font-family: var(--mono); font-size: 11px; color: var(--accent2); font-weight: 600; min-width: 26px; text-align: center; }
 .monpage .iconbtn { width: 22px; height: 22px; }
@@ -78,7 +82,17 @@ button { font-family: inherit; color: inherit; cursor: pointer; }
 .vidctl .iconbtn { width: 24px; height: 24px; }
 .vidctl .iconbtn.on { border-color: var(--accent2); color: var(--accent2); }
 .vvol { width: 66px; height: 4px; accent-color: var(--accent); cursor: pointer; }
-.prevacts { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+.prevacts { margin-left: auto; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+/* Barre d'envoi de l'aperçu (entre la rangée assemblée et la rangée pasteur). */
+.pushbar { display: flex; align-items: center; gap: 8px; margin-top: 14px; padding: 8px 12px; border: 1px dashed var(--line); border-radius: var(--radius); background: var(--slide); }
+.pushbar .pblabel { font-size: 11.5px; font-weight: 600; letter-spacing: .3px; text-transform: uppercase; color: var(--hint); display: inline-flex; align-items: center; gap: 6px; margin-right: 2px; }
+.pushbar .hlbtn { font-size: 12px; padding: 6px 12px; }
+.pushbar .hlbtn:disabled { opacity: .4; cursor: default; }
+/* Boutons « push » : vers l'assemblée (vert) / vers l'écran pasteur (bleu). */
+.hlbtn.go { color: var(--accent2); border-color: rgba(34, 224, 173, .5); }
+.hlbtn.go:hover:not(:disabled) { background: rgba(34, 224, 173, .14); color: var(--accent2); }
+.hlbtn.go.pastor { color: #5aa6ff; border-color: rgba(90, 166, 255, .5); }
+.hlbtn.go.pastor:hover:not(:disabled) { background: rgba(90, 166, 255, .14); color: #5aa6ff; }
 .hlbtn { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; text-transform: none; letter-spacing: 0; color: var(--muted); border: 1px solid var(--line); background: transparent; border-radius: 7px; padding: 4px 9px; cursor: pointer; transition: .15s; }
 .hlbtn:hover { color: var(--txt); }
 .hlbtn.on { background: rgba(241, 200, 117, .14); border-color: #f1c875; color: #f1c875; }

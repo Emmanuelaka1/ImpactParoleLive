@@ -220,6 +220,7 @@ function createBrowserMock(): Api {
   const bgc = mkChannel<ProjectionBackground>('ipl-bg')
   const thc = mkChannel<string>('ipl-theme')
   const ret = mkChannel<ReturnTimer>('ipl-return')
+  const retc = mkChannel<ProjectionPayload | null>('ipl-return-content')
   return {
     bible: {
       versions: async () => VERSIONS,
@@ -390,7 +391,9 @@ function createBrowserMock(): Api {
     },
     returnScreen: {
       setTimer: ret.send,
-      onTimer: ret.on
+      onTimer: ret.on,
+      setContent: retc.send,
+      onContent: retc.on
     },
     screens: {
       list: async () => [
