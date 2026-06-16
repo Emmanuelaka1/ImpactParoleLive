@@ -7,6 +7,7 @@ import { applyTheme } from '@/lib/theme'
 import { getReturnTimer, subscribeReturnTimer } from '@/lib/returnbus'
 import { returnContentOf, type ReturnContent } from '@/lib/returncontent'
 import { renderEmphasis } from '@/lib/emphasis'
+import { TimerProvider } from '@/lib/timer'
 import type { VerseLine, ProjectionPayload, ReturnTimer } from '@shared/types'
 import type { Slide, Stage } from './stage'
 import BibleScreen from './screens/BibleScreen'
@@ -398,6 +399,7 @@ export default function App(): JSX.Element {
 
   return (
     <LangContext.Provider value={uiLang}>
+    <TimerProvider>
     <div className="op">
       <aside className="nav">
         <div className="logo">
@@ -553,6 +555,7 @@ export default function App(): JSX.Element {
         </footer>
       </div>
     </div>
+    </TimerProvider>
     </LangContext.Provider>
   )
 }
