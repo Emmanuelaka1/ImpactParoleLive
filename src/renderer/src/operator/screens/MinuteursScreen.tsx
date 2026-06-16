@@ -9,7 +9,7 @@ const TYPES: { id: TimerType; icon: string }[] = [
   { id: 'speaker', icon: 'ti-microphone-2' }
 ]
 const DURATIONS = [1, 3, 5, 10, 15, 30, 45, 60, 90, 120, 180]
-const THRESHOLDS = [1, 2, 5]
+const THRESHOLDS = [1, 2, 5, 10, 15, 20, 30]
 
 export default function MinuteursScreen(): JSX.Element {
   const tr = useT()
@@ -33,7 +33,7 @@ export default function MinuteursScreen(): JSX.Element {
 
       <div className="card">
         <div className="ch"><i className="ti ti-adjustments" /> {tr(`timer.${type}`)}</div>
-        <div className="big-timer" style={alert ? { color: 'var(--danger, #e24b4a)' } : undefined}>{display}</div>
+        <div className="big-timer" style={alert === 'over' ? { color: 'var(--danger, #e24b4a)' } : alert === 'warn' ? { color: 'var(--warn, #f5c84b)' } : undefined}>{display}</div>
 
         <div className="timer-ctrls">
           {type !== 'clock' && type !== 'target' && (
@@ -70,7 +70,7 @@ export default function MinuteursScreen(): JSX.Element {
             <input className="finput" type="time" value={targetHM} onChange={(e) => setTargetHM(e.target.value)} />
           </div>
         )}
-        {type === 'speaker' && (
+        {isCountdown && (
           <div className="frow"><div className="lb">Intervention</div>
             <input className="finput" style={{ maxWidth: 220, fontFamily: 'var(--font)' }} value={speaker} onChange={(e) => setSpeaker(e.target.value)} />
           </div>

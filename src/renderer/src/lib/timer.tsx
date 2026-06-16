@@ -25,8 +25,8 @@ export interface TimerState {
   setOnReturn: Dispatch<SetStateAction<boolean>>
   display: string
   label: string
-  /** Seuil d'alerte atteint (rouge) — cohérent entre l'opérateur et l'écran pasteur. */
-  alert: boolean
+  /** Niveau d'alerte : 'warn' = seuil atteint (jaune), 'over' = temps écoulé/dépassement (rouge), sinon undefined. */
+  alert: 'warn' | 'over' | undefined
   reset: () => void
   setDuration: (min: number) => void
   isCountdown: boolean
@@ -81,17 +81,22 @@ export function TimerProvider({ children }: { children: ReactNode }): JSX.Elemen
     : type === 'target' ? fmt(targetRemaining)
     : fmt(remaining)
 
+  const isCountdown = type === 'countdown' || type === 'speaker'
+
   const label =
-    type === 'speaker' ? speaker
+    isCountdown ? speaker // décompte (durée) et décompteur de parole : libellé = intervention
     : type === 'clock' ? 'Horloge'
     : type === 'stopwatch' ? 'Chronomètre'
-    : 'Compte à rebours'
+    : 'Compte à rebours' // heure cible
 
-  const isCountdown = type === 'countdown' || type === 'speaker'
   // Secondes restantes pertinentes pour l'alerte (décompte/parole → remaining ; heure cible → targetRemaining).
   const alertSeconds = isCountdown ? remaining : type === 'target' ? targetRemaining : null
-  // Alerte (rouge) dès qu'on atteint le seuil, et maintenue à 0 et en dépassement (négatif).
-  const alert = alertSeconds != null && threshold > 0 && alertSeconds <= threshold
+  // Niveau d'alerte : rouge si le temps est écoulé/négatif, jaune si on est sous le seuil (encore positif).
+  const alert: 'warn' | 'over' | undefined =
+    alertSeconds == null ? undefined
+    : alertSeconds <= 0 ? 'over'
+    : threshold > 0 && alertSeconds <= threshold ? 'warn'
+    : undefined
 
   // Écran de retour pasteur (§4.3) : pousse le décompteur tant que la bascule est active, avec un
   // battement par seconde pour qu'un écran de retour ouvert/rafraîchi tardivement le rattrape (≤ 1 s).

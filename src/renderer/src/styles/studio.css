@@ -144,7 +144,8 @@ button { font-family: inherit; color: inherit; cursor: pointer; }
 .rprev-clock-timer { display: flex; align-items: baseline; justify-content: flex-end; gap: 7px; opacity: 1; }
 .rprev-timer-l { font-size: 9px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
 .rprev-timer-v { font-family: var(--mono); font-size: 16px; font-weight: 600; color: var(--accent2); letter-spacing: .5px; }
-.rprev-clock-timer.alert .rprev-timer-v { color: var(--danger, #e24b4a); } /* seuil d'alerte atteint */
+.rprev-clock-timer.warn .rprev-timer-v { color: var(--warn, #f5c84b); } /* seuil atteint (jaune) */
+.rprev-clock-timer.over .rprev-timer-v { color: var(--danger, #e24b4a); } /* temps écoulé / dépassement (rouge) */
 
 .bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 14px 20px; border-top: 1px solid var(--line); background: var(--bg); }
 .tb { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; padding: 9px 14px; border-radius: 10px; border: 1px solid var(--line); color: var(--txt); background: transparent; transition: .15s; }
@@ -257,7 +258,8 @@ button { font-family: inherit; color: inherit; cursor: pointer; }
 .rclock-timer { display: flex; align-items: baseline; justify-content: flex-end; gap: 1.4vw; opacity: 1; }
 .rtimer-l { font-size: 2vw; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
 .rtimer-v { font-family: var(--mono); font-size: 6vw; font-weight: 600; color: var(--accent2); letter-spacing: 1px; }
-.rclock-timer.alert .rtimer-v { color: var(--danger, #e24b4a); } /* seuil d'alerte atteint */
+.rclock-timer.warn .rtimer-v { color: var(--warn, #f5c84b); } /* seuil atteint (jaune) */
+.rclock-timer.over .rtimer-v { color: var(--danger, #e24b4a); } /* temps écoulé / dépassement (rouge) */
 
 /* ---------- minuteurs ---------- */
 .big-timer { font-family: var(--mono); font-size: 58px; font-weight: 500; letter-spacing: 1px; text-align: center; margin: 10px 0; }

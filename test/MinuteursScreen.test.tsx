@@ -20,8 +20,8 @@ describe('MinuteursScreen — écran de retour pasteur', () => {
   it('pousse le décompteur sur l’écran pasteur quand on l’active (même minuteur statique)', () => {
     const { container } = renderScreen()
     fireEvent.click(pastorBtn(container))
-    // Compte à rebours par défaut = 10 min → « 10:00 » (au-dessus du seuil 2 min → pas d'alerte).
-    expect(setTimer).toHaveBeenCalledWith({ text: '10:00', label: 'Compte à rebours', alert: false })
+    // Compte à rebours par défaut = 10 min → « 10:00 » ; libellé = intervention (« Prédication »), au-dessus du seuil → pas d'alerte.
+    expect(setTimer).toHaveBeenCalledWith({ text: '10:00', label: 'Prédication', alert: undefined })
   })
 
   it('masque le décompteur quand on le désactive', () => {
@@ -40,23 +40,25 @@ describe('MinuteursScreen — écran de retour pasteur', () => {
     expect(container.querySelector('.big-timer')?.textContent).toBe('90:00')
   })
 
-  it('signale l’alerte (rouge) quand la durée est sous le seuil (1 min < seuil 2 min)', () => {
+  it('signale le seuil atteint (jaune = « warn ») quand la durée est sous le seuil (1 min < seuil 2 min)', () => {
     const { container } = renderScreen()
     const input = container.querySelector('input[type="number"]') as HTMLInputElement
     fireEvent.change(input, { target: { value: '1' } }) // 1 min, sous le seuil par défaut (2 min)
     fireEvent.click(pastorBtn(container))
-    expect(setTimer).toHaveBeenCalledWith({ text: '01:00', label: 'Compte à rebours', alert: true })
+    expect(setTimer).toHaveBeenCalledWith({ text: '01:00', label: 'Prédication', alert: 'warn' })
   })
 
-  it('continue en négatif (dépassement) après 00:00', () => {
+  it('continue en négatif (dépassement « over » = rouge) après 00:00', () => {
     vi.useFakeTimers()
     try {
       const { container } = renderScreen()
       const input = container.querySelector('input[type="number"]') as HTMLInputElement
       fireEvent.change(input, { target: { value: '1' } }) // 60 s
       fireEvent.click(container.querySelector('.timer-ctrls .btn.primary') as HTMLElement) // Démarrer
+      fireEvent.click(pastorBtn(container)) // pousser vers l'écran pasteur
       act(() => { vi.advanceTimersByTime(65_000) }) // 65 s → -00:05
       expect(container.querySelector('.big-timer')?.textContent).toBe('-00:05')
+      expect(setTimer).toHaveBeenLastCalledWith({ text: '-00:05', label: 'Prédication', alert: 'over' })
     } finally {
       vi.useRealTimers()
     }
