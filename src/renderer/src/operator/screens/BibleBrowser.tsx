@@ -205,9 +205,9 @@ export default function BibleBrowser({ versionId, stage }: { versionId: number; 
                 <>
                   <span className="selcount"><b>{selList.length}</b> verset{selList.length > 1 ? 's' : ''} · {refRange(selList.map((v) => v.verse))}</span>
                   <span className="selacts">
-                    <button className="btn" onClick={() => preview(selList)}><i className="ti ti-eye" /> Aperçu</button>
-                    <button className="btn" onClick={() => addDer(selList)}><i className="ti ti-list-check" /> + Déroulé</button>
-                    <button className="btn primary" onClick={() => project(selList)}><i className="ti ti-player-play" /> Projeter</button>
+                    <button className="btn icon-only" title="Aperçu" aria-label="Aperçu" onClick={() => preview(selList)}><i className="ti ti-eye" /></button>
+                    <button className="btn icon-only" title="Ajouter au déroulé" aria-label="Ajouter au déroulé" onClick={() => addDer(selList)}><i className="ti ti-list-check" /></button>
+                    <button className="btn primary icon-only" title="Projeter" aria-label="Projeter" onClick={() => project(selList)}><i className="ti ti-device-tv" /></button>
                   </span>
                 </>
               ) : (

@@ -1,28 +1,72 @@
 import { useEffect, useState } from 'react'
-import type { MediaItem } from '@shared/types'
+import type { MediaItem, ProjectionBackground } from '@shared/types'
 import { api } from '@/lib/api'
 import { useT } from '@/lib/i18n'
+import { buildProjectionBackground, defaultBackgroundId, defaultBackgroundScrim, type BackgroundTarget } from '@/lib/backgrounds'
 import type { Stage, Slide } from '../stage'
 
 const DEFAULT_TEXT =
   "Car Dieu a tant aimé le monde qu'il a donné son Fils unique, afin que quiconque croit en lui ne périsse point, mais qu'il ait la vie éternelle."
 
-export default function ProjectionScreen({ stage, live }: { stage: Stage; live: Slide | null }): JSX.Element {
+type BackgroundSettings = Record<BackgroundTarget, { bgId: number | null; voile: number }>
+
+export default function ProjectionScreen({
+  stage,
+  live,
+  onProjectionBackgroundChange,
+  onReturnBackgroundChange
+}: {
+  stage: Stage
+  live: Slide | null
+  onProjectionBackgroundChange?: (bg: ProjectionBackground) => void
+  onReturnBackgroundChange?: (bg: ProjectionBackground) => void
+}): JSX.Element {
   const t = useT()
   const [fonds, setFonds] = useState<MediaItem[]>([])
-  const [bgId, setBgId] = useState<number | null>(null)
-  const [voile, setVoile] = useState(45)
+  const [target, setTarget] = useState<BackgroundTarget>('projection')
+  const [settings, setSettings] = useState<BackgroundSettings>({
+    projection: { bgId: null, voile: 45 },
+    return: { bgId: null, voile: 45 }
+  })
+  const [loaded, setLoaded] = useState(false)
 
-  useEffect(() => { api.media.list('Tous').then((m) => setFonds(m.filter((x) => x.type === 'image' || x.type === 'video'))) }, [])
-
-  const bg = fonds.find((m) => m.id === bgId) ?? null
-  // Applique le fond + voile à la projection ; debounce pour ne pas spammer l'IPC pendant le glissement.
   useEffect(() => {
+    Promise.all([api.media.list('Tous'), api.settings.get()]).then(([media, appSettings]) => {
+      setFonds(media.filter((x) => x.type === 'image' || x.type === 'video'))
+      setSettings({
+        projection: {
+          bgId: defaultBackgroundId(appSettings, 'projection'),
+          voile: Math.round(defaultBackgroundScrim(appSettings, 'projection') * 100)
+        },
+        return: {
+          bgId: defaultBackgroundId(appSettings, 'return'),
+          voile: Math.round(defaultBackgroundScrim(appSettings, 'return') * 100)
+        }
+      })
+      setLoaded(true)
+    })
+  }, [])
+
+  const current = settings[target]
+  const bg = fonds.find((m) => m.id === current.bgId) ?? null
+  const setTargetSettings = (patch: Partial<BackgroundSettings[BackgroundTarget]>): void =>
+    setSettings((s) => ({ ...s, [target]: { ...s[target], ...patch } }))
+
+  // Applique le fond + voile à la cible active ; debounce pour ne pas spammer l'IPC pendant le glissement.
+  useEffect(() => {
+    if (!loaded) return
     const id = setTimeout(() => {
-      void api.projection.setBackground({ src: bg?.src, mediaType: bg?.type === 'video' ? 'video' : 'image', scrim: voile / 100 })
+      const payload: ProjectionBackground = buildProjectionBackground(fonds, current.bgId, current.voile / 100)
+      if (target === 'projection') {
+        onProjectionBackgroundChange?.(payload)
+        void api.projection.setBackground(payload)
+      } else {
+        onReturnBackgroundChange?.(payload)
+        void api.returnScreen.setBackground(payload)
+      }
     }, 120)
     return () => clearTimeout(id)
-  }, [bgId, voile]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [loaded, target, current.bgId, current.voile, fonds, onProjectionBackgroundChange, onReturnBackgroundChange])
 
   const text = live?.text ?? DEFAULT_TEXT
   const reference = live?.title ?? 'Jean 3:16 · LSG'
@@ -33,10 +77,15 @@ export default function ProjectionScreen({ stage, live }: { stage: Stage; live: 
       <div className="ch"><i className="ti ti-device-tv" /> {t('proj.title')}</div>
 
       <div className="ptool">
+        <span className="lb" style={{ width: 'auto' }}>{t('proj.target')}</span>
+        <span className="seg" role="tablist" aria-label={t('proj.target')}>
+          <button className={target === 'projection' ? 'on' : ''} onClick={() => setTarget('projection')} type="button"><i className="ti ti-device-tv" /> {t('proj.targetMain')}</button>
+          <button className={target === 'return' ? 'on' : ''} onClick={() => setTarget('return')} type="button"><i className="ti ti-broadcast" /> {t('proj.targetPastor')}</button>
+        </span>
         <span className="lb" style={{ width: 'auto' }}>{t('proj.scrim')}</span>
-        <input className="vvol" style={{ width: 160 }} type="range" min={0} max={100} step={5} value={voile} onChange={(e) => setVoile(Number(e.target.value))} title={t('proj.scrim')} />
-        <span className="vttime">{voile} %</span>
-        <button className={`cp${bgId === null ? ' on' : ''}`} onClick={() => setBgId(null)}><i className="ti ti-ban" /> {t('proj.noBg')}</button>
+        <input className="vvol" style={{ width: 160 }} type="range" min={0} max={100} step={5} value={current.voile} onChange={(e) => setTargetSettings({ voile: Number(e.target.value) })} title={t('proj.scrim')} />
+        <span className="vttime">{current.voile} %</span>
+        <button className={`cp${current.bgId === null ? ' on' : ''}`} onClick={() => setTargetSettings({ bgId: null })}><i className="ti ti-ban" /> {t('proj.noBg')}</button>
       </div>
 
       <div className="bgpick">
@@ -44,7 +93,7 @@ export default function ProjectionScreen({ stage, live }: { stage: Stage; live: 
           <div className="empty">Aucun fond. Importe des images ou vidéos dans l'onglet Médias.</div>
         ) : (
           fonds.map((m) => (
-            <button key={m.id} className={`bgtile${bgId === m.id ? ' on' : ''}`} onClick={() => setBgId(m.id)} title={m.title}>
+            <button key={m.id} className={`bgtile${current.bgId === m.id ? ' on' : ''}`} onClick={() => setTargetSettings({ bgId: m.id })} title={m.title}>
               {m.type === 'video' ? (
                 <video src={m.src} poster={m.poster} muted preload="metadata" />
               ) : m.src ? (
@@ -65,7 +114,7 @@ export default function ProjectionScreen({ stage, live }: { stage: Stage; live: 
             ? <video className="pbg pmedia" src={bg.src} poster={bg.poster} autoPlay loop muted playsInline />
             : <img className="pbg pmedia" src={bg.src} alt="" />
         ) : <div className="pbg" style={{ background: 'var(--slide)' }} />}
-        <div className="pscrim" style={{ opacity: voile / 100 }} />
+        <div className="pscrim" style={{ opacity: current.voile / 100 }} />
         <div className="pc">
           <div className="big">{text}</div>
           <div className="sm">{reference.toUpperCase()}</div>
@@ -74,8 +123,8 @@ export default function ProjectionScreen({ stage, live }: { stage: Stage; live: 
       </div>
 
       <div className="acts" style={{ marginTop: 12 }}>
-        <button className="btn primary" onClick={() => stage.go({ kind: 'verse', text, reference }, { title: reference, text })}><i className="ti ti-player-play" /> {t('proj.projectText')}</button>
-        <span className="hint" style={{ alignSelf: 'center' }}>Le fond &amp; le voile s'appliquent en direct à la fenêtre de projection, derrière tout texte projeté.</span>
+        <button className="btn primary icon-only" title={t('proj.projectText')} aria-label={t('proj.projectText')} onClick={() => stage.go({ kind: 'verse', text, reference }, { title: reference, text })}><i className="ti ti-device-tv" /></button>
+        <span className="hint" style={{ alignSelf: 'center' }}>{target === 'projection' ? t('proj.applyMainHint') : t('proj.applyPastorHint')}</span>
       </div>
 
       <div className="qtiles">

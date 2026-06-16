@@ -13,7 +13,22 @@ vi.mock('@/lib/api', () => ({
       onBackground: () => () => {},
       onTheme: () => () => {}
     },
-    settings: { get: async () => ({ theme: 'Studio' }) }
+    media: { list: async () => [] },
+    settings: {
+      get: async () => ({
+        appLanguage: 'fr',
+        bibleLanguage: 'fr',
+        defaultVersion: 'LSG',
+        theme: 'Studio',
+        projectionScreen: 'Moniteur 2',
+        returnScreen: null,
+        mediaFolder: '',
+        defaultProjectionBackgroundId: null,
+        defaultProjectionScrim: 0.45,
+        defaultReturnBackgroundId: null,
+        defaultReturnScrim: 0.45
+      })
+    }
   }
 }))
 

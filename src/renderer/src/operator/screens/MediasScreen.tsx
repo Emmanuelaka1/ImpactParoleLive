@@ -210,8 +210,8 @@ export default function MediasScreen({ stage, live, playing, onPlayingChange, re
               </>
             )}
             <div className="acts" style={{ marginTop: 12 }}>
-              <button className="btn" onClick={() => stage.preview(slideOf(sel), payloadOf(sel))}><i className="ti ti-eye" /> Aperçu moniteur</button>
-              <button className="btn primary" onClick={() => project(sel)}><i className="ti ti-player-play" /> Projeter</button>
+              <button className="btn icon-only" title="Aperçu moniteur" aria-label="Aperçu moniteur" onClick={() => stage.preview(slideOf(sel), payloadOf(sel))}><i className="ti ti-eye" /></button>
+              <button className="btn primary icon-only" title="Projeter" aria-label="Projeter" onClick={() => project(sel)}><i className="ti ti-device-tv" /></button>
             </div>
 
             <div className="metasec">

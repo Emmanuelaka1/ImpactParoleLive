@@ -4,8 +4,9 @@
  * Permet de démontrer tout le flux (génération → bibliothèque → validation → projection) hors-ligne.
  */
 import { escapeXml } from '@shared/xml'
+import type { VisualRatio } from '@shared/types'
 
-export type Ratio = '16:9' | '9:16' | '1:1'
+export type Ratio = VisualRatio
 
 export const VISUAL_STYLES = ['Sobre', 'Lumineux', 'Nature', 'Abstrait', 'Calligraphie'] as const
 export type VisualStyle = (typeof VISUAL_STYLES)[number]

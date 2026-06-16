@@ -3,13 +3,19 @@ import type { ProjectionPayload, ProjectionBackground } from '@shared/types'
 import { api } from '@/lib/api'
 import { applyTheme } from '@/lib/theme'
 import { renderEmphasis as renderVerse } from '@/lib/emphasis'
+import { backgroundFromSettings } from '@/lib/backgrounds'
 
 export default function Projection(): JSX.Element {
   const [payload, setPayload] = useState<ProjectionPayload | null>(null)
   const [bg, setBg] = useState<ProjectionBackground>({ scrim: 0.45 })
   useEffect(() => api.projection.onUpdate(setPayload), [])
   useEffect(() => api.projection.onBackground(setBg), [])
-  useEffect(() => { void api.settings.get().then((s) => applyTheme(s.theme)) }, [])
+  useEffect(() => {
+    void Promise.all([api.settings.get(), api.media.list('Tous')]).then(([s, media]) => {
+      applyTheme(s.theme)
+      setBg(backgroundFromSettings(s, media, 'projection'))
+    })
+  }, [])
   useEffect(() => api.projection.onTheme(applyTheme), [])
 
   // Auto-ajustement : réduit la taille du texte (verset, chant, texte) pour que tout

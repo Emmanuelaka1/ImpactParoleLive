@@ -12,6 +12,8 @@ export interface VerseResult {
   book: string
   chapter: number
   verse: number
+  /** Score de pertinence 0-100 pour les resultats de recherche par reference/mots-cles. */
+  score?: number
 }
 
 /** Un verset numéroté, pour la projection groupée (un verset par ligne + badge). */
@@ -117,6 +119,41 @@ export interface ActionResult {
   message: string
 }
 
+export type VisualRatio = '16:9' | '9:16' | '1:1'
+
+export interface AiStatus {
+  configured: boolean
+  imageModel: string
+  transcriptionModel: string
+}
+
+export interface AiImageRequest {
+  prompt: string
+  style: string
+  ratio: VisualRatio
+  quality?: 'low' | 'medium' | 'high'
+}
+
+export interface AiImageResult {
+  src: string
+  prompt: string
+  style: string
+  ratio: VisualRatio
+  model: string
+  mediaId?: number
+}
+
+export interface AiTranscriptionRequest {
+  audioBase64: string
+  mimeType: string
+  prompt?: string
+}
+
+export interface AiTranscriptionResult {
+  text: string
+  model: string
+}
+
 export interface AppSettingsView {
   appLanguage: string
   bibleLanguage: string
@@ -125,6 +162,10 @@ export interface AppSettingsView {
   projectionScreen: string
   returnScreen: string | null
   mediaFolder: string
+  defaultProjectionBackgroundId: number | null
+  defaultProjectionScrim: number
+  defaultReturnBackgroundId: number | null
+  defaultReturnScrim: number
 }
 
 /** Décompteur affiché sur l'écran de retour pasteur (§4.3). text vide = masquer. */

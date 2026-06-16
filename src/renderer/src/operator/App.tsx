@@ -8,7 +8,8 @@ import { getReturnTimer, subscribeReturnTimer } from '@/lib/returnbus'
 import { returnContentOf, type ReturnContent } from '@/lib/returncontent'
 import { renderEmphasis } from '@/lib/emphasis'
 import { TimerProvider } from '@/lib/timer'
-import type { VerseLine, ProjectionPayload, ReturnTimer } from '@shared/types'
+import { backgroundFromSettings } from '@/lib/backgrounds'
+import type { AppSettingsView, ProjectionBackground, VerseLine, ProjectionPayload, ReturnTimer } from '@shared/types'
 import type { Slide, Stage } from './stage'
 import BibleScreen from './screens/BibleScreen'
 import ChantsScreen from './screens/ChantsScreen'
@@ -108,6 +109,30 @@ function SlideBox({ slide, emphasis, onToggle }: { slide: Slide; emphasis?: Set<
   )
 }
 
+function ProjectionMonitorFrame({
+  background,
+  children,
+  className = '',
+  style
+}: {
+  background?: ProjectionBackground
+  children: React.ReactNode
+  className?: string
+  style?: React.CSSProperties
+}): JSX.Element {
+  return (
+    <div className={`slidebox${className}`} style={style}>
+      {background?.src ? (
+        background.mediaType === 'video'
+          ? <video className="slidebox-bg" src={background.src} autoPlay loop muted playsInline />
+          : <img className="slidebox-bg" src={background.src} alt="" />
+      ) : null}
+      {background?.src && <div className="slidebox-scrim" style={{ opacity: background.scrim }} />}
+      <div className="slidebox-main">{children}</div>
+    </div>
+  )
+}
+
 /** Contenu lisible mis en miroir sur l'écran de retour pasteur (verset/chant/texte ; rien pour un média). */
 function slideContent(slide: Slide | null): ReturnContent | null {
   if (!slide || slide.media) return null
@@ -118,10 +143,16 @@ function slideContent(slide: Slide | null): ReturnContent | null {
  * Miniature fidèle de l'écran de retour pasteur (§4.3) : horloge en haut, contenu projeté au centre
  * (surlignage des mots compris), décompteur de parole en bas — la mise en page de la fenêtre de retour.
  */
-function ReturnPreview({ content, timer, clock, idle }: { content: ReturnContent | null; timer: ReturnTimer | null; clock: string; idle: string }): JSX.Element {
+function ReturnPreview({ content, timer, clock, idle, background }: { content: ReturnContent | null; timer: ReturnTimer | null; clock: string; idle: string; background?: ProjectionBackground }): JSX.Element {
   const emph = content?.emphasis && content.emphasis.length ? new Set(content.emphasis) : undefined
   return (
     <div className="rprev" style={{ '--emph': content?.emphasisColor ?? EMPH_COLORS[0] } as React.CSSProperties}>
+      {background?.src ? (
+        background.mediaType === 'video'
+          ? <video className="rprev-bg" src={background.src} autoPlay loop muted playsInline />
+          : <img className="rprev-bg" src={background.src} alt="" />
+      ) : null}
+      {background?.src && <div className="rprev-scrim" style={{ opacity: background.scrim }} />}
       {/* En haut à droite : le décompteur s'il est actif, sinon l'horloge (comme la vraie fenêtre pasteur). */}
       {timer?.text ? (
         <div className={`rprev-clock rprev-clock-timer${timer.alert ? ` ${timer.alert}` : ''}`}>
@@ -172,6 +203,8 @@ export default function App(): JSX.Element {
   const registerPilotVideo = useCallback((el: HTMLVideoElement | null) => { pilotVidRef.current = el }, [])
   const [day, setDay] = useState('')
   const [returnTimer, setReturnTimer] = useState<ReturnTimer | null>(getReturnTimer())
+  const [projectionBg, setProjectionBg] = useState<ProjectionBackground>({ scrim: 0.45 })
+  const [returnBg, setReturnBg] = useState<ProjectionBackground>({ scrim: 0.45 })
   // Contenu envoyé spécifiquement à l'écran pasteur ; sinon il reflète la projection (live). null = miroir.
   const [pastorContent, setPastorContent] = useState<ProjectionPayload | null>(null)
   const [uiLang, setUiLang] = useState<Lang>('fr')
@@ -179,14 +212,29 @@ export default function App(): JSX.Element {
   const t = (key: string): string => translate(uiLang, key)
   const lang = uiLang.toUpperCase()
   const clock = useClock()
+  const applyDefaultBackgrounds = useCallback(async (settings: AppSettingsView): Promise<void> => {
+    const media = await api.media.list('Tous')
+    const projectionBg = backgroundFromSettings(settings, media, 'projection')
+    const pastorBg = backgroundFromSettings(settings, media, 'return')
+    setProjectionBg(projectionBg)
+    setReturnBg(pastorBg)
+    await api.projection.setBackground(projectionBg)
+    await api.returnScreen.setBackground(pastorBg)
+  }, [])
 
   useEffect(() => {
     api.service.current().then((s) => setDay(`${s.title} · ${s.date}`))
-    api.settings.get().then((s) => { setUiLang(toLang(s.appLanguage)); setTheme(s.theme) })
-  }, [])
+    api.settings.get().then((s) => {
+      setUiLang(toLang(s.appLanguage))
+      setTheme(s.theme)
+      void applyDefaultBackgrounds(s)
+    })
+  }, [applyDefaultBackgrounds])
   useEffect(() => { applyTheme(theme); void api.projection.setTheme(theme) }, [theme])
   // Décompteur pasteur poussé par l'écran Minuteurs → reflété dans l'« Aperçu / En Direct Pasteur ».
   useEffect(() => subscribeReturnTimer(setReturnTimer), [])
+  useEffect(() => api.projection.onBackground(setProjectionBg), [])
+  useEffect(() => api.returnScreen.onBackground(setReturnBg), [])
 
   /** Projette la page `idx` d'un passage paginé (et reflète dans le moniteur live). */
   const showPage = (p: { pages: VerseLine[][]; reference: string; emphasis?: string[]; emphasisColor?: string }, idx: number): void => {
@@ -427,6 +475,22 @@ export default function App(): JSX.Element {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
+  const projectionPager = (
+    <div className="headproj" role="group" aria-label="Projection et pagination">
+      <button className="tb" onClick={() => flipPage(-1)} disabled={!paged || paged.idx === 0} title="Page précédente (PageUp)"><i className="ti ti-player-skip-back" /></button>
+      <button className="tb go" onClick={projectPreview} title="Projeter l'aperçu (Entrée)"><i className="ti ti-device-tv" /> <span>Projeter</span></button>
+      <button className="tb" onClick={() => flipPage(1)} disabled={!paged || paged.idx >= paged.pages.length - 1} title="Page suivante (PageDown)"><i className="ti ti-player-skip-forward" /></button>
+      {paged && <span className="pageind">{paged.idx + 1}/{paged.pages.length}</span>}
+      <span className="perpage" title="Versets par page à la projection">
+        <i className="ti ti-layout-rows" />
+        <select className="fselect mini" value={String(perPage)} onChange={(e) => changePerPage(e.target.value === 'auto' ? 'auto' : Number(e.target.value))} aria-label="Versets par page">
+          <option value="auto">Auto</option>
+          {[1, 2, 3, 4, 5, 6].map((n) => <option key={n} value={n}>{n}/page</option>)}
+        </select>
+      </span>
+    </div>
+  )
+
   return (
     <LangContext.Provider value={uiLang}>
     <TimerProvider>
@@ -460,9 +524,7 @@ export default function App(): JSX.Element {
           </div>
 
           <div className="quickbar" role="toolbar" aria-label="Actions rapides">
-            <button className="qbtn go" onClick={projectPreview} title="Projeter l'aperçu (Entrée)">
-              <i className="ti ti-player-play" /> <span>Projeter</span> <kbd>⏎</kbd>
-            </button>
+            {projectionPager}
             <span className="qsep" />
             <button className="qbtn" onClick={() => { project({ kind: 'black' }); setLive(null) }} title="Écran noir (B)"><i className="ti ti-square-x" /> <kbd>B</kbd></button>
             <button className="qbtn" onClick={() => { project({ kind: 'blank' }); setLive(null) }} title="Écran vide (V)"><i className="ti ti-square" /> <kbd>V</kbd></button>
@@ -500,8 +562,8 @@ export default function App(): JSX.Element {
           {tab === 'visuels' && <IAImagesScreen stage={stage} />}
           {tab === 'captation' && <CaptationScreen />}
           {tab === 'sondages' && <SondagesScreen stage={stage} />}
-          {tab === 'projection' && <ProjectionScreen stage={stage} live={live} />}
-          {tab === 'parametres' && <ParametresScreen onSaved={(st) => { setUiLang(toLang(st.appLanguage)); setTheme(st.theme) }} onThemeChange={setTheme} />}
+          {tab === 'projection' && <ProjectionScreen stage={stage} live={live} onProjectionBackgroundChange={setProjectionBg} onReturnBackgroundChange={setReturnBg} />}
+          {tab === 'parametres' && <ParametresScreen onSaved={(st) => { setUiLang(toLang(st.appLanguage)); setTheme(st.theme); void applyDefaultBackgrounds(st) }} onThemeChange={setTheme} />}
 
           <div className="mon">
             <div>
@@ -516,14 +578,14 @@ export default function App(): JSX.Element {
                     {editingDerouleId != null ? (
                       <button className="hlbtn save" onClick={updatePreviewInDeroule} title="Enregistrer l'emphase modifiée dans l'élément du déroulé"><i className="ti ti-device-floppy" /> {t('mon.update')}</button>
                     ) : (
-                      <button className="hlbtn" onClick={addPreviewToDeroule} title="Ajouter l'aperçu (avec l'emphase) au déroulé"><i className="ti ti-list-check" /> {t('mon.toDeroule')}</button>
+                      <button className="hlbtn icon-only" onClick={addPreviewToDeroule} title="Ajouter l'aperçu (avec l'emphase) au déroulé" aria-label={t('mon.toDeroule')}><i className="ti ti-list-check" /></button>
                     )}
                   </span>
                 )}
               </div>
-              <div className={`slidebox${emphMode ? ' emph' : ''}`} style={{ '--emph': emphColor } as React.CSSProperties}>
+              <ProjectionMonitorFrame background={preview?.media ? undefined : projectionBg} className={emphMode ? ' emph' : ''} style={{ '--emph': emphColor } as React.CSSProperties}>
                 {preview ? <SlideBox slide={preview} emphasis={emphasis} onToggle={emphMode ? toggleToken : undefined} /> : (<div className="sm">{t('mon.previewEmpty')}</div>)}
-              </div>
+              </ProjectionMonitorFrame>
             </div>
             <div>
               <div className="mh"><span className="dot" /> {t('mon.live')}
@@ -544,9 +606,9 @@ export default function App(): JSX.Element {
                   </span>
                 )}
               </div>
-              <div className="slidebox" style={{ '--emph': live?.emphasisColor ?? EMPH_COLORS[0] } as React.CSSProperties}>
+              <ProjectionMonitorFrame background={live?.media ? undefined : projectionBg} style={{ '--emph': live?.emphasisColor ?? EMPH_COLORS[0] } as React.CSSProperties}>
                 {live ? <SlideBox slide={live} emphasis={live.emphasis ? new Set(live.emphasis) : undefined} /> : (<div className="sm">{t('mon.nothing')}</div>)}
-              </div>
+              </ProjectionMonitorFrame>
             </div>
           </div>
 
@@ -579,30 +641,16 @@ export default function App(): JSX.Element {
               <div className="mh"><i className="ti ti-device-tv" /> {t('mon.previewPastor')}</div>
               <ReturnPreview
                 content={preview && !preview.media ? { ref: preview.title, text: preview.text, verses: preview.verses, emphasis: [...emphasis], emphasisColor: emphColor } : null}
-                timer={returnTimer} clock={clock} idle={t('mon.returnIdle')}
+                timer={returnTimer} clock={clock} idle={t('mon.returnIdle')} background={returnBg}
               />
             </div>
             <div>
               <div className="mh"><span className="dot" /> {t('mon.livePastor')}</div>
-              <ReturnPreview content={pastorContent ? returnContentOf(pastorContent) : slideContent(live)} timer={returnTimer} clock={clock} idle={t('mon.returnIdle')} />
+              <ReturnPreview content={pastorContent ? returnContentOf(pastorContent) : slideContent(live)} timer={returnTimer} clock={clock} idle={t('mon.returnIdle')} background={returnBg} />
             </div>
           </div>
         </div>
 
-        <footer className="bar">
-          <button className="tb" onClick={() => flipPage(-1)} disabled={!paged || paged.idx === 0} title="Page précédente (PageUp)"><i className="ti ti-player-skip-back" /></button>
-          <button className="tb go" onClick={projectPreview}><i className="ti ti-player-play" /> Projeter <span className="kbd">⏎</span></button>
-          <button className="tb" onClick={() => flipPage(1)} disabled={!paged || paged.idx >= paged.pages.length - 1} title="Page suivante (PageDown)"><i className="ti ti-player-skip-forward" /></button>
-          {paged && paged.pages.length > 1 && <span className="pageind">{paged.idx + 1}/{paged.pages.length}</span>}
-          <span className="perpage" title="Versets par page à la projection">
-            <i className="ti ti-layout-rows" />
-            <select className="fselect mini" value={String(perPage)} onChange={(e) => changePerPage(e.target.value === 'auto' ? 'auto' : Number(e.target.value))} aria-label="Versets par page">
-              <option value="auto">Auto</option>
-              {[1, 2, 3, 4, 5, 6].map((n) => <option key={n} value={n}>{n}/page</option>)}
-            </select>
-          </span>
-          <span className="barhint"><i className="ti ti-keyboard" /> Écran : <kbd>B</kbd> noir · <kbd>V</kbd> vide · <kbd>H</kbd> masquer</span>
-        </footer>
       </div>
     </div>
     </TimerProvider>

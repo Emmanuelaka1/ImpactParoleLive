@@ -15,7 +15,10 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
+    "preflight": "node --no-warnings scripts/preflight.mjs",
+    "bench:core": "node --no-warnings scripts/bench-core.mjs",
     "dist": "electron-vite build && electron-builder",
+    "dist:unsigned": "electron-vite build && electron-builder --win nsis --x64 --config.win.signAndEditExecutable=false",
     "prepare": "git config core.hooksPath .githooks || exit 0"
   },
   "devDependencies": {

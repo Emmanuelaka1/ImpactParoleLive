@@ -357,7 +357,11 @@ CREATE TABLE app_settings (
   default_bible_version_id INTEGER REFERENCES bible_versions(id) ON DELETE SET NULL,
   media_folder_path        TEXT,
   backup_folder_path       TEXT,
-  active_theme_id          INTEGER REFERENCES themes(id) ON DELETE SET NULL,
+    active_theme_id          INTEGER REFERENCES themes(id) ON DELETE SET NULL,
+    default_projection_background_id INTEGER REFERENCES media_files(id) ON DELETE SET NULL,
+    default_projection_scrim REAL NOT NULL DEFAULT 0.45 CHECK (default_projection_scrim >= 0 AND default_projection_scrim <= 1),
+    default_return_background_id INTEGER REFERENCES media_files(id) ON DELETE SET NULL,
+    default_return_scrim REAL NOT NULL DEFAULT 0.45 CHECK (default_return_scrim >= 0 AND default_return_scrim <= 1),
   projection_display_id    TEXT,                 -- moniteur affecté à la projection (§4.4)
   mirror_display_ids       TEXT,                 -- JSON : moniteurs supplémentaires en miroir
   return_display_id        TEXT,                 -- moniteur de l'écran de retour pasteur (optionnel)

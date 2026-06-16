@@ -17,7 +17,12 @@ import type {
   DerouleItem,
   AppSettingsView,
   CurrentService,
-  ActionResult
+  ActionResult,
+  AiStatus,
+  AiImageRequest,
+  AiImageResult,
+  AiTranscriptionRequest,
+  AiTranscriptionResult
 } from '../shared/types'
 
 /** Émetteur opérateur → main pour un canal projection (invoke). */
@@ -72,6 +77,12 @@ const api = {
     import: (): Promise<MediaItem[]> => ipcRenderer.invoke('media:import'),
     update: (id: number, patch: MediaPatch): Promise<MediaItem | null> => ipcRenderer.invoke('media:update', id, patch)
   },
+  ai: {
+    status: (): Promise<AiStatus> => ipcRenderer.invoke('ai:status'),
+    generateImage: (request: AiImageRequest): Promise<AiImageResult> => ipcRenderer.invoke('ai:generateImage', request),
+    transcribeAudio: (request: AiTranscriptionRequest): Promise<AiTranscriptionResult> =>
+      ipcRenderer.invoke('ai:transcribeAudio', request)
+  },
   deroule: {
     current: (): Promise<DerouleItem[]> => ipcRenderer.invoke('deroule:current'),
     save: (items: DerouleItem[]): Promise<void> => ipcRenderer.invoke('deroule:save', items)
@@ -98,7 +109,10 @@ const api = {
     onTimer: subscribe<ReturnTimer>('return:timer'),
     // Contenu dédié à l'écran de retour pasteur (indépendant de la projection assemblée)
     setContent: send<ProjectionPayload | null>('return:content'),
-    onContent: subscribe<ProjectionPayload | null>('return:content')
+    onContent: subscribe<ProjectionPayload | null>('return:content'),
+    // Fond/voile dédié à l'écran pasteur, distinct de la projection assemblée
+    setBackground: send<ProjectionBackground>('return:background'),
+    onBackground: subscribe<ProjectionBackground>('return:background')
   },
   screens: {
     list: (): Promise<DisplayInfo[]> => ipcRenderer.invoke('screens:list'),

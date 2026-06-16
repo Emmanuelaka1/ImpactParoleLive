@@ -305,9 +305,9 @@ export default function ChantsScreen({ stage }: { stage: Stage }): JSX.Element {
                     <div className="r">{sec.type}</div>
                     <div className="t" style={{ whiteSpace: 'pre-line' }}>{sec.lyrics || <span style={{ color: 'var(--hint)' }}>(vide)</span>}</div>
                     <div className="acts">
-                      <button className="btn" onClick={() => stage.preview({ title, text: sec.lyrics }, { kind: 'song', text: sec.lyrics, title })}><i className="ti ti-eye" /> Aperçu</button>
-                      <button className="btn" onClick={() => addDer(title, sec.lyrics)}><i className="ti ti-list-check" /> + Déroulé</button>
-                      <button className="btn primary" onClick={() => stage.go({ kind: 'song', text: sec.lyrics, title }, { title, text: sec.lyrics })}><i className="ti ti-player-play" /> Projeter</button>
+                      <button className="btn icon-only" title="Aperçu" aria-label="Aperçu" onClick={() => stage.preview({ title, text: sec.lyrics }, { kind: 'song', text: sec.lyrics, title })}><i className="ti ti-eye" /></button>
+                      <button className="btn icon-only" title="Ajouter au déroulé" aria-label="Ajouter au déroulé" onClick={() => addDer(title, sec.lyrics)}><i className="ti ti-list-check" /></button>
+                      <button className="btn primary icon-only" title="Projeter" aria-label="Projeter" onClick={() => stage.go({ kind: 'song', text: sec.lyrics, title }, { title, text: sec.lyrics })}><i className="ti ti-device-tv" /></button>
                     </div>
                   </div>
                 )

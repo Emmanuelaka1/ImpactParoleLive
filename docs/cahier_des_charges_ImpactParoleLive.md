@@ -1,8 +1,8 @@
 # Cahier des charges — Application de projection biblique, chants et médias
 
 **Projet :** ImpactParoleLive — application de projection pour église, culte, conférence et événement chrétien  
-**Version :** 1.13  
-**Date :** 2026-06-15  
+**Version :** 1.14
+**Date :** 2026-06-16
 **Statut :** Proposition de cahier des charges fonctionnel et technique  
 **Langues prévues :** Français et anglais en priorité  
 
@@ -12,6 +12,7 @@
 
 | Version | Date | Principales évolutions |
 |---|---|---|
+| 1.14 | 2026-06-16 | **Modules IA branchés sur OpenAI (`OPENAI_API_KEY`, ACT-087)** : ajout d'un service `src/main/openai.ts` côté processus principal (clé non exposée au renderer). **IA Visuels** : appel Image API (`OPENAI_IMAGE_MODEL`, défaut `gpt-image-1-mini`), génération PNG, sauvegarde dans `userData/generated-images`, inscription dans la médiathèque (`media://`) puis projection / + déroulé avec validation humaine. **IA Audio** : enregistrement d'un extrait micro/console, transcription via Audio Transcriptions (`OPENAI_TRANSCRIBE_MODEL`, défaut `gpt-4o-transcribe`), recherche par références et fragments prononcés dans la Bible embarquée ; le texte projeté reste toujours issu de SQLite. Repli local sans clé conservé pour ne pas bloquer la projection. |
 | 1.0 → 1.3 | — | Définition initiale des modules : projection biblique, IA audio, chants, médias, génération d'images IA, horloge/minuteurs, sondages ; modèle de données ; phasage MVP ; critères d'acceptation. |
 | 1.4 | 2026-06-15 | **Légal & Bibles** : classification des versions par statut de licence (§6.4), section conformité RGPD (§29). **Rigueur technique** : exigences non fonctionnelles chiffrées (§21), complément du modèle de données — utilisateurs/rôles, annonces, historique de projection, store vectoriel, tokenizer FTS5, canons, clés étrangères (§19.15–19.19), architecture de capture audio temps réel (§30), exploitation et signature de code (§31). **Traçabilité** : table des matières, glossaire (§35), convention d'identification des exigences, **annotation complète des sections §5–§14 (256 identifiants fonctionnels `REQ-*` + 13 NFR)**, critères d'acceptation du déroulé (§24.8) et matrice de traçabilité avec plages d'identifiants (§34). **Complétude** : matrice des rôles et permissions (§28), analyse concurrentielle (§33), stratégie de tests et de recette (§32). |
 | 1.13 | 2026-06-15 | **§5.1/§5.5 — Références multi-versets + navigateur de livres avec sélection multiple** (`REQ-BIB-007` étendu, `REQ-BIB-039/040/041`, matrice §34 → 041) : recherche de **plages** (`Jean 3:17-19`) et **listes** (`Jean 3:16;18;20`) ; nouveau **navigateur** livre → chapitre → verset (grille colorée par section, volet de lecture) ; **sélection multiple de versets** souris (clic / Maj+clic / Ctrl+clic) **et clavier** (flèches, Maj+flèches, Ctrl+A, Échap, Entrée). Projection **groupée** : un verset par ligne, numéro en **badge coloré**. **Ajout au déroulé** en un clic (`REQ-BIB-042`, bouton « + Déroulé ») avec mémorisation du contenu projetable (`service_items.payload` JSON + migration) → **relancer depuis le déroulé reprojette le passage à l'identique**. **Auto-ajustement de la taille du texte** (`REQ-DISP-005`) + **pagination** des passages trop longs (`REQ-DISP-006`, défilement ◀ ▶ + clavier + sélecteur versets/page) à la projection : un passage de n'importe quelle longueur reste lisible et n'est jamais tronqué. **Mise en valeur de mots** dans l'aperçu (`REQ-DISP-003`) : sélection **positionnelle** (un mot précis, pas les occurrences identiques), **Maj+clic = phrase**, **couleur au choix** (palette) ; éditable depuis le déroulé. Implémenté V1 (`bible:books`/`bible:chapterVerses`, payload `verse.verses[]`), vérifié dans le vrai schéma et au rendu. |
@@ -541,7 +542,7 @@ EN : NIV, ESV, NLT, NKJV
 
 ## 7. Module IA de recherche audio en direct
 
-> 🟡 **Module IA audio — base fonctionnelle livrée (2026-06-16, ACT-060).** Onglet **IA Audio** : **transcription en direct** via Web Speech API (repli saisie manuelle si indisponible) + **détection de références** ([refdetect.ts](src/renderer/src/lib/refdetect.ts), testé). Les versets proposés sont **récupérés depuis la Bible embarquée** (jamais inventés, §7.6) et exigent une **validation humaine** avant projection (§7.5). **Reste pour la V2/V3** : transcription cloud temps réel de meilleure qualité, recherche par **fragment de texte** prononcé (≠ référence), historique des détections, mode offline (Whisper/Vosk).
+> ✅ **Module IA audio — OpenAI branché (2026-06-16, ACT-087).** Onglet **IA Audio** : transcription navigateur via Web Speech API + **transcription cloud OpenAI d'un extrait micro/console** (`OPENAI_API_KEY`, modèle configurable `OPENAI_TRANSCRIBE_MODEL`, défaut `gpt-4o-transcribe`) ; **détection de références** ([refdetect.ts](src/renderer/src/lib/refdetect.ts), testé) et **recherche par fragments prononcés** dans la Bible embarquée. Les versets proposés sont **récupérés depuis SQLite** (jamais inventés, §7.6) et exigent une **validation humaine** avant projection (§7.5). **Reste V2/V3** : vraie transcription temps réel par flux Realtime/WebRTC, historique des détections, recherche sémantique/paraphrase avancée, mode offline (Whisper/Vosk).
 
 ### 7.1. Objectif
 
@@ -848,7 +849,7 @@ Résultat attendu : l'application génère un ou plusieurs visuels prêts à pr�
 
 ---
 
-> 🟡 **Module IA images — flux démontré hors-ligne (2026-06-16, ACT-061).** Onglet **IA Visuels** : prompt + **style** + **format**, **génération** (générateur mock déterministe [visuals.ts](src/renderer/src/lib/visuals.ts) produisant un SVG stylisé), **bibliothèque** des visuels, **validation humaine** avant projection (§21.6), projection / + déroulé. **Reste pour la V2** : brancher une **vraie API de génération** (remplacer `buildMockVisual`), images de référence, intégration logo/identité, éditeur post-génération, modèles de prompts.
+> ✅ **Module IA images — OpenAI branché (2026-06-16, ACT-087).** Onglet **IA Visuels** : prompt + **style** + **format**, génération via **OpenAI Image API** si `OPENAI_API_KEY` est défini (`OPENAI_IMAGE_MODEL`, défaut `gpt-image-1-mini`), sauvegarde du PNG dans `userData/generated-images`, inscription automatique dans la médiathèque (`media://`) avec métadonnées, **validation humaine** avant projection (§21.6), projection / + déroulé. Sans clé, le générateur local [visuals.ts](src/renderer/src/lib/visuals.ts) reste disponible comme repli hors-ligne. **Reste V2/V3** : images de référence, intégration logo/identité, édition d'image existante, variantes multiples, éditeur post-génération, historique complet des prompts.
 
 ### 10.1. Objectifs du module
 

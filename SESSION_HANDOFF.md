@@ -3,9 +3,9 @@
 > Document de passation. Il résume l'état du projet pour reprendre le travail dans une prochaine session (humain ou Claude) sans perte de contexte.
 
 **Projet :** ImpactParoleLive — application desktop de projection pour église (versets, chants, médias, génération d'images IA, IA audio, sondages, minuteurs, captation/enregistrement).
-**Dernière mise à jour :** 2026-06-15
+**Dernière mise à jour :** 2026-06-16
 **Artefact principal :** [docs/cahier_des_charges_ImpactParoleLive.md](docs/cahier_des_charges_ImpactParoleLive.md)
-**Stade :** V1 fonctionnellement complète, **app lancée avec succès** (`npm run dev`, Electron 41 / Node 24). SQLite via `node:sqlite` → **aucune compilation native**. **Les 7 Bibles du domaine public (~218 000 versets) sont chargées, embarquées et auto-importées au 1er lancement** (ACT-022). **Références multi-versets** (plages/listes) + **navigateur de livres** (ACT-037, cahier v1.13). Reste (hors-code) : validation du périmètre V1 par le commanditaire (ACT-020).
+**Stade :** V1 fonctionnellement complète, **app lancée avec succès** (`npm run dev`, Electron 41 / Node 24). SQLite via `node:sqlite` → **aucune compilation native**. **Les 7 Bibles du domaine public (~218 000 versets) sont chargées, embarquées et auto-importées au 1er lancement** (ACT-022). **Références multi-versets** (plages/listes) + **navigateur de livres** (ACT-037, cahier v1.13). **Modules IA OpenAI branchés via `OPENAI_API_KEY`** pour génération d'images et transcription d'extraits audio (ACT-087, cahier v1.14). **Reconnaissance audio des références parlées** (`Jean chapitre 3 verset 16`, nombres en toutes lettres, livres numérotés) corrigée et vérifiée (ACT-088). **IA Audio dispose maintenant d'une sélection de micro, autorisation/actualisation, test avec vumètre et réglages anti-écho/bruit/gain** (ACT-090). **Lot P0 live readiness documenté et outillé** : runbook, recette pilote multi-écran, packaging, preflight, banc core et procédure incident/repli (ACT-092). Reste (hors-code) : validation du périmètre V1 par le commanditaire (ACT-020), validation coûts/plafonds IA et juridique.
 
 ---
 
@@ -182,6 +182,9 @@ Le détail et les statuts sont dans **[SUIVI_ACTIONS.md](SUIVI_ACTIONS.md)**. En
 | [scripts/verify-import.mjs](scripts/verify-import.mjs) | Vérifie l'import des 7 Bibles dans le vrai schéma SQLite + recherches (FTS, référence). |
 | [db/seed_dev_verses.sql](db/seed_dev_verses.sql) | Versets de démo (LSG), désormais **fallback** si `bibles/` absent (l'import réel ACT-022 prime). |
 | [docs/guide-mise-en-route.md](docs/guide-mise-en-route.md) | Guide : lancer/packager + **Bibles livrées** (§2) + ajouter/régénérer des versions (§3). |
+| [docs/livrables/](docs/livrables/) | Livrables de pilotage des 16 objectifs principaux : couverture, recette fonctionnelle, backlog V2/V3, runbook P0, recette pilote, packaging, performance/preflight et repli (ACT-091/092). |
+| [scripts/preflight.mjs](scripts/preflight.mjs) | Controle statique PASS/WARN/FAIL avant repetition, packaging ou recette. |
+| [scripts/bench-core.mjs](scripts/bench-core.mjs) | Banc de performance CLI : import Bible, recherche reference, FTS, payload projection. |
 | [scripts/zefania-to-import.mjs](scripts/zefania-to-import.mjs) | Convertisseur Zefania XML → JSON d'import (testé, sans dépendance). |
 | [db/sample-bible-import.json](db/sample-bible-import.json) | Exemple de format d'import de Bible. |
 
@@ -193,8 +196,9 @@ Le détail et les statuts sont dans **[SUIVI_ACTIONS.md](SUIVI_ACTIONS.md)**. En
 
 1. **Faire valider le périmètre V1 figé par le commanditaire** (ACT-020) et le **statut juridique** des éditions PD embarquées (ACT-001 ; éditions eBible.org *Redistributable*, modules CrossWire GPL écartés — §6.4).
 2. Traiter les décisions encore ouvertes du §5 (fournisseurs IA + coûts pour la V2).
-3. **Développement V1 : terminé** — modules implémentés, app lancée (ACT-028), **7 Bibles PD chargées + auto-importées (ACT-022)**. Pistes : packaging signé (`npm run dist`, ACT-009), UAT église pilote (ACT-012), polices/assets de projection.
-4. (Optionnel) Annoter les sections techniques §15–§16 avec des REQ-IDs et produire une matrice de traçabilité exigence-par-exigence.
+3. **Développement V1 : terminé** — modules implémentés, app lancée (ACT-028), **7 Bibles PD chargées + auto-importées (ACT-022)**. Le lot P0 est maintenant outillé (`npm run preflight`, `npm run bench:core`, `npm run dist:unsigned`) et documenté dans [docs/livrables](docs/livrables). Pistes : packaging signé (`npm run dist` avec environnement Windows compatible signature/liens symboliques, ACT-009), UAT église pilote (ACT-012), polices/assets de projection.
+4. **IA OpenAI branchée et testée (ACT-087/090)** — transcription audio et génération image validées avec vraie clé ; IA Audio inclut la sélection/test micro. Reste à cadrer les coûts/plafonds (`ACT-006`) avant usage réel prolongé.
+5. (Optionnel) Annoter les sections techniques §15–§16 avec des REQ-IDs et produire une matrice de traçabilité exigence-par-exigence.
 
 ---
 

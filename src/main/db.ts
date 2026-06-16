@@ -91,6 +91,12 @@ function migrate(): void {
   // Thème actif (persistance par nom — §15)
   const aset = db.prepare('PRAGMA table_info(app_settings)').all() as unknown as { name: string }[]
   if (!aset.some((c) => c.name === 'active_theme')) db.exec("ALTER TABLE app_settings ADD COLUMN active_theme TEXT DEFAULT 'Studio'")
+  if (!aset.some((c) => c.name === 'default_projection_background_id')) db.exec('ALTER TABLE app_settings ADD COLUMN default_projection_background_id INTEGER REFERENCES media_files(id) ON DELETE SET NULL')
+  if (!aset.some((c) => c.name === 'default_projection_scrim')) db.exec('ALTER TABLE app_settings ADD COLUMN default_projection_scrim REAL NOT NULL DEFAULT 0.45')
+  if (!aset.some((c) => c.name === 'default_return_background_id')) db.exec('ALTER TABLE app_settings ADD COLUMN default_return_background_id INTEGER REFERENCES media_files(id) ON DELETE SET NULL')
+  if (!aset.some((c) => c.name === 'default_return_scrim')) db.exec('ALTER TABLE app_settings ADD COLUMN default_return_scrim REAL NOT NULL DEFAULT 0.45')
+  if (!aset.some((c) => c.name === 'projection_display_id')) db.exec('ALTER TABLE app_settings ADD COLUMN projection_display_id TEXT')
+  if (!aset.some((c) => c.name === 'return_display_id')) db.exec('ALTER TABLE app_settings ADD COLUMN return_display_id TEXT')
   // Recueils de chants (ajoutés après coup → bases antérieures)
   db.exec(`
     CREATE TABLE IF NOT EXISTS song_collections (
@@ -159,12 +165,21 @@ function normalize(s: string): string {
     .trim()
 }
 
+function searchTokens(query: string): string[] {
+  return normalize(query).split(' ').filter((t) => t.length > 1)
+}
+
+function ftsQuery(tokens: string[]): string {
+  return tokens.map((t, i) => (i === tokens.length - 1 ? `${t}*` : t)).join(' ')
+}
+
 interface Row {
   chapter: number
   verse: number
   text: string
   book: string
   code: string
+  score?: number
 }
 
 const toResult = (r: Row): VerseResult => ({
@@ -173,8 +188,45 @@ const toResult = (r: Row): VerseResult => ({
   text: r.text,
   book: r.book,
   chapter: r.chapter,
-  verse: r.verse
+  verse: r.verse,
+  score: r.score
 })
+
+function scoreSearchRows(rows: (Row & { rank: number })[]): VerseResult[] {
+  if (!rows.length) return []
+  const ranks = rows.map((r) => r.rank)
+  const best = Math.min(...ranks)
+  const worst = Math.max(...ranks)
+  return rows.map((r, i) => {
+    const score = best === worst ? 100 : Math.round(40 + ((worst - r.rank) / (worst - best)) * 60)
+    return toResult({ ...r, score: Math.max(1, Math.min(100, score - Math.min(i, 5))) })
+  })
+}
+
+function searchByFragment(query: string, tokens: string[], versionId: number): VerseResult[] {
+  const clauses = tokens.map(() => 'v.normalized_text LIKE ?').join(' AND ')
+  const rows = db
+    .prepare(
+      `SELECT v.chapter, v.verse, v.text, v.normalized_text AS normalized, b.name AS book, ver.code AS code
+       FROM bible_verses v
+       JOIN bible_books b ON b.id = v.book_id
+       JOIN bible_versions ver ON ver.id = v.version_id
+       WHERE v.version_id = ? AND ${clauses}
+       ORDER BY length(v.normalized_text), v.chapter, v.verse
+       LIMIT 30`
+    )
+    .all(versionId, ...tokens.map((t) => `%${t}%`)) as unknown as (Row & { normalized: string })[]
+
+  const phrase = normalize(query)
+  return rows.map((r, i) => {
+    const positions = tokens.map((t) => r.normalized.indexOf(t)).filter((p) => p >= 0)
+    const span = positions.length ? Math.max(...positions) - Math.min(...positions) : 99
+    const exactBonus = phrase.length > 3 && r.normalized.includes(phrase) ? 20 : 0
+    const proximityBonus = Math.max(0, 20 - Math.floor(span / 8))
+    const score = Math.max(1, Math.min(100, 70 + exactBonus + proximityBonus - Math.min(i, 20)))
+    return toResult({ ...r, score })
+  })
+}
 
 /** Détecte une référence : "Jean 3:16", "Jean 3", "1 Jean 2:5", "Jean 3:17-19", "Jean 3:16;18;20". */
 function parseReference(query: string, versionId: number): VerseResult[] | null {
@@ -204,7 +256,7 @@ function parseReference(query: string, versionId: number): VerseResult[] | null 
     args.push(...verses)
   }
   sql += ' ORDER BY v.verse LIMIT 300'
-  return (db.prepare(sql).all(...args) as unknown as Row[]).map(toResult)
+  return (db.prepare(sql).all(...args) as unknown as Row[]).map((r) => toResult({ ...r, score: 100 }))
 }
 
 /** Regroupe un livre (ordre canonique 1–66) en section, pour la couleur du navigateur. */
@@ -302,23 +354,29 @@ export function searchVerses(query: string, versionId?: number): VerseResult[] {
   const byRef = parseReference(query, vId)
   if (byRef && byRef.length) return byRef
 
-  const tokens = normalize(query).split(' ').filter(Boolean)
+  const tokens = searchTokens(query)
   if (!tokens.length) return []
-  // Préfixe par token (aime* → aime, aimé, aiment…) : meilleur pour la frappe au fil de l'eau.
-  const match = tokens.map((t) => `${t}*`).join(' ')
+  if (tokens.length >= 2) {
+    const byFragment = searchByFragment(query, tokens, vId)
+    if (byFragment.length) return byFragment
+  }
+
+  const match = ftsQuery(tokens)
+  // Préfixe uniquement le dernier mot : frappe progressive sans exploser le coût FTS sur les mots déjà stables.
 
   const rows = db
     .prepare(
-      `SELECT v.chapter, v.verse, v.text, b.name AS book, ver.code AS code
+      `SELECT v.chapter, v.verse, v.text, b.name AS book, ver.code AS code,
+              bm25(bible_verses_fts) AS rank
        FROM bible_verses_fts f
        JOIN bible_verses v ON v.id = f.rowid
        JOIN bible_books b ON b.id = v.book_id
        JOIN bible_versions ver ON ver.id = v.version_id
        WHERE bible_verses_fts MATCH ? AND v.version_id = ?
-       ORDER BY bm25(bible_verses_fts) LIMIT 30`
+       ORDER BY rank LIMIT 30`
     )
-    .all(match, vId) as unknown as Row[]
-  return rows.map(toResult)
+    .all(match, vId) as unknown as (Row & { rank: number })[]
+  return scoreSearchRows(rows)
 }
 
 export function listSongs(query?: string): Song[] {
@@ -434,20 +492,40 @@ export function currentDeroule(): DerouleItem[] {
 export function getSettingsView(): AppSettingsView {
   const s = db
     .prepare(
-      `SELECT a.app_language, a.default_bible_language, a.media_folder_path, a.active_theme, v.code AS version
+      `SELECT a.app_language, a.default_bible_language, a.media_folder_path, a.active_theme,
+              a.default_projection_background_id, a.default_projection_scrim,
+              a.default_return_background_id, a.default_return_scrim,
+              a.projection_display_id, a.return_display_id,
+              v.code AS version
        FROM app_settings a LEFT JOIN bible_versions v ON v.id = a.default_bible_version_id
        WHERE a.id = 1`
     )
     .get() as
-    | { app_language: string; default_bible_language: string; media_folder_path: string | null; active_theme: string | null; version: string | null }
+    | {
+        app_language: string
+        default_bible_language: string
+        media_folder_path: string | null
+        active_theme: string | null
+        default_projection_background_id: number | null
+        default_projection_scrim: number | null
+        default_return_background_id: number | null
+        default_return_scrim: number | null
+        projection_display_id: string | null
+        return_display_id: string | null
+        version: string | null
+      }
     | undefined
   return {
     appLanguage: s?.app_language ?? 'fr',
     bibleLanguage: s?.default_bible_language ?? 'fr',
     defaultVersion: s?.version ?? 'LSG',
     theme: s?.active_theme ?? 'Studio',
-    projectionScreen: 'Écran 2 (1920×1080)',
-    returnScreen: null,
+    projectionScreen: s?.projection_display_id ?? '',
+    returnScreen: s?.return_display_id ?? null,
+    defaultProjectionBackgroundId: s?.default_projection_background_id ?? null,
+    defaultProjectionScrim: s?.default_projection_scrim ?? 0.45,
+    defaultReturnBackgroundId: s?.default_return_background_id ?? null,
+    defaultReturnScrim: s?.default_return_scrim ?? 0.45,
     mediaFolder: s?.media_folder_path ?? '…/ImpactParoleLive/medias'
   }
 }
@@ -571,9 +649,26 @@ export function saveSettings(patch: Partial<AppSettingsView>): AppSettingsView {
   const next = { ...cur, ...patch }
   // app_language/default_bible_language sont contraints à 'fr'/'en' → on normalise.
   const lang = (v: string): string => (/^en|eng|angl/i.test(v) ? 'en' : 'fr')
+  const clampScrim = (v: number | undefined): number => Math.max(0, Math.min(1, Number.isFinite(v) ? Number(v) : 0.45))
+  const bgId = (v: number | string | null | undefined): number | null => {
+    const n = typeof v === 'string' ? Number(v) : v
+    return typeof n === 'number' && Number.isFinite(n) ? Math.trunc(n) : null
+  }
+  const displayId = (v: string | null | undefined): string | null => (v && v.trim() ? v.trim() : null)
   db.prepare(
-    "UPDATE app_settings SET app_language=?, default_bible_language=?, media_folder_path=?, active_theme=?, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=1"
-  ).run(lang(next.appLanguage), lang(next.bibleLanguage), next.mediaFolder, next.theme)
+    "UPDATE app_settings SET app_language=?, default_bible_language=?, media_folder_path=?, active_theme=?, default_projection_background_id=?, default_projection_scrim=?, default_return_background_id=?, default_return_scrim=?, projection_display_id=?, return_display_id=?, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=1"
+  ).run(
+    lang(next.appLanguage),
+    lang(next.bibleLanguage),
+    next.mediaFolder,
+    next.theme,
+    bgId(next.defaultProjectionBackgroundId),
+    clampScrim(next.defaultProjectionScrim),
+    bgId(next.defaultReturnBackgroundId),
+    clampScrim(next.defaultReturnScrim),
+    displayId(next.projectionScreen),
+    displayId(next.returnScreen)
+  )
   return getSettingsView()
 }
 

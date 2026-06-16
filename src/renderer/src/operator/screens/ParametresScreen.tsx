@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { AppSettingsView, BibleVersion, DisplayInfo } from '@shared/types'
+import type { AppSettingsView, BibleVersion, DisplayInfo, MediaItem } from '@shared/types'
 import { api } from '@/lib/api'
 import { useT, toLang } from '@/lib/i18n'
 
@@ -10,6 +10,7 @@ export default function ParametresScreen({ onSaved, onThemeChange }: { onSaved?:
   const [s, setS] = useState<AppSettingsView | null>(null)
   const [versions, setVersions] = useState<BibleVersion[]>([])
   const [screens, setScreens] = useState<DisplayInfo[]>([])
+  const [backgrounds, setBackgrounds] = useState<MediaItem[]>([])
   const [saved, setSaved] = useState(false)
   const [msg, setMsg] = useState('')
 
@@ -17,14 +18,27 @@ export default function ParametresScreen({ onSaved, onThemeChange }: { onSaved?:
     api.settings.get().then(setS)
     api.bible.versions().then(setVersions)
     api.screens.list().then(setScreens)
+    api.media.list('Tous').then((m) => setBackgrounds(m.filter((x) => x.type === 'image' || x.type === 'video')))
   }, [])
 
   if (!s) return <div className="empty">{t('set.loading')}</div>
 
   const set = (patch: Partial<AppSettingsView>): void => setS({ ...s, ...patch })
+  const selectId = (value: string): number | null => value ? Number(value) : null
+  const pct = (value: number): number => Math.round(value * 100)
+  const suggestedProjectionScreen = String((screens.find((x) => !x.primary) ?? screens[0])?.id ?? '')
+  const projectionScreenValue = s.projectionScreen || suggestedProjectionScreen
+  const returnScreenValue = s.returnScreen ?? ''
+  const applyScreens = (settings: AppSettingsView): void => {
+    const projectionId = Number(settings.projectionScreen || suggestedProjectionScreen)
+    if (Number.isFinite(projectionId)) void api.screens.setProjection(projectionId)
+    const returnId = settings.returnScreen ? Number(settings.returnScreen) : null
+    void api.screens.setReturn(Number.isFinite(returnId) ? returnId : null)
+  }
   const save = async (): Promise<void> => {
-    const next = await api.settings.save(s)
+    const next = await api.settings.save({ ...s, projectionScreen: projectionScreenValue || s.projectionScreen })
     setS(next)
+    applyScreens(next)
     onSaved?.(next)
     setSaved(true)
     setTimeout(() => setSaved(false), 2000)
@@ -62,22 +76,53 @@ export default function ParametresScreen({ onSaved, onThemeChange }: { onSaved?:
           {THEMES.map((th) => <option key={th}>{th}</option>)}
         </select>
       </div>
+      <div className="sectitle">{t('set.defaultBackgrounds')}</div>
+      <div className="frow"><div className="lb">{t('set.defaultProjectionBg')}<small>{t('set.defaultBgHint')}</small></div>
+        <div className="fcontrols">
+          <select className="fselect" value={s.defaultProjectionBackgroundId?.toString() ?? ''} onChange={(e) => set({ defaultProjectionBackgroundId: selectId(e.target.value) })} aria-label={`${t('set.defaultBgSelect')} ${t('set.defaultProjectionBg')}`}>
+            <option value="">{t('proj.noBg')}</option>
+            {backgrounds.map((m) => <option key={m.id} value={m.id.toString()}>{m.title} ({m.type === 'video' ? 'video' : 'image'})</option>)}
+          </select>
+          <span className="frange">
+            <span>{t('set.defaultBgScrim')}</span>
+            <input className="vvol" type="range" min={0} max={100} step={5} value={pct(s.defaultProjectionScrim)} onChange={(e) => set({ defaultProjectionScrim: Number(e.target.value) / 100 })} />
+            <span className="vttime">{pct(s.defaultProjectionScrim)} %</span>
+          </span>
+        </div>
+      </div>
+      <div className="frow"><div className="lb">{t('set.defaultReturnBg')}<small>{t('set.defaultBgHint')}</small></div>
+        <div className="fcontrols">
+          <select className="fselect" value={s.defaultReturnBackgroundId?.toString() ?? ''} onChange={(e) => set({ defaultReturnBackgroundId: selectId(e.target.value) })} aria-label={`${t('set.defaultBgSelect')} ${t('set.defaultReturnBg')}`}>
+            <option value="">{t('proj.noBg')}</option>
+            {backgrounds.map((m) => <option key={m.id} value={m.id.toString()}>{m.title} ({m.type === 'video' ? 'video' : 'image'})</option>)}
+          </select>
+          <span className="frange">
+            <span>{t('set.defaultBgScrim')}</span>
+            <input className="vvol" type="range" min={0} max={100} step={5} value={pct(s.defaultReturnScrim)} onChange={(e) => set({ defaultReturnScrim: Number(e.target.value) / 100 })} />
+            <span className="vttime">{pct(s.defaultReturnScrim)} %</span>
+          </span>
+        </div>
+      </div>
 
       <div className="sectitle">{t('set.screens')}</div>
       <div className="frow"><div className="lb">{t('set.projectionScreen')}</div>
-        <select className="fselect" value={s.projectionScreen} onChange={(e) => set({ projectionScreen: e.target.value })}>
-          {screens.map((m) => <option key={m.id}>{m.label} ({m.width}×{m.height})</option>)}
+        <select className="fselect" value={projectionScreenValue} onChange={(e) => {
+          set({ projectionScreen: e.target.value })
+          const id = Number(e.target.value)
+          if (Number.isFinite(id)) void api.screens.setProjection(id)
+        }}>
+          {screens.map((m) => <option key={m.id} value={m.id.toString()}>{m.label} ({m.width}×{m.height})</option>)}
         </select>
       </div>
       <div className="frow"><div className="lb">{t('set.returnScreen')}</div>
-        <select className="fselect" value={s.returnScreen ?? ''} onChange={(e) => {
-          const label = e.target.value
-          set({ returnScreen: label || null })
-          const d = screens.find((m) => m.label === label)
-          void api.screens.setReturn(d ? d.id : null)
+        <select className="fselect" value={returnScreenValue} onChange={(e) => {
+          const value = e.target.value
+          set({ returnScreen: value || null })
+          const id = value ? Number(value) : null
+          void api.screens.setReturn(Number.isFinite(id) ? id : null)
         }}>
           <option value="">{t('set.returnNone')}</option>
-          {screens.map((m) => <option key={m.id}>{m.label}</option>)}
+          {screens.map((m) => <option key={m.id} value={m.id.toString()}>{m.label}</option>)}
         </select>
       </div>
 

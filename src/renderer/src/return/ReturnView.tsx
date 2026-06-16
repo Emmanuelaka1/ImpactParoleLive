@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
-import type { ProjectionPayload, ReturnTimer } from '@shared/types'
+import type { ProjectionBackground, ProjectionPayload, ReturnTimer } from '@shared/types'
 import { api } from '@/lib/api'
 import { applyTheme } from '@/lib/theme'
 import { returnContentOf } from '@/lib/returncontent'
 import { renderEmphasis } from '@/lib/emphasis'
+import { backgroundFromSettings } from '@/lib/backgrounds'
 
 /**
  * Écran de retour pasteur (§4.3) — fenêtre dédiée sur le moniteur de retour : horloge,
@@ -23,18 +24,31 @@ export default function ReturnView(): JSX.Element {
   // assemblée (miroir) et un envoi dédié « écran pasteur » (return:content). Voir App.tsx.
   const [payload, setPayload] = useState<ProjectionPayload | null>(null)
   const [timer, setTimer] = useState<ReturnTimer | null>(null)
+  const [bg, setBg] = useState<ProjectionBackground>({ scrim: 0.45 })
   const clock = useClock()
 
   useEffect(() => api.projection.onUpdate(setPayload), [])
   useEffect(() => api.returnScreen.onContent(setPayload), [])
   useEffect(() => api.returnScreen.onTimer((tm) => setTimer(tm.text ? tm : null)), [])
-  useEffect(() => { void api.settings.get().then((s) => applyTheme(s.theme)) }, [])
+  useEffect(() => api.returnScreen.onBackground(setBg), [])
+  useEffect(() => {
+    void Promise.all([api.settings.get(), api.media.list('Tous')]).then(([s, media]) => {
+      applyTheme(s.theme)
+      setBg(backgroundFromSettings(s, media, 'return'))
+    })
+  }, [])
   useEffect(() => api.projection.onTheme(applyTheme), [])
 
   const content = returnContentOf(payload)
   const emph = content?.emphasis && content.emphasis.length ? new Set(content.emphasis) : undefined
   return (
     <div className="rscreen" style={{ '--emph': content?.emphasisColor ?? '#f1c875' } as React.CSSProperties}>
+      {bg.src ? (
+        bg.mediaType === 'video'
+          ? <video className="rbg" src={bg.src} autoPlay loop muted playsInline />
+          : <img className="rbg" src={bg.src} alt="" />
+      ) : null}
+      {bg.src && <div className="rscrim" style={{ opacity: bg.scrim }} />}
       {/* En haut à droite : le décompteur s'il est actif, sinon l'horloge (§4.3). */}
       {timer && timer.text ? (
         <div className={`rclock rclock-timer${timer.alert ? ` ${timer.alert}` : ''}`}>

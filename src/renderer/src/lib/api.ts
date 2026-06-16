@@ -9,12 +9,18 @@ import type {
   SongCollection,
   MediaItem,
   MediaPatch,
+  AiStatus,
+  AiImageRequest,
+  AiImageResult,
+  AiTranscriptionRequest,
+  AiTranscriptionResult,
   ProjectionBackground,
   VideoControl,
   ReturnTimer,
   DerouleItem,
   AppSettingsView
 } from '@shared/types'
+import { buildMockVisual } from './visuals'
 
 /** Canal de diffusion mock (navigateur) opérateur ↔ projection — factorise control/fond/thème. */
 function mkChannel<T>(name: string): { send: (m: T) => Promise<void>; on: (cb: (m: T) => void) => () => void } {
@@ -125,8 +131,12 @@ const SETTINGS: AppSettingsView = {
   bibleLanguage: 'Français',
   defaultVersion: 'Louis Segond 1910 (LSG)',
   theme: 'Studio',
-  projectionScreen: 'Écran 2 (1920×1080)',
+  projectionScreen: '2',
   returnScreen: null,
+  defaultProjectionBackgroundId: null,
+  defaultProjectionScrim: 0.45,
+  defaultReturnBackgroundId: null,
+  defaultReturnScrim: 0.45,
   mediaFolder: '…/ImpactParoleLive/medias'
 }
 
@@ -173,13 +183,14 @@ function parseVerseSpec(spec: string): number[] {
 
 function mockSearch(query: string): VerseResult[] {
   const code = 'LSG'
-  const mk = (v: V): VerseResult => ({
+  const mk = (v: V, score = 100): VerseResult => ({
     reference: `${v.book} ${v.chapter}:${v.verse}`,
     versionCode: code,
     text: v.text,
     book: v.book,
     chapter: v.chapter,
-    verse: v.verse
+    verse: v.verse,
+    score
   })
   const ref = query.trim().match(/^\s*([1-3]?\s?[\p{L}]+)\s+(\d+)(?:\s*[:.]\s*([\d;,\s–-]+))?\s*$/u)
   if (ref) {
@@ -189,11 +200,20 @@ function mockSearch(query: string): VerseResult[] {
     const hits = DEMO.filter(
       (v) => norm(v.book).startsWith(b) && v.chapter === ch && (!verses || !verses.length || verses.includes(v.verse))
     )
-    if (hits.length) return hits.map(mk)
+    if (hits.length) return hits.map((v) => mk(v, 100))
   }
-  const tokens = norm(query).split(' ').filter(Boolean)
+  const tokens = norm(query).split(' ').filter((t) => t.length > 1)
   if (!tokens.length) return []
-  return DEMO.filter((v) => tokens.every((t) => v.norm.includes(t))).map(mk)
+  const q = norm(query)
+  const occurrenceCount = (text: string, token: string): number => text.split(token).length - 1
+  return DEMO
+    .filter((v) => tokens.every((t) => v.norm.includes(t)))
+    .map((v) => {
+      const occurrences = tokens.reduce((sum, t) => sum + occurrenceCount(v.norm, t), 0)
+      const score = Math.min(100, 55 + tokens.length * 8 + occurrences * 4 + (v.norm.includes(q) ? 20 : 0))
+      return mk(v, score)
+    })
+    .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
 }
 
 function mockChapterVerses(bookId: number, chapter: number): VerseResult[] {
@@ -218,6 +238,7 @@ function createBrowserMock(): Api {
   const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('ipl-projection') : null
   const ctrl = mkChannel<VideoControl>('ipl-control')
   const bgc = mkChannel<ProjectionBackground>('ipl-bg')
+  const rbgc = mkChannel<ProjectionBackground>('ipl-return-bg')
   const thc = mkChannel<string>('ipl-theme')
   const ret = mkChannel<ReturnTimer>('ipl-return')
   const retc = mkChannel<ProjectionPayload | null>('ipl-return-content')
@@ -352,6 +373,21 @@ function createBrowserMock(): Api {
         return m
       }
     },
+    ai: {
+      status: async (): Promise<AiStatus> => ({
+        configured: false,
+        imageModel: 'mock-svg',
+        transcriptionModel: 'browser-only'
+      }),
+      generateImage: async (request: AiImageRequest): Promise<AiImageResult> => {
+        const v = buildMockVisual(request)
+        return { ...v, model: 'mock-svg' }
+      },
+      transcribeAudio: async (_request: AiTranscriptionRequest): Promise<AiTranscriptionResult> => ({
+        text: '',
+        model: 'browser-only'
+      })
+    },
     deroule: {
       current: async (): Promise<DerouleItem[]> => DEROULE,
       save: async (items: DerouleItem[]): Promise<void> => {
@@ -393,7 +429,9 @@ function createBrowserMock(): Api {
       setTimer: ret.send,
       onTimer: ret.on,
       setContent: retc.send,
-      onContent: retc.on
+      onContent: retc.on,
+      setBackground: rbgc.send,
+      onBackground: rbgc.on
     },
     screens: {
       list: async () => [

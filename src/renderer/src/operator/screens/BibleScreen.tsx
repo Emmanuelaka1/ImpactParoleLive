@@ -95,7 +95,7 @@ export default function BibleScreen({ stage }: { stage: Stage }): JSX.Element {
                   <div className="cmp-row" key={row.versionCode}>
                     <span className="cmp-v" data-lang={row.language} title={row.language === 'en' ? 'Anglais' : 'Français'}>{row.versionCode}</span>
                     <span className="cmp-t">{row.text}</span>
-                    <button className="btn ic" title="Projeter cette version" onClick={() => projectOne(c.reference, row.versionCode, row.text)}><i className="ti ti-player-play" /></button>
+                    <button className="btn icon-only" title="Projeter cette version" aria-label="Projeter cette version" onClick={() => projectOne(c.reference, row.versionCode, row.text)}><i className="ti ti-device-tv" /></button>
                   </div>
                 ))}
               </div>
@@ -120,9 +120,9 @@ export default function BibleScreen({ stage }: { stage: Stage }): JSX.Element {
               <div className="res group">
                 <div className="r">{groupRef} <span className="badge">{results.length} versets</span></div>
                 <div className="acts">
-                  <button className="btn" onClick={() => stage.preview({ title: groupRef, text: groupText, verses: groupVerses }, { kind: 'verse', text: groupText, reference: groupRef, verses: groupVerses })}><i className="ti ti-eye" /> Aperçu groupé</button>
-                  <button className="btn" onClick={() => addDer(groupLabel, { kind: 'verse', text: groupText, reference: groupRef, verses: groupVerses })}><i className="ti ti-list-check" /> + Déroulé</button>
-                  <button className="btn primary" onClick={() => stage.go({ kind: 'verse', text: groupText, reference: groupRef, verses: groupVerses }, { title: groupRef, text: groupText, verses: groupVerses })}><i className="ti ti-player-play" /> Projeter les {results.length} versets</button>
+                  <button className="btn icon-only" title="Aperçu groupé" aria-label="Aperçu groupé" onClick={() => stage.preview({ title: groupRef, text: groupText, verses: groupVerses }, { kind: 'verse', text: groupText, reference: groupRef, verses: groupVerses })}><i className="ti ti-eye" /></button>
+                  <button className="btn icon-only" title="Ajouter au déroulé" aria-label="Ajouter au déroulé" onClick={() => addDer(groupLabel, { kind: 'verse', text: groupText, reference: groupRef, verses: groupVerses })}><i className="ti ti-list-check" /></button>
+                  <button className="btn primary icon-only" title={`Projeter les ${results.length} versets`} aria-label={`Projeter les ${results.length} versets`} onClick={() => stage.go({ kind: 'verse', text: groupText, reference: groupRef, verses: groupVerses }, { title: groupRef, text: groupText, verses: groupVerses })}><i className="ti ti-device-tv" /></button>
                 </div>
               </div>
             )}
@@ -134,12 +134,15 @@ export default function BibleScreen({ stage }: { stage: Stage }): JSX.Element {
                 const title = `${r.reference} · ${r.versionCode}`
                 return (
                   <div className="res" key={`${r.reference}-${i}`}>
-                    <div className="r">{r.reference} — {r.versionCode}</div>
+                    <div className="r">
+                      {r.reference} — {r.versionCode}
+                      {r.score != null && <span className="badge">Score {Math.round(r.score)}</span>}
+                    </div>
                     <div className="t">{r.text}</div>
                     <div className="acts">
-                      <button className="btn" onClick={() => stage.preview({ title, text: r.text }, { kind: 'verse', text: r.text, reference: title })}><i className="ti ti-eye" /> Aperçu</button>
-                      <button className="btn" onClick={() => addDer(`${r.reference} (${r.versionCode})`, { kind: 'verse', text: r.text, reference: title })}><i className="ti ti-list-check" /> + Déroulé</button>
-                      <button className="btn primary" onClick={() => stage.go({ kind: 'verse', text: r.text, reference: title }, { title, text: r.text })}><i className="ti ti-player-play" /> Projeter</button>
+                      <button className="btn icon-only" title="Aperçu" aria-label="Aperçu" onClick={() => stage.preview({ title, text: r.text }, { kind: 'verse', text: r.text, reference: title })}><i className="ti ti-eye" /></button>
+                      <button className="btn icon-only" title="Ajouter au déroulé" aria-label="Ajouter au déroulé" onClick={() => addDer(`${r.reference} (${r.versionCode})`, { kind: 'verse', text: r.text, reference: title })}><i className="ti ti-list-check" /></button>
+                      <button className="btn primary icon-only" title="Projeter" aria-label="Projeter" onClick={() => stage.go({ kind: 'verse', text: r.text, reference: title }, { title, text: r.text })}><i className="ti ti-device-tv" /></button>
                     </div>
                   </div>
                 )

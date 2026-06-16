@@ -79,7 +79,7 @@ export default function SondagesScreen({ stage }: { stage: Stage }): JSX.Element
                 {sel.status !== 'open'
                   ? <button className="btn" onClick={() => upd(sel.id, { status: 'open' })}><i className="ti ti-player-play" /> {t('poll.open')}</button>
                   : <button className="btn" onClick={() => upd(sel.id, { status: 'closed' })}><i className="ti ti-player-stop" /> {t('poll.close')}</button>}
-                <button className="btn primary" onClick={project}><i className="ti ti-device-tv" /> {t('poll.project')}</button>
+                <button className="btn primary icon-only" title={t('poll.project')} aria-label={t('poll.project')} onClick={project}><i className="ti ti-device-tv" /></button>
               </span>
             </div>
             <input className="ftitle" value={sel.question} onChange={(e) => upd(sel.id, { question: e.target.value })} placeholder={t('poll.question')} />

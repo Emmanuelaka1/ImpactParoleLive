@@ -1,8 +1,9 @@
 import { app, BrowserWindow, screen, ipcMain, dialog, protocol } from 'electron'
 import { basename, join } from 'path'
-import { copyFileSync, readFileSync, writeFileSync } from 'fs'
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'fs'
 import { serveFile } from './media'
 import { parseOpenLyrics, toOpenLyrics } from './openlyrics'
+import { generateOpenAIImage, getOpenAIStatus, transcribeOpenAIAudio } from './openai'
 import {
   initDb,
   listVersions,
@@ -41,12 +42,17 @@ import {
 } from './db'
 import type {
   DisplayInfo,
+  ProjectionBackground,
   ProjectionPayload,
   ReturnTimer,
   SongDetail,
   DerouleItem,
   AppSettingsView,
-  ActionResult
+  ActionResult,
+  AiImageRequest,
+  AiImageResult,
+  AiTranscriptionRequest,
+  AiTranscriptionResult
 } from '../shared/types'
 
 let operatorWin: BrowserWindow | null = null
@@ -54,9 +60,11 @@ let projectionWin: BrowserWindow | null = null
 let returnWin: BrowserWindow | null = null
 let mirrorWins = new Map<number, BrowserWindow>()
 let lastProjectionPayload: ProjectionPayload | null = null
+let lastProjectionBackground: ProjectionBackground | null = null
 let lastReturnTimer: ReturnTimer | null = null
 // Contenu poussé spécifiquement sur l'écran pasteur (prioritaire sur le miroir jusqu'à la prochaine projection).
 let lastReturnContent: ProjectionPayload | null = null
+let lastReturnBackground: ProjectionBackground | null = null
 
 const preload = join(__dirname, '../preload/index.js')
 const rendererUrl = process.env['ELECTRON_RENDERER_URL']
@@ -78,6 +86,10 @@ function makeProjectionWindow(display: Electron.Display, fullscreen: boolean): B
     webPreferences: { preload, sandbox: false, autoplayPolicy: 'no-user-gesture-required' }
   })
   loadPage(win, 'projection')
+  win.webContents.once('did-finish-load', () => {
+    if (lastProjectionPayload) win.webContents.send('projection:update', lastProjectionPayload)
+    if (lastProjectionBackground) win.webContents.send('projection:background', lastProjectionBackground)
+  })
   return win
 }
 
@@ -138,6 +150,7 @@ function createReturnWindow(display: Electron.Display): void {
     if (lastReturnContent) returnWin?.webContents.send('return:content', lastReturnContent)
     else if (lastProjectionPayload) returnWin?.webContents.send('projection:update', lastProjectionPayload)
     if (lastReturnTimer && lastReturnTimer.text) returnWin?.webContents.send('return:timer', lastReturnTimer)
+    if (lastReturnBackground) returnWin?.webContents.send('return:background', lastReturnBackground)
   })
 }
 
@@ -150,6 +163,16 @@ function listDisplays(): DisplayInfo[] {
     height: d.size.height,
     primary: d.id === primaryId
   }))
+}
+
+function safeFilePart(text: string): string {
+  return text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^\p{L}\d_-]+/gu, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 54)
+    .toLowerCase() || 'visuel'
 }
 
 function registerIpc(): void {
@@ -222,6 +245,31 @@ function registerIpc(): void {
   })
   ipcMain.handle('media:update', (_e, id: number, patch) => updateMedia(id, patch))
 
+  ipcMain.handle('ai:status', () => getOpenAIStatus())
+  ipcMain.handle('ai:generateImage', async (_e, req: AiImageRequest): Promise<AiImageResult> => {
+    const img = await generateOpenAIImage(req)
+    const dir = join(app.getPath('userData'), 'generated-images')
+    mkdirSync(dir, { recursive: true })
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-')
+    const file = join(dir, `${stamp}-${safeFilePart(req.prompt)}.${img.ext}`)
+    writeFileSync(file, img.bytes)
+    const [media] = insertMedia([{ path: file, title: req.prompt.trim() || 'Visuel IA' }])
+    const enriched = media
+      ? updateMedia(media.id, { category: 'IA générées', usageRights: `Généré par IA OpenAI (${img.model})`, tags: ['ia', 'openai', req.style.toLowerCase()] }) ?? media
+      : null
+    return {
+      src: enriched?.src ?? `data:${img.mimeType};base64,${img.bytes.toString('base64')}`,
+      prompt: img.prompt,
+      style: img.style,
+      ratio: img.ratio,
+      model: img.model,
+      mediaId: enriched?.id
+    }
+  })
+  ipcMain.handle('ai:transcribeAudio', async (_e, req: AiTranscriptionRequest): Promise<AiTranscriptionResult> =>
+    transcribeOpenAIAudio(req)
+  )
+
   ipcMain.handle('deroule:current', () => currentDeroule())
   ipcMain.handle('deroule:save', (_e, items: DerouleItem[]) => saveDeroule(items))
 
@@ -254,8 +302,11 @@ function registerIpc(): void {
     ipcMain.handle(channel, (_e, payload) => outputWindows().forEach((w) => w.webContents.send(channel, payload)))
   }
   relayToProjection('projection:control')
-  relayToProjection('projection:background')
   relayToProjection('projection:theme')
+  ipcMain.handle('projection:background', (_e, bg: ProjectionBackground) => {
+    lastProjectionBackground = bg
+    projectionWindows().forEach((w) => w.webContents.send('projection:background', bg))
+  })
   // Décompteur de l'écran de retour pasteur (mémorisé pour replay à l'ouverture de la fenêtre).
   ipcMain.handle('return:timer', (_e, tm: ReturnTimer) => {
     lastReturnTimer = tm
@@ -265,6 +316,11 @@ function registerIpc(): void {
   ipcMain.handle('return:content', (_e, payload: ProjectionPayload | null) => {
     lastReturnContent = payload
     if (returnWin && !returnWin.isDestroyed()) returnWin.webContents.send('return:content', payload)
+  })
+  // Fond propre à l'écran de retour pasteur, indépendant du fond de projection assemblée.
+  ipcMain.handle('return:background', (_e, bg: ProjectionBackground) => {
+    lastReturnBackground = bg
+    if (returnWin && !returnWin.isDestroyed()) returnWin.webContents.send('return:background', bg)
   })
   ipcMain.handle('screens:list', () => listDisplays())
   ipcMain.handle('screens:setProjection', (_e, displayId: number) => {

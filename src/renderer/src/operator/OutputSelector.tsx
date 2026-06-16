@@ -10,9 +10,10 @@ export default function OutputSelector(): JSX.Element {
   const ref = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    api.screens.list().then((m) => {
+    Promise.all([api.screens.list(), api.settings.get()]).then(([m, settings]) => {
       setMonitors(m)
-      setProjectionId((m.find((x) => !x.primary) ?? m[0])?.id ?? null)
+      const saved = Number(settings.projectionScreen)
+      setProjectionId(m.some((x) => x.id === saved) ? saved : (m.find((x) => !x.primary) ?? m[0])?.id ?? null)
     })
   }, [])
 
@@ -28,6 +29,7 @@ export default function OutputSelector(): JSX.Element {
   const chooseProjection = (id: number): void => {
     setProjectionId(id)
     void api.screens.setProjection(id)
+    void api.settings.save({ projectionScreen: id.toString() })
   }
   const toggleMirror = (id: number): void =>
     setMirror((s) => {

@@ -24,6 +24,24 @@ Au premier lancement, la base est créée dans le dossier *userData* de l'app à
 Essai rapide : taper `Jean 3:16` ou un mot-clé (`amour`, `paix`, `berger`) → **Projeter** →
 le verset s'affiche sur la fenêtre de projection. `Écran noir` / `Écran vide` / `Masquer` testent le transport.
 
+### Activer les fonctions IA OpenAI
+
+Les modules **IA Visuels** et **IA Audio** lisent la clé uniquement côté processus principal Electron :
+
+```powershell
+$env:OPENAI_API_KEY="sk-..."
+npm run dev
+```
+
+Variables optionnelles :
+
+```powershell
+$env:OPENAI_IMAGE_MODEL="gpt-image-1-mini"
+$env:OPENAI_TRANSCRIBE_MODEL="gpt-4o-transcribe"
+```
+
+Sans clé, la projection manuelle reste disponible et l'écran IA Visuels repasse en générateur local de démonstration.
+
 ## Scripts
 
 | Commande | Effet |
@@ -60,4 +78,6 @@ fenêtre de projection (verset avec fond/voile/emphase, image, minuteur, chant, 
 Typecheck + build OK ; **app lancée avec succès** (`npm run dev`, Electron 41 / Node 24). En Electron les
 données viennent de SQLite (`node:sqlite`, **sans build natif**) ; au navigateur, un **mock**
 (`src/renderer/src/lib/api.ts`) fournit des données de démo. Périmètre : §23.1 du cahier des charges.
-Reste : import des versets réels des 7 versions PD (ACT-022, mécanique prête — voir le guide).
+Les **7 Bibles du domaine public sont embarquées et auto-importées** au premier lancement. Les parties IA
+branchées sur `OPENAI_API_KEY` couvrent maintenant la génération d'images et la transcription d'extraits audio,
+avec validation humaine avant toute projection.

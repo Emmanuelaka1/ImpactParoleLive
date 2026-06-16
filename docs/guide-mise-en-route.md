@@ -3,9 +3,10 @@
 Ce guide couvre :
 1. lancer / packager l'application ;
 2. **les 7 Bibles du domaine public, désormais livrées avec l'application et chargées automatiquement** (§2) ;
-3. comment ajouter d'autres versions ou régénérer les données (§3).
+3. activer les modules IA OpenAI avec `OPENAI_API_KEY` (§1.4) ;
+4. comment ajouter d'autres versions ou régénérer les données (§3).
 
-Tout le reste (UI, modules, CRUD, projection, schéma SQL, **les 7 Bibles**) est déjà en place et vérifié.
+Tout le reste (UI, modules, CRUD, projection, schéma SQL, **les 7 Bibles**, branchement IA OpenAI) est déjà en place et vérifié.
 
 ---
 
@@ -46,12 +47,41 @@ npm run dist       # produit un installeur dans dist/ (electron-builder)
 - `npm run dev` : essayer `Jean 3:16` ou `amour` → **Projeter**. La projection s'ouvre sur le 2ᵉ écran s'il existe.
 - `npm run dist` : l'installeur fonctionne **sans aucun outil** côté église (rien à compiler).
 
-### 1.4 Dépannage
+### 1.4 Activer les modules IA OpenAI
+
+Les modules **IA Visuels** et **IA Audio** utilisent OpenAI uniquement si la variable d'environnement
+`OPENAI_API_KEY` est présente au démarrage de l'application. La clé reste côté processus principal Electron :
+elle n'est pas exposée au renderer.
+
+PowerShell :
+
+```powershell
+$env:OPENAI_API_KEY="sk-..."
+npm run dev
+```
+
+Variables optionnelles :
+
+```powershell
+$env:OPENAI_IMAGE_MODEL="gpt-image-1-mini"     # génération d'images
+$env:OPENAI_TRANSCRIBE_MODEL="gpt-4o-transcribe" # transcription audio
+```
+
+Comportement :
+
+- **IA Visuels** : génère une image OpenAI, la sauvegarde dans le dossier *userData/generated-images*,
+  puis l'inscrit dans la médiathèque (`media://`) pour projection et ajout au déroulé.
+- **IA Audio** : enregistre un extrait micro/console, le transcrit avec OpenAI, puis cherche références
+  et fragments dans la Bible embarquée. Le texte projeté vient toujours de SQLite, jamais du modèle.
+- Sans clé ou sans réseau, la projection manuelle reste disponible ; IA Visuels conserve un repli local SVG.
+
+### 1.5 Dépannage
 
 | Symptôme | Solution |
 |---|---|
 | `Error: Electron uninstall` au `npm run dev` | Le binaire Electron n'a pas été téléchargé (ex. installé avec `--ignore-scripts`). Refaire un `npm install` **normal**. |
 | Échec de téléchargement d'Electron | Réseau/proxy : réessayer `npm install`, ou définir la variable `ELECTRON_MIRROR`. |
+| Fonctions IA indisponibles | Vérifier que `OPENAI_API_KEY` est défini dans le même terminal que `npm run dev`, puis redémarrer l'app. |
 | Base de données corrompue | Supprimer le fichier `*.db` dans le dossier *userData* de l'app (recréé au prochain lancement). |
 
 ---
