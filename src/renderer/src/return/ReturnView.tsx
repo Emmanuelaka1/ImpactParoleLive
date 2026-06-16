@@ -37,7 +37,7 @@ export default function ReturnView(): JSX.Element {
     <div className="rscreen" style={{ '--emph': content?.emphasisColor ?? '#f1c875' } as React.CSSProperties}>
       {/* En haut à droite : le décompteur s'il est actif, sinon l'horloge (§4.3). */}
       {timer && timer.text ? (
-        <div className="rclock rclock-timer">
+        <div className={`rclock rclock-timer${timer.alert ? ' alert' : ''}`}>
           {timer.label && <span className="rtimer-l">{timer.label}</span>}
           <span className="rtimer-v">{timer.text}</span>
         </div>

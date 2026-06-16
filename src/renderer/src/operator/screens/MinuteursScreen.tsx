@@ -15,9 +15,9 @@ export default function MinuteursScreen(): JSX.Element {
   const tr = useT()
   // L'état/le tic du minuteur vit dans <TimerProvider> (toujours monté) → continue de tourner hors onglet.
   const {
-    type, setType, total, remaining, setRemaining, running, setRunning,
+    type, setType, total, setRemaining, running, setRunning,
     targetHM, setTargetHM, threshold, setThreshold, speaker, setSpeaker,
-    onReturn, setOnReturn, display, reset, setDuration, isCountdown
+    onReturn, setOnReturn, display, alert, reset, setDuration, isCountdown
   } = useTimer()
 
   return (
@@ -33,7 +33,7 @@ export default function MinuteursScreen(): JSX.Element {
 
       <div className="card">
         <div className="ch"><i className="ti ti-adjustments" /> {tr(`timer.${type}`)}</div>
-        <div className="big-timer" style={threshold && isCountdown && remaining <= threshold && remaining > 0 ? { color: 'var(--danger, #e24b4a)' } : undefined}>{display}</div>
+        <div className="big-timer" style={alert ? { color: 'var(--danger, #e24b4a)' } : undefined}>{display}</div>
 
         <div className="timer-ctrls">
           {type !== 'clock' && type !== 'target' && (

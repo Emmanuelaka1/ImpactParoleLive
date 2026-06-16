@@ -131,6 +131,8 @@ export interface AppSettingsView {
 export interface ReturnTimer {
   text: string
   label?: string
+  /** Seuil d'alerte atteint → affichage en rouge (cohérent avec l'opérateur). */
+  alert?: boolean
 }
 
 /** Fond d'image/vidéo + voile de lisibilité appliqués derrière le texte projeté (§15.1, REQ-DISP-001/002). */

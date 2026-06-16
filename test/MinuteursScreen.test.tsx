@@ -20,8 +20,8 @@ describe('MinuteursScreen — écran de retour pasteur', () => {
   it('pousse le décompteur sur l’écran pasteur quand on l’active (même minuteur statique)', () => {
     const { container } = renderScreen()
     fireEvent.click(pastorBtn(container))
-    // Compte à rebours par défaut = 10 min → « 10:00 ».
-    expect(setTimer).toHaveBeenCalledWith({ text: '10:00', label: 'Compte à rebours' })
+    // Compte à rebours par défaut = 10 min → « 10:00 » (au-dessus du seuil 2 min → pas d'alerte).
+    expect(setTimer).toHaveBeenCalledWith({ text: '10:00', label: 'Compte à rebours', alert: false })
   })
 
   it('masque le décompteur quand on le désactive', () => {
@@ -38,5 +38,13 @@ describe('MinuteursScreen — écran de retour pasteur', () => {
     const input = container.querySelector('input[type="number"]') as HTMLInputElement
     fireEvent.change(input, { target: { value: '90' } })
     expect(container.querySelector('.big-timer')?.textContent).toBe('90:00')
+  })
+
+  it('signale l’alerte (rouge) quand la durée est sous le seuil (1 min < seuil 2 min)', () => {
+    const { container } = renderScreen()
+    const input = container.querySelector('input[type="number"]') as HTMLInputElement
+    fireEvent.change(input, { target: { value: '1' } }) // 1 min, sous le seuil par défaut (2 min)
+    fireEvent.click(pastorBtn(container))
+    expect(setTimer).toHaveBeenCalledWith({ text: '01:00', label: 'Compte à rebours', alert: true })
   })
 })

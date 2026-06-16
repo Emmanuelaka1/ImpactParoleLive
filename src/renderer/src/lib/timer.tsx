@@ -25,6 +25,8 @@ export interface TimerState {
   setOnReturn: Dispatch<SetStateAction<boolean>>
   display: string
   label: string
+  /** Seuil d'alerte atteint (rouge) — cohérent entre l'opérateur et l'écran pasteur. */
+  alert: boolean
   reset: () => void
   setDuration: (min: number) => void
   isCountdown: boolean
@@ -85,28 +87,32 @@ export function TimerProvider({ children }: { children: ReactNode }): JSX.Elemen
     : type === 'stopwatch' ? 'Chronomètre'
     : 'Compte à rebours'
 
+  const isCountdown = type === 'countdown' || type === 'speaker'
+  // Secondes restantes pertinentes pour l'alerte (décompte/parole → remaining ; heure cible → targetRemaining).
+  const alertSeconds = isCountdown ? remaining : type === 'target' ? targetRemaining : null
+  const alert = alertSeconds != null && threshold > 0 && alertSeconds <= threshold && alertSeconds > 0
+
   // Écran de retour pasteur (§4.3) : pousse le décompteur tant que la bascule est active, avec un
   // battement par seconde pour qu'un écran de retour ouvert/rafraîchi tardivement le rattrape (≤ 1 s).
   useEffect(() => {
     if (!onReturn) { void api.returnScreen.setTimer({ text: '' }); publishReturnTimer(null); return }
     const push = (): void => {
-      const tm = { text: display, label }
+      const tm = { text: display, label, alert }
       void api.returnScreen.setTimer(tm) // → fenêtre de retour pasteur
       publishReturnTimer(tm) // → aperçu côté opérateur
     }
     push()
     const id = setInterval(push, 1000)
     return () => clearInterval(id)
-  }, [onReturn, display, label])
+  }, [onReturn, display, label, alert])
 
   const reset = (): void => { setRunning(false); setRemaining(total); setElapsed(0) }
   const setDuration = (min: number): void => { const s = min * 60; setTotal(s); setRemaining(s); setRunning(false) }
-  const isCountdown = type === 'countdown' || type === 'speaker'
 
   const value: TimerState = {
     type, setType, total, remaining, setRemaining, elapsed, running, setRunning, now,
     targetHM, setTargetHM, threshold, setThreshold, speaker, setSpeaker, onReturn, setOnReturn,
-    display, label, reset, setDuration, isCountdown
+    display, label, alert, reset, setDuration, isCountdown
   }
   return <TimerContext.Provider value={value}>{children}</TimerContext.Provider>
 }
