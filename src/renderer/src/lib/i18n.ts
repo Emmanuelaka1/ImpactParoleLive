@@ -150,7 +150,9 @@ export const DICT: Record<string, { fr: string; en: string }> = {
   'timer.start': { fr: 'Démarrer', en: 'Start' },
   'timer.pause': { fr: 'Pause', en: 'Pause' },
   'timer.reset': { fr: 'Réinit.', en: 'Reset' },
-  'timer.projected': { fr: 'Projeté', en: 'Projected' },
+  'timer.onReturnOff': { fr: 'Afficher (pasteur)', en: 'Show (pastor)' },
+  'timer.onReturnOn': { fr: 'Sur écran pasteur', en: 'On pastor screen' },
+  'timer.pastorOnly': { fr: "Les minuteurs s'affichent sur l'écran de retour du pasteur — pas sur l'écran de l'assemblée.", en: 'Timers are shown on the pastor’s return screen — not on the congregation screen.' },
   // Projection
   'proj.title': { fr: "Fenêtre de projection — fond d'image & voile de lisibilité", en: 'Projection window — background image & readability scrim' },
   'proj.scrim': { fr: 'Voile de lisibilité', en: 'Readability scrim' },

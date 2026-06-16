@@ -372,7 +372,7 @@ export default function App(): JSX.Element {
             />
           )}
           {tab === 'deroule' && <DerouleScreen stage={stage} refreshKey={derouleRev} />}
-          {tab === 'minuteurs' && <MinuteursScreen stage={stage} />}
+          {tab === 'minuteurs' && <MinuteursScreen />}
           {tab === 'audio' && <IAAudioScreen stage={stage} />}
           {tab === 'visuels' && <IAImagesScreen stage={stage} />}
           {tab === 'captation' && <CaptationScreen />}

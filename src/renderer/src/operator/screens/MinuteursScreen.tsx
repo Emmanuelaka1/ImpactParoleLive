@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from 'react'
 import { api } from '@/lib/api'
 import { useT } from '@/lib/i18n'
 import { formatDuration as fmt } from '@/lib/format'
-import type { Stage } from '../stage'
 
 type TType = 'clock' | 'countdown' | 'target' | 'stopwatch' | 'speaker'
 const TYPES: { id: TType; icon: string; label: string }[] = [
@@ -15,7 +14,7 @@ const TYPES: { id: TType; icon: string; label: string }[] = [
 const DURATIONS = [1, 3, 5, 10, 15, 30, 45, 60]
 const THRESHOLDS = [1, 2, 5]
 
-export default function MinuteursScreen({ stage }: { stage: Stage }): JSX.Element {
+export default function MinuteursScreen(): JSX.Element {
   const tr = useT()
   const [type, setType] = useState<TType>('countdown')
   const [total, setTotal] = useState(600)
@@ -26,7 +25,6 @@ export default function MinuteursScreen({ stage }: { stage: Stage }): JSX.Elemen
   const [targetHM, setTargetHM] = useState('11:00')
   const [threshold, setThreshold] = useState(120)
   const [speaker, setSpeaker] = useState('Prédication')
-  const [projected, setProjected] = useState(false)
   const [onReturn, setOnReturn] = useState(false)
 
   useEffect(() => {
@@ -59,9 +57,6 @@ export default function MinuteursScreen({ stage }: { stage: Stage }): JSX.Elemen
     : type === 'stopwatch' ? 'Chronomètre'
     : 'Compte à rebours'
 
-  useEffect(() => {
-    if (projected) stage.go({ kind: 'timer', text: display, label }, { title: 'Minuteur', text: display })
-  }, [display, projected, label, stage])
   // Écran de retour pasteur (§4.3) : pousse le décompteur tant que la bascule est active, avec un
   // battement par seconde pour qu'un écran de retour ouvert/rafraîchi tardivement le rattrape (≤ 1 s).
   useEffect(() => {
@@ -101,8 +96,8 @@ export default function MinuteursScreen({ stage }: { stage: Stage }): JSX.Elemen
             </>
           )}
           {isCountdown && (<><button className="btn" onClick={() => setRemaining((r) => r + 60)}>+1 min</button><button className="btn" onClick={() => setRemaining((r) => r + 300)}>+5 min</button></>)}
-          <button className={`btn${projected ? ' primary' : ''}`} onClick={() => setProjected((p) => !p)}>
-            <i className="ti ti-device-tv" /> {projected ? tr('timer.projected') : tr('btn.project')}
+          <button className={`btn${onReturn ? ' primary' : ''}`} onClick={() => setOnReturn((v) => !v)}>
+            <i className="ti ti-device-tv" /> {onReturn ? tr('timer.onReturnOn') : tr('timer.onReturnOff')}
           </button>
         </div>
 
@@ -130,7 +125,7 @@ export default function MinuteursScreen({ stage }: { stage: Stage }): JSX.Elemen
             </select>
           </div>
         )}
-        <div className="frow"><div className="lb">Afficher sur écran de retour</div><button className={`tog${onReturn ? '' : ' off'}`} aria-label="Bascule" onClick={() => setOnReturn((v) => !v)} /></div>
+        <p className="pcap"><i className="ti ti-info-circle" /> {tr('timer.pastorOnly')}</p>
       </div>
     </div>
   )
