@@ -3,7 +3,7 @@ import { api } from '@/lib/api'
 import { paginate, pageReference } from '@/lib/pagination'
 import { addToDeroule, updateDerouleItem } from '@/lib/deroule'
 import { LangContext, toLang, translate, type Lang } from '@/lib/i18n'
-import { applyTheme } from '@/lib/theme'
+import { applyTheme, THEMES } from '@/lib/theme'
 import { getReturnTimer, subscribeReturnTimer } from '@/lib/returnbus'
 import { returnContentOf, type ReturnContent } from '@/lib/returncontent'
 import { renderEmphasis } from '@/lib/emphasis'
@@ -397,6 +397,28 @@ export default function App(): JSX.Element {
     void api.projection.show(payload)
   }
 
+  /** Change le thème de l'interface depuis l'entête (appliqué + persisté + envoyé à la projection). */
+  const changeTheme = (name: string): void => { setTheme(name); void api.settings.save({ theme: name }) }
+
+  // Raccourcis clavier globaux pour les actions rapides (hors saisie de texte) : B/V/H + ⏎ = Projeter.
+  const actionsRef = useRef({ projectPreview, project, setLive })
+  actionsRef.current = { projectPreview, project, setLive }
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      const el = e.target as HTMLElement | null
+      if (e.metaKey || e.ctrlKey || e.altKey) return
+      if (el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return
+      const a = actionsRef.current
+      const k = e.key.toLowerCase()
+      if (k === 'b') { e.preventDefault(); a.project({ kind: 'black' }); a.setLive(null) }
+      else if (k === 'v') { e.preventDefault(); a.project({ kind: 'blank' }); a.setLive(null) }
+      else if (k === 'h') { e.preventDefault(); a.project({ kind: 'clear' }) }
+      else if (e.key === 'Enter' && !(el && /^(BUTTON|A)$/.test(el.tagName))) { e.preventDefault(); a.projectPreview() }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
   return (
     <LangContext.Provider value={uiLang}>
     <TimerProvider>
@@ -417,12 +439,29 @@ export default function App(): JSX.Element {
 
       <div className="main">
         <header className="top">
-          <div>
+          <div className="top-id">
             <div className="ttl">{t(`nav.${tab}`)}</div>
             <div className="day">{day || '—'}</div>
           </div>
-          <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 12 }}>
+
+          <div className="quickbar" role="toolbar" aria-label="Actions rapides">
+            <button className="qbtn go" onClick={projectPreview} title="Projeter l'aperçu (Entrée)">
+              <i className="ti ti-player-play" /> <span>Projeter</span> <kbd>⏎</kbd>
+            </button>
+            <span className="qsep" />
+            <button className="qbtn" onClick={() => { project({ kind: 'black' }); setLive(null) }} title="Écran noir (B)"><i className="ti ti-square-x" /> <kbd>B</kbd></button>
+            <button className="qbtn" onClick={() => { project({ kind: 'blank' }); setLive(null) }} title="Écran vide (V)"><i className="ti ti-square" /> <kbd>V</kbd></button>
+            <button className="qbtn" onClick={() => project({ kind: 'clear' })} title="Masquer (H)"><i className="ti ti-eye-off" /> <kbd>H</kbd></button>
+          </div>
+
+          <div className="top-right">
             <OutputSelector />
+            <label className="themesel" title="Thème de l'interface">
+              <i className="ti ti-palette" />
+              <select value={theme} onChange={(e) => changeTheme(e.target.value)} aria-label="Thème">
+                {Object.keys(THEMES).map((th) => <option key={th} value={th}>{th}</option>)}
+              </select>
+            </label>
             <div className="chip">{lang}</div>
             <div className="clock">{clock}</div>
           </div>

@@ -10,6 +10,7 @@ const STUDIO: ThemeVars = {
   '--bg': '#0a0c11', '--bg2': '#11141d', '--bg3': '#171b26', '--line': '#242a39',
   '--txt': '#e8ecf5', '--muted': '#8a92a6', '--hint': '#565f73',
   '--accent': '#3d8bff', '--accent2': '#22e0ad', '--accent-ink': '#eaf3ff', '--slide': '#06070e',
+  '--warn': '#f5c84b', '--danger': '#e24b4a',
   '--p-font': "'Archivo', system-ui, sans-serif", '--p-color': '#ffffff', '--p-align': 'center',
   '--p-shadow': '0 2px 18px rgba(0,0,0,.6)', '--p-ref-color': '#cfd8ea', '--p-ref-transform': 'uppercase'
 }
@@ -20,6 +21,7 @@ export const THEMES: Record<string, ThemeVars> = {
     '--bg': '#0c0a16', '--bg2': '#141027', '--bg3': '#1c1736', '--line': '#2c2548',
     '--txt': '#ece8fb', '--muted': '#9a90c0', '--hint': '#665d8c',
     '--accent': '#8b5cf6', '--accent2': '#22d3ee', '--accent-ink': '#f5f0ff', '--slide': '#080612',
+    '--warn': '#fbbf24', '--danger': '#fb7185',
     '--p-font': "'Archivo', system-ui, sans-serif", '--p-color': '#ffffff', '--p-align': 'center',
     '--p-shadow': '0 0 28px rgba(139,92,246,.55)', '--p-ref-color': '#d8c9ff', '--p-ref-transform': 'uppercase'
   },
@@ -27,6 +29,7 @@ export const THEMES: Record<string, ThemeVars> = {
     '--bg': '#f4f6fb', '--bg2': '#ffffff', '--bg3': '#eaeef6', '--line': '#d6dded',
     '--txt': '#1a2030', '--muted': '#5a6478', '--hint': '#94a0b6',
     '--accent': '#2563eb', '--accent2': '#0d9488', '--accent-ink': '#ffffff', '--slide': '#0e1019',
+    '--warn': '#b45309', '--danger': '#dc2626',
     '--p-font': "'Archivo', system-ui, sans-serif", '--p-color': '#ffffff', '--p-align': 'center',
     '--p-shadow': '0 2px 14px rgba(0,0,0,.7)', '--p-ref-color': '#9fb4d8', '--p-ref-transform': 'none'
   },
@@ -34,6 +37,7 @@ export const THEMES: Record<string, ThemeVars> = {
     '--bg': '#0f0b07', '--bg2': '#181109', '--bg3': '#22180d', '--line': '#36281a',
     '--txt': '#f3ece1', '--muted': '#b3a48c', '--hint': '#7c6a4f',
     '--accent': '#d8a24a', '--accent2': '#c98b5a', '--accent-ink': '#1a1206', '--slide': '#0a0703',
+    '--warn': '#e0b34a', '--danger': '#d9694f',
     '--p-font': "Georgia, 'Times New Roman', serif", '--p-color': '#f7efe2', '--p-align': 'center',
     '--p-shadow': '0 2px 16px rgba(0,0,0,.7)', '--p-ref-color': '#e0b063', '--p-ref-transform': 'uppercase'
   }
