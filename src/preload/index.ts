@@ -37,6 +37,8 @@ const subscribe = <T>(channel: string) => (cb: (payload: T) => void): (() => voi
 const api = {
   bible: {
     versions: (): Promise<BibleVersion[]> => ipcRenderer.invoke('bible:versions'),
+    searchReference: (query: string, versionId?: number): Promise<VerseResult[]> =>
+      ipcRenderer.invoke('bible:searchReference', query, versionId),
     search: (query: string, versionId?: number): Promise<VerseResult[]> =>
       ipcRenderer.invoke('bible:search', query, versionId),
     books: (versionId?: number): Promise<BibleBook[]> => ipcRenderer.invoke('bible:books', versionId),
@@ -75,7 +77,8 @@ const api = {
   media: {
     list: (category?: string): Promise<MediaItem[]> => ipcRenderer.invoke('media:list', category),
     import: (): Promise<MediaItem[]> => ipcRenderer.invoke('media:import'),
-    update: (id: number, patch: MediaPatch): Promise<MediaItem | null> => ipcRenderer.invoke('media:update', id, patch)
+    update: (id: number, patch: MediaPatch): Promise<MediaItem | null> => ipcRenderer.invoke('media:update', id, patch),
+    remove: (id: number): Promise<boolean> => ipcRenderer.invoke('media:remove', id)
   },
   ai: {
     status: (): Promise<AiStatus> => ipcRenderer.invoke('ai:status'),

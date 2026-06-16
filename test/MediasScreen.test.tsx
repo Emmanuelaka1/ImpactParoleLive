@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 
 // Fixture définie via vi.hoisted (la factory vi.mock est hoistée au-dessus des imports).
 const { VIDEO } = vi.hoisted(() => ({
@@ -10,7 +10,12 @@ const { VIDEO } = vi.hoisted(() => ({
 // L'API réelle s'appuie sur BroadcastChannel/IPC : on la remplace par des espions.
 vi.mock('@/lib/api', () => ({
   api: {
-    media: { list: vi.fn().mockResolvedValue([VIDEO]), import: vi.fn().mockResolvedValue([]) },
+    media: {
+      list: vi.fn().mockResolvedValue([VIDEO]),
+      import: vi.fn().mockResolvedValue([]),
+      update: vi.fn().mockResolvedValue(VIDEO),
+      remove: vi.fn().mockResolvedValue(true)
+    },
     projection: { control: vi.fn() }
   }
 }))
@@ -20,6 +25,8 @@ import MediasScreen from '@/operator/screens/MediasScreen'
 import type { Stage, Slide } from '@/operator/stage'
 
 const control = api.projection.control as ReturnType<typeof vi.fn>
+const mediaList = api.media.list as ReturnType<typeof vi.fn>
+const mediaRemove = api.media.remove as ReturnType<typeof vi.fn>
 const fakeStage = (): Stage => ({ preview: vi.fn(), go: vi.fn(), loadForEdit: vi.fn() })
 const liveOfVideo = (): Slide => ({ title: '', text: 'Clip', media: { src: 'media://m/1', type: 'video' } })
 
@@ -31,7 +38,7 @@ describe('MediasScreen — pilotage vidéo', () => {
     const { container } = render(
       <MediasScreen stage={fakeStage()} live={null} playing={false} onPlayingChange={vi.fn()} registerPilotVideo={reg} />
     )
-    fireEvent.click(await screen.findByRole('button', { name: /Clip/i }))
+    fireEvent.click(await screen.findByTitle('Clip'))
     expect(await screen.findByText(/piloter ici/i)).toBeInTheDocument()
     expect(container.querySelector('.pilot.on')).toBeNull()
     // L'élément n'est jamais enregistré comme pilote.
@@ -44,7 +51,7 @@ describe('MediasScreen — pilotage vidéo', () => {
     const { container } = render(
       <MediasScreen stage={fakeStage()} live={liveOfVideo()} playing={false} onPlayingChange={onPlaying} registerPilotVideo={reg} />
     )
-    fireEvent.click(await screen.findByRole('button', { name: /Clip/i }))
+    fireEvent.click(await screen.findByTitle('Clip'))
 
     // Indicateur « pilote » + barre de transport custom (pas de contrôles natifs).
     expect(await screen.findByText(/pilote la projection/i)).toBeInTheDocument()
@@ -68,5 +75,18 @@ describe('MediasScreen — pilotage vidéo', () => {
     // Curseur → commande seek.
     fireEvent.seeked(video)
     expect(control).toHaveBeenCalledWith({ action: 'seek', value: expect.any(Number) })
+  })
+
+  it('supprime un média après confirmation', async () => {
+    mediaList.mockResolvedValueOnce([VIDEO]).mockResolvedValueOnce([])
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    render(<MediasScreen stage={fakeStage()} live={null} playing={false} onPlayingChange={vi.fn()} />)
+
+    fireEvent.click(await screen.findByTitle('Clip'))
+    fireEvent.click(screen.getByTitle('Supprimer Clip'))
+
+    await waitFor(() => expect(mediaRemove).toHaveBeenCalledWith(1))
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Clip'))
+    confirm.mockRestore()
   })
 })

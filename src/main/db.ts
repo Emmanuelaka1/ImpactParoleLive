@@ -144,7 +144,23 @@ function seedBundledBibles(): void {
 
 export function listVersions(): BibleVersion[] {
   return db
-    .prepare('SELECT id, code, name, language FROM bible_versions WHERE is_active = 1 ORDER BY language, code')
+    .prepare(
+      `SELECT id, code, name, language
+       FROM bible_versions
+       WHERE is_active = 1
+       ORDER BY CASE code
+                  WHEN 'LSG' THEN 0
+                  WHEN 'DRB' THEN 1
+                  WHEN 'OST' THEN 2
+                  WHEN 'FMAR' THEN 3
+                  WHEN 'KJV' THEN 4
+                  WHEN 'WEB' THEN 5
+                  WHEN 'ASV' THEN 6
+                  ELSE 50
+                END,
+                language DESC,
+                code`
+    )
     .all() as unknown as BibleVersion[]
 }
 
@@ -166,12 +182,16 @@ function normalize(s: string): string {
 }
 
 function searchTokens(query: string): string[] {
-  return normalize(query).split(' ').filter((t) => t.length > 1)
+  return normalize(query).split(' ').filter((t) => t.length > 1).slice(0, 6)
 }
 
 function ftsQuery(tokens: string[]): string {
   return tokens.map((t, i) => (i === tokens.length - 1 ? `${t}*` : t)).join(' ')
 }
+
+const SEARCH_RESULT_LIMIT = 24
+const FRAGMENT_SCAN_LIMIT = 160
+const MAX_SEARCH_QUERY_CHARS = 180
 
 interface Row {
   chapter: number
@@ -204,33 +224,40 @@ function scoreSearchRows(rows: (Row & { rank: number })[]): VerseResult[] {
 }
 
 function searchByFragment(query: string, tokens: string[], versionId: number): VerseResult[] {
-  const clauses = tokens.map(() => 'v.normalized_text LIKE ?').join(' AND ')
+  const rankedTokens = [...tokens].sort((a, b) => b.length - a.length).slice(0, 4)
+  const seed = rankedTokens[0]
+  if (!seed || seed.length < 3) return []
   const rows = db
     .prepare(
       `SELECT v.chapter, v.verse, v.text, v.normalized_text AS normalized, b.name AS book, ver.code AS code
        FROM bible_verses v
        JOIN bible_books b ON b.id = v.book_id
        JOIN bible_versions ver ON ver.id = v.version_id
-       WHERE v.version_id = ? AND ${clauses}
+       WHERE v.version_id = ? AND v.normalized_text LIKE ?
        ORDER BY length(v.normalized_text), v.chapter, v.verse
-       LIMIT 30`
+       LIMIT ${FRAGMENT_SCAN_LIMIT}`
     )
-    .all(versionId, ...tokens.map((t) => `%${t}%`)) as unknown as (Row & { normalized: string })[]
+    .all(versionId, `%${seed}%`) as unknown as (Row & { normalized: string })[]
 
   const phrase = normalize(query)
-  return rows.map((r, i) => {
-    const positions = tokens.map((t) => r.normalized.indexOf(t)).filter((p) => p >= 0)
-    const span = positions.length ? Math.max(...positions) - Math.min(...positions) : 99
-    const exactBonus = phrase.length > 3 && r.normalized.includes(phrase) ? 20 : 0
-    const proximityBonus = Math.max(0, 20 - Math.floor(span / 8))
-    const score = Math.max(1, Math.min(100, 70 + exactBonus + proximityBonus - Math.min(i, 20)))
-    return toResult({ ...r, score })
-  })
+  return rows
+    .filter((r) => rankedTokens.every((t) => r.normalized.includes(t)))
+    .slice(0, SEARCH_RESULT_LIMIT)
+    .map((r, i) => {
+      const positions = rankedTokens.map((t) => r.normalized.indexOf(t)).filter((p) => p >= 0)
+      const span = positions.length ? Math.max(...positions) - Math.min(...positions) : 99
+      const exactBonus = phrase.length > 3 && r.normalized.includes(phrase) ? 20 : 0
+      const proximityBonus = Math.max(0, 20 - Math.floor(span / 8))
+      const score = Math.max(1, Math.min(100, 70 + exactBonus + proximityBonus - Math.min(i, 20)))
+      return toResult({ ...r, score })
+    })
 }
 
 /** Détecte une référence : "Jean 3:16", "Jean 3", "1 Jean 2:5", "Jean 3:17-19", "Jean 3:16;18;20". */
 function parseReference(query: string, versionId: number): VerseResult[] | null {
-  const m = query.trim().match(/^\s*((?:[1-3]\s?)?[\p{L}].*?)\s+(\d+)(?:\s*[:.]\s*([\d;,\s–-]+))?\s*$/u)
+  const trimmed = query.trim()
+  if (trimmed.length > 90) return null
+  const m = trimmed.match(/^\s*((?:[1-3]\s?)?[\p{L}].*?)\s+(\d+)(?:\s*(?:[:.]|v)\s*([\d;,\s–-]+))?\s*$/iu)
   if (!m) return null
   const bookTok = normalize(m[1])
   const chapter = Number(m[2])
@@ -257,6 +284,14 @@ function parseReference(query: string, versionId: number): VerseResult[] | null 
   }
   sql += ' ORDER BY v.verse LIMIT 300'
   return (db.prepare(sql).all(...args) as unknown as Row[]).map((r) => toResult({ ...r, score: 100 }))
+}
+
+/** Recherche limitée aux références bibliques : "Jean 3:16", "Jean 3v16", "Psaumes 23". */
+export function searchReference(query: string, versionId?: number): VerseResult[] {
+  const vId = versionId ?? defaultVersionId()
+  const trimmed = query.trim().slice(0, 90)
+  if (!trimmed) return []
+  return parseReference(trimmed, vId) ?? []
 }
 
 /** Regroupe un livre (ordre canonique 1–66) en section, pour la couleur du navigateur. */
@@ -349,34 +384,47 @@ export function compareVerses(query: string): VerseComparison[] {
 /** Recherche : référence d'abord, sinon plein texte FTS5 (insensible aux accents). */
 export function searchVerses(query: string, versionId?: number): VerseResult[] {
   const vId = versionId ?? defaultVersionId()
-  if (!query.trim()) return []
+  const trimmed = query.trim().slice(0, MAX_SEARCH_QUERY_CHARS)
+  if (!trimmed) return []
 
-  const byRef = parseReference(query, vId)
+  const byRef = searchReference(trimmed, vId)
   if (byRef && byRef.length) return byRef
 
-  const tokens = searchTokens(query)
+  const tokens = searchTokens(trimmed)
   if (!tokens.length) return []
-  if (tokens.length >= 2) {
-    const byFragment = searchByFragment(query, tokens, vId)
-    if (byFragment.length) return byFragment
-  }
 
   const match = ftsQuery(tokens)
   // Préfixe uniquement le dernier mot : frappe progressive sans exploser le coût FTS sur les mots déjà stables.
 
-  const rows = db
-    .prepare(
-      `SELECT v.chapter, v.verse, v.text, b.name AS book, ver.code AS code,
-              bm25(bible_verses_fts) AS rank
-       FROM bible_verses_fts f
-       JOIN bible_verses v ON v.id = f.rowid
-       JOIN bible_books b ON b.id = v.book_id
-       JOIN bible_versions ver ON ver.id = v.version_id
-       WHERE bible_verses_fts MATCH ? AND v.version_id = ?
-       ORDER BY rank LIMIT 30`
-    )
-    .all(match, vId) as unknown as (Row & { rank: number })[]
-  return scoreSearchRows(rows)
+  try {
+    const rows = db
+      .prepare(
+        `SELECT v.chapter, v.verse, v.text, b.name AS book, ver.code AS code,
+                bm25(bible_verses_fts) AS rank
+         FROM bible_verses_fts f
+         JOIN bible_verses v ON v.id = f.rowid
+         JOIN bible_books b ON b.id = v.book_id
+         JOIN bible_versions ver ON ver.id = v.version_id
+         WHERE bible_verses_fts MATCH ? AND v.version_id = ?
+         ORDER BY rank LIMIT ${SEARCH_RESULT_LIMIT}`
+      )
+      .all(match, vId) as unknown as (Row & { rank: number })[]
+    const byFts = scoreSearchRows(rows)
+    if (byFts.length) return byFts
+  } catch (e) {
+    console.warn('[bible] recherche FTS ignorée :', e)
+  }
+
+  if (tokens.length >= 2 && tokens.some((t) => t.length >= 4)) {
+    try {
+      const byFragment = searchByFragment(trimmed, tokens, vId)
+      if (byFragment.length) return byFragment
+    } catch (e) {
+      console.warn('[bible] recherche fragment ignorée :', e)
+    }
+  }
+
+  return []
 }
 
 export function listSongs(query?: string): Song[] {
@@ -467,6 +515,23 @@ export function updateMedia(id: number, patch: MediaPatch): MediaItem | null {
     db.prepare("UPDATE image_assets SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?").run(assetId)
   })
   return listMedia().find((m) => m.id === id) ?? null
+}
+
+/** Supprime un média de la médiathèque sans effacer le fichier source du disque. */
+export function removeMedia(id: number): boolean {
+  const found = db.prepare('SELECT id FROM media_files WHERE id = ?').get(id) as { id: number } | undefined
+  if (!found) return false
+  txn(() => {
+    db.prepare(
+      `UPDATE app_settings
+          SET default_projection_background_id = CASE WHEN default_projection_background_id = ? THEN NULL ELSE default_projection_background_id END,
+              default_return_background_id = CASE WHEN default_return_background_id = ? THEN NULL ELSE default_return_background_id END,
+              updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+        WHERE id = 1`
+    ).run(id, id)
+    db.prepare('DELETE FROM media_files WHERE id = ?').run(id)
+  })
+  return true
 }
 
 /** Chemin disque d'un média (pour le protocole media://). */
@@ -649,6 +714,14 @@ export function saveSettings(patch: Partial<AppSettingsView>): AppSettingsView {
   const next = { ...cur, ...patch }
   // app_language/default_bible_language sont contraints à 'fr'/'en' → on normalise.
   const lang = (v: string): string => (/^en|eng|angl/i.test(v) ? 'en' : 'fr')
+  const versionCode = (v: string): string => v.match(/\(([A-Z0-9]+)\)\s*$/)?.[1] ?? v.trim()
+  const bibleVersionId = (v: string): number | null => {
+    const code = versionCode(v)
+    const row = db
+      .prepare("SELECT id FROM bible_versions WHERE code = ? OR name || ' (' || code || ')' = ? ORDER BY id LIMIT 1")
+      .get(code, v) as { id: number } | undefined
+    return row?.id ?? null
+  }
   const clampScrim = (v: number | undefined): number => Math.max(0, Math.min(1, Number.isFinite(v) ? Number(v) : 0.45))
   const bgId = (v: number | string | null | undefined): number | null => {
     const n = typeof v === 'string' ? Number(v) : v
@@ -656,10 +729,11 @@ export function saveSettings(patch: Partial<AppSettingsView>): AppSettingsView {
   }
   const displayId = (v: string | null | undefined): string | null => (v && v.trim() ? v.trim() : null)
   db.prepare(
-    "UPDATE app_settings SET app_language=?, default_bible_language=?, media_folder_path=?, active_theme=?, default_projection_background_id=?, default_projection_scrim=?, default_return_background_id=?, default_return_scrim=?, projection_display_id=?, return_display_id=?, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=1"
+    "UPDATE app_settings SET app_language=?, default_bible_language=?, default_bible_version_id=COALESCE(?, default_bible_version_id), media_folder_path=?, active_theme=?, default_projection_background_id=?, default_projection_scrim=?, default_return_background_id=?, default_return_scrim=?, projection_display_id=?, return_display_id=?, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=1"
   ).run(
     lang(next.appLanguage),
     lang(next.bibleLanguage),
+    bibleVersionId(next.defaultVersion),
     next.mediaFolder,
     next.theme,
     bgId(next.defaultProjectionBackgroundId),

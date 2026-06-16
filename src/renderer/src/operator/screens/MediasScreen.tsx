@@ -113,6 +113,17 @@ export default function MediasScreen({ stage, live, playing, onPlayingChange, re
     media: m.src ? { src: m.src, type: m.type === 'video' ? 'video' : 'image', poster: m.poster } : undefined
   })
   const project = (m: MediaItem): void => stage.go(payloadOf(m), slideOf(m))
+  const removeMedia = async (m: MediaItem): Promise<void> => {
+    const ok = window.confirm(`Supprimer « ${m.title} » de la médiathèque ?\n\nLe fichier original ne sera pas effacé du disque.`)
+    if (!ok) return
+    await api.media.remove(m.id)
+    if (selId === m.id) {
+      setSelId(null)
+      setTagsInput('')
+    }
+    if (live?.media?.src === m.src) stage.go({ kind: 'clear' }, { title: 'Masquer', text: '' })
+    reload()
+  }
 
   // Initialise l'éditeur de tags à la sélection d'un média.
   useEffect(() => { setTagsInput(formatTags(items.find((m) => m.id === selId)?.tags)) }, [selId]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -134,19 +145,24 @@ export default function MediasScreen({ stage, live, playing, onPlayingChange, re
         ) : (
           <div className="mgrid">
             {items.map((m) => (
+              <div key={m.id} className={`mwrap${selId === m.id ? ' on' : ''}`}>
               <button
-                key={m.id}
                 className={`mtile${selId === m.id ? ' on' : ''}`}
                 onClick={() => setSelId(m.id)}
                 onDoubleClick={() => project(m)}
-                title={`${m.title} — clic : aperçu · double-clic : projeter`}
+                title={m.title}
+                aria-label={m.title}
               >
                 <div className="mthumb" style={{ background: m.color }}>
                   <Thumb m={m} />
                   <span className="mbadge">{LABEL[m.type]}</span>
                 </div>
-                <div className="mt">{m.title}</div>
+                <div className="mt sr-only">{m.title}</div>
               </button>
+              <button className="mdel" title={`Supprimer ${m.title}`} aria-label={`Supprimer ${m.title}`} onClick={() => void removeMedia(m)}>
+                <i className="ti ti-trash" />
+              </button>
+              </div>
             ))}
           </div>
         )}
@@ -212,6 +228,7 @@ export default function MediasScreen({ stage, live, playing, onPlayingChange, re
             <div className="acts" style={{ marginTop: 12 }}>
               <button className="btn icon-only" title="Aperçu moniteur" aria-label="Aperçu moniteur" onClick={() => stage.preview(slideOf(sel), payloadOf(sel))}><i className="ti ti-eye" /></button>
               <button className="btn primary icon-only" title="Projeter" aria-label="Projeter" onClick={() => project(sel)}><i className="ti ti-device-tv" /></button>
+              <button className="btn danger icon-only" title="Supprimer" aria-label={`Supprimer ${sel.title}`} onClick={() => void removeMedia(sel)}><i className="ti ti-trash" /></button>
             </div>
 
             <div className="metasec">

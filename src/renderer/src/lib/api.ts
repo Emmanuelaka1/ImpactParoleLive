@@ -99,7 +99,7 @@ const collMax = (cid: number): number => Math.max(-1, ...MEMBERSHIPS.filter((m) 
 // Vignette SVG (mode navigateur) : un dégradé + le titre, en data-URL — simule une vraie image.
 const svgThumb = (color: string, label: string): string =>
   `data:image/svg+xml,${encodeURIComponent(
-    `<svg xmlns='http://www.w3.org/2000/svg' width='400' height='225'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='${color}'/><stop offset='1' stop-color='#0a0c11'/></linearGradient></defs><rect width='400' height='225' fill='url(#g)'/><circle cx='330' cy='55' r='46' fill='rgba(255,255,255,.05)'/><text x='22' y='200' fill='rgba(255,255,255,.6)' font-family='sans-serif' font-size='19'>${label}</text></svg>`
+    `<svg xmlns='http://www.w3.org/2000/svg' width='400' height='225'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='${color}'/><stop offset='1' stop-color='#0a0c11'/></linearGradient></defs><rect width='400' height='225' fill='url(#g)'/><circle cx='330' cy='55' r='46' fill='rgba(255,255,255,.05)'/><title>${label}</title></svg>`
   )}`
 
 const MEDIA: MediaItem[] = (
@@ -129,7 +129,7 @@ let DEROULE: DerouleItem[] = [
 const SETTINGS: AppSettingsView = {
   appLanguage: 'Français',
   bibleLanguage: 'Français',
-  defaultVersion: 'Louis Segond 1910 (LSG)',
+  defaultVersion: 'LSG',
   theme: 'Studio',
   projectionScreen: '2',
   returnScreen: null,
@@ -181,7 +181,7 @@ function parseVerseSpec(spec: string): number[] {
   return [...new Set(out)].sort((a, b) => a - b)
 }
 
-function mockSearch(query: string): VerseResult[] {
+function mockSearchReference(query: string): VerseResult[] {
   const code = 'LSG'
   const mk = (v: V, score = 100): VerseResult => ({
     reference: `${v.book} ${v.chapter}:${v.verse}`,
@@ -192,7 +192,7 @@ function mockSearch(query: string): VerseResult[] {
     verse: v.verse,
     score
   })
-  const ref = query.trim().match(/^\s*([1-3]?\s?[\p{L}]+)\s+(\d+)(?:\s*[:.]\s*([\d;,\s–-]+))?\s*$/u)
+  const ref = query.trim().match(/^\s*([1-3]?\s?[\p{L}]+)\s+(\d+)(?:\s*(?:[:.]|v)\s*([\d;,\s–-]+))?\s*$/iu)
   if (ref) {
     const b = norm(ref[1])
     const ch = Number(ref[2])
@@ -202,6 +202,22 @@ function mockSearch(query: string): VerseResult[] {
     )
     if (hits.length) return hits.map((v) => mk(v, 100))
   }
+  return []
+}
+
+function mockSearch(query: string): VerseResult[] {
+  const byRef = mockSearchReference(query)
+  if (byRef.length) return byRef
+  const code = 'LSG'
+  const mk = (v: V, score = 100): VerseResult => ({
+    reference: `${v.book} ${v.chapter}:${v.verse}`,
+    versionCode: code,
+    text: v.text,
+    book: v.book,
+    chapter: v.chapter,
+    verse: v.verse,
+    score
+  })
   const tokens = norm(query).split(' ').filter((t) => t.length > 1)
   if (!tokens.length) return []
   const q = norm(query)
@@ -245,6 +261,7 @@ function createBrowserMock(): Api {
   return {
     bible: {
       versions: async () => VERSIONS,
+      searchReference: async (q: string) => mockSearchReference(q),
       search: async (q: string) => mockSearch(q),
       books: async () => BOOKS,
       chapterVerses: async (_versionId: number, bookId: number, chapter: number) => mockChapterVerses(bookId, chapter),
@@ -371,6 +388,12 @@ function createBrowserMock(): Api {
         if (patch.tags !== undefined) m.tags = patch.tags
         if (patch.usageRights !== undefined) m.usageRights = patch.usageRights
         return m
+      },
+      remove: async (id: number): Promise<boolean> => {
+        const i = MEDIA.findIndex((m) => m.id === id)
+        if (i < 0) return false
+        MEDIA.splice(i, 1)
+        return true
       }
     },
     ai: {

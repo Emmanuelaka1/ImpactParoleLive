@@ -1,25 +1,37 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { BibleVersion, VerseResult, VerseComparison, DerouleItem, ProjectionPayload } from '@shared/types'
 import { api } from '@/lib/api'
 import { refRange } from '@/lib/verses'
 import { addToDeroule } from '@/lib/deroule'
 import { useT } from '@/lib/i18n'
+import { orderBibleVersions, pickDefaultBibleVersion } from '@/lib/bibleVersions'
 import { projectDerouleItem, type Stage } from '../stage'
 import BibleBrowser from './BibleBrowser'
 
 /** Numéro de verset en exposant Unicode (16 → "¹⁶") pour la projection groupée. */
 const sup = (n: number): string => String(n).split('').map((d) => '⁰¹²³⁴⁵⁶⁷⁸⁹'[Number(d)]).join('')
+const MIN_SEARCH_CHARS = 2
+const MIN_KEYWORD_WORDS = 7
+const MAX_RENDERED_RESULTS = 40
+const searchableLength = (q: string): number => q.replace(/[^\p{L}\p{N}]/gu, '').length
+const keywordWordCount = (q: string): number => q.split(/\s+/).map((w) => w.replace(/[^\p{L}\p{N}'’-]/gu, '')).filter((w) => w.length > 1).length
+const hasReferenceSignal = (q: string): boolean => /\d/.test(q) && searchableLength(q) >= MIN_SEARCH_CHARS
+type SearchKind = 'reference' | 'keywords'
 
 export default function BibleScreen({ stage }: { stage: Stage }): JSX.Element {
   const t = useT()
   const [versions, setVersions] = useState<BibleVersion[]>([])
   const [active, setActive] = useState<number | null>(null)
   const [mode, setMode] = useState<'search' | 'browse' | 'compare'>('search')
+  const [searchKind, setSearchKind] = useState<SearchKind>('reference')
   const [query, setQuery] = useState('Jean 3:16')
   const [results, setResults] = useState<VerseResult[]>([])
   const [comparison, setComparison] = useState<VerseComparison[]>([])
   const [deroule, setDeroule] = useState<DerouleItem[]>([])
   const [flash, setFlash] = useState('')
+  const [searching, setSearching] = useState(false)
+  const [searchError, setSearchError] = useState('')
+  const searchSeq = useRef(0)
   const addDer = (label: string, payload: ProjectionPayload): void => {
     void addToDeroule(label, 'verse', payload).then(() => {
       setFlash(`Ajouté au déroulé : ${label}`)
@@ -28,18 +40,45 @@ export default function BibleScreen({ stage }: { stage: Stage }): JSX.Element {
   }
 
   useEffect(() => {
-    api.bible.versions().then((v) => {
-      setVersions(v)
-      setActive((v.find((x) => x.language === 'fr') ?? v[0])?.id ?? null)
+    Promise.all([api.bible.versions(), api.settings.get().catch(() => null)]).then(([v, settings]) => {
+      const ordered = orderBibleVersions(v)
+      setVersions(ordered)
+      setActive(pickDefaultBibleVersion(ordered, settings?.defaultVersion)?.id ?? null)
     })
     api.deroule.current().then(setDeroule)
   }, [])
 
   useEffect(() => {
-    if (active == null || mode !== 'search') return
-    const id = setTimeout(() => api.bible.search(query, active).then(setResults), 180)
+    if (mode !== 'search') return
+    const seq = ++searchSeq.current
+    const trimmed = query.trim()
+    const ready = searchKind === 'reference' ? hasReferenceSignal(trimmed) : keywordWordCount(trimmed) >= MIN_KEYWORD_WORDS
+    if (active == null || !ready) {
+      setResults([])
+      setSearching(false)
+      setSearchError('')
+      return
+    }
+    setSearching(true)
+    setSearchError('')
+    const id = setTimeout(() => {
+      const search = searchKind === 'reference' ? api.bible.searchReference : api.bible.search
+      search(trimmed, active)
+        .then((r) => {
+          if (seq === searchSeq.current) setResults(r)
+        })
+        .catch(() => {
+          if (seq === searchSeq.current) {
+            setResults([])
+            setSearchError('Recherche interrompue. Réduis la requête ou réessaie.')
+          }
+        })
+        .finally(() => {
+          if (seq === searchSeq.current) setSearching(false)
+        })
+    }, searchKind === 'reference' ? 180 : 360)
     return () => clearTimeout(id)
-  }, [query, active, mode])
+  }, [query, active, mode, searchKind])
 
   useEffect(() => {
     if (mode !== 'compare') return
@@ -60,6 +99,13 @@ export default function BibleScreen({ stage }: { stage: Stage }): JSX.Element {
   const groupVerses = multi ? results.map((r) => ({ n: r.verse, text: r.text })) : []
   const groupText = multi ? results.map((r) => `${sup(r.verse)} ${r.text}`).join(' ') : '' // repli texte
   const groupLabel = multi ? `${results[0].book} ${results[0].chapter}:${refRange(results.map((r) => r.verse))} (${results[0].versionCode})` : ''
+  const visibleResults = results.slice(0, MAX_RENDERED_RESULTS)
+  const hiddenResultCount = Math.max(0, results.length - visibleResults.length)
+  const words = keywordWordCount(query.trim())
+  const searchReady = searchKind === 'reference' ? hasReferenceSignal(query.trim()) : words >= MIN_KEYWORD_WORDS
+  const searchPlaceholder = searchKind === 'reference'
+    ? 'Jean 3:16 · Jean 3v16 · Jean 3:17-19 · Psaumes 23'
+    : 'Recherche par mots-clés : au moins 7 mots…'
 
   return (
     <div className="bible-screen">
@@ -106,14 +152,36 @@ export default function BibleScreen({ stage }: { stage: Stage }): JSX.Element {
         <div className="grid2">
           <div className="card">
             <div className="ch"><i className="ti ti-search" /> {t('bible.searchTitle')}</div>
+            <div className="search-mode seg" role="tablist" aria-label="Mode de recherche biblique">
+              <button type="button" className={searchKind === 'reference' ? 'on' : ''} onClick={() => setSearchKind('reference')}><i className="ti ti-book" /> Référence</button>
+              <button type="button" className={searchKind === 'keywords' ? 'on' : ''} onClick={() => setSearchKind('keywords')}><i className="ti ti-key" /> Mots-clés</button>
+            </div>
             <div className="search">
               <i className="ti ti-search" />
-              <input autoFocus value={query} placeholder="Jean 3:16 · Jean 3:17-19 · Jean 3:16;18;20 · ou un mot-clé…" onChange={(e) => setQuery(e.target.value)} />
+              <input autoFocus value={query} list={searchKind === 'reference' ? 'bible-reference-suggestions' : undefined} placeholder={searchPlaceholder} onChange={(e) => setQuery(e.target.value)} />
+              <datalist id="bible-reference-suggestions">
+                <option value="Jean 3v16" />
+                <option value="Jean 14v6" />
+                <option value="Psaumes 23" />
+                <option value="Romains 8v28" />
+                <option value="Matthieu 11v28" />
+                <option value="Philippiens 4v13" />
+              </datalist>
             </div>
             {flash ? (
               <div className="flashline"><i className="ti ti-check" /> {flash}</div>
+            ) : searchError ? (
+              <div className="hintline danger"><i className="ti ti-alert-triangle" /> {searchError}</div>
+            ) : searching ? (
+              <div className="hintline"><i className="ti ti-loader-2 spin" /> Recherche en cours…</div>
+            ) : searchKind === 'reference' && !searchReady ? (
+              <div className="hintline">Mode référence par défaut : saisis une référence avec chapitre ou verset, ex. <code>Jean 3v16</code>.</div>
+            ) : searchKind === 'keywords' && !searchReady ? (
+              <div className="hintline">Mode mots-clés activé : saisis au moins {MIN_KEYWORD_WORDS} mots avant la recherche ({words}/{MIN_KEYWORD_WORDS}).</div>
+            ) : searchKind === 'keywords' ? (
+              <div className="hintline">Recherche par mots-clés active : résultats limités pour garder l’interface fluide.</div>
             ) : (
-              <div className="hintline">Plages (<code>3:17-19</code>) et listes (<code>3:16;18;20</code>) prises en charge.</div>
+              <div className="hintline">Mode référence : plages (<code>3:17-19</code>), listes (<code>3:16;18;20</code>) et format <code>Jean 3v16</code> pris en charge.</div>
             )}
 
             {multi && (
@@ -127,10 +195,10 @@ export default function BibleScreen({ stage }: { stage: Stage }): JSX.Element {
               </div>
             )}
 
-            {results.length === 0 ? (
+            {searching || !searchReady ? null : results.length === 0 ? (
               <div className="empty">{t('bible.noResults')}</div>
             ) : (
-              results.map((r, i) => {
+              visibleResults.map((r, i) => {
                 const title = `${r.reference} · ${r.versionCode}`
                 return (
                   <div className="res" key={`${r.reference}-${i}`}>
@@ -147,6 +215,9 @@ export default function BibleScreen({ stage }: { stage: Stage }): JSX.Element {
                   </div>
                 )
               })
+            )}
+            {hiddenResultCount > 0 && (
+              <div className="hintline">Résultats limités à {visibleResults.length} lignes affichées pour garder l’interface fluide.</div>
             )}
           </div>
 

@@ -100,54 +100,58 @@ export default function DerouleScreen({ stage, refreshKey }: { stage: Stage; ref
   const onDragEnd = (): void => { setDragIdx(null); setOverIdx(null) }
 
   return (
-    <div className="card">
-      <div className="ch"><i className="ti ti-list-check" /> {t('deroule.title')}
+    <div className="card deroule-card">
+      <div className="ch deroule-head">
+        <span className="ch-main"><i className="ti ti-list-check" /> {t('deroule.title')}</span>
+        <span className="deroule-count" title="Nombre">{items.length}</span>
         <span className="ch-r">
           <button className="btn" onClick={() => active != null && duplicate(items.find((x) => x.id === active)!)} disabled={active == null}><i className="ti ti-copy" /> {t('deroule.duplicate')}</button>
-          <button className="btn primary" onClick={() => items[0] && projectItem(items[0])}><i className="ti ti-player-play" /> {t('deroule.launch')}</button>
+          <button className="btn primary" onClick={() => items[0] && projectItem(items[0])}><i className="ti ti-device-tv" /> {t('btn.project')}</button>
         </span>
       </div>
       {items.length === 0 ? (
         <div className="empty">{t('deroule.empty')}</div>
       ) : (
-        items.map((d, i) => (
-          <Fragment key={d.id}>
-            <div
-              className={`drow${active === d.id ? ' on' : ''}${overIdx === i && dragIdx !== i ? ' over' : ''}${dragIdx === i ? ' dragging' : ''}`}
-              onDragOver={onDragOver(i)}
-              onDrop={onDrop(i)}
-            >
-              <i className="ti ti-grip-vertical grip" draggable onDragStart={onDragStart(i)} onDragEnd={onDragEnd} title="Glisser pour réordonner" />
-              <span className="n">{d.order}</span>
-              <span className="lab" style={{ cursor: 'pointer' }} onClick={() => projectItem(d)}>
-                <i className={`ti ${ICON[d.type]}`} /> {d.label}
-              </span>
-              {d.duration && <span className="dur">{d.duration}</span>}
-              <span className="ord">
-                <button className={`iconbtn${d.background ? ' on' : ''}`} onClick={() => setBgPickFor(bgPickFor === d.id ? null : d.id)} aria-label="Fond de projection" title="Fond de projection propre à cet élément"><i className="ti ti-photo" /></button>
-                {(d.payload?.kind === 'verse' || d.payload?.kind === 'song') && (
-                  <button className="iconbtn" onClick={() => d.payload && stage.loadForEdit(d.payload, d.id)} aria-label="Éditer l'emphase" title="Éditer l'emphase (ouvrir dans l'aperçu)"><i className="ti ti-highlight" /></button>
-                )}
-                <button className="iconbtn" onClick={() => move(i, -1)} aria-label="Monter"><i className="ti ti-chevron-up" /></button>
-                <button className="iconbtn" onClick={() => move(i, 1)} aria-label="Descendre"><i className="ti ti-chevron-down" /></button>
-                <button className="iconbtn" onClick={() => remove(d.id)} aria-label="Supprimer"><i className="ti ti-trash" /></button>
-              </span>
-            </div>
-            {bgPickFor === d.id && (
-              <div className="bgrow">
-                <button className={`bgmini none${!d.background ? ' on' : ''}`} onClick={() => setItemBg(d, null)} title="Aucun fond propre"><i className="ti ti-ban" /></button>
-                {fonds.map((m) => (
-                  <button key={m.id} className={`bgmini${d.background?.src === m.src ? ' on' : ''}`} onClick={() => setItemBg(d, m)} title={m.title}>
-                    {m.type === 'video' ? <video src={m.src} poster={m.poster} muted preload="metadata" /> : <img src={m.src} alt={m.title} />}
-                  </button>
-                ))}
+        <div className="dlist">
+          {items.map((d, i) => (
+            <Fragment key={d.id}>
+              <div
+                className={`drow${active === d.id ? ' on' : ''}${overIdx === i && dragIdx !== i ? ' over' : ''}${dragIdx === i ? ' dragging' : ''}`}
+                onDragOver={onDragOver(i)}
+                onDrop={onDrop(i)}
+              >
+                <i className="ti ti-grip-vertical grip" draggable onDragStart={onDragStart(i)} onDragEnd={onDragEnd} title="Glisser pour réordonner" />
+                <span className="n">{d.order}</span>
+                <span className="lab" style={{ cursor: 'pointer' }} onClick={() => projectItem(d)} title={d.label}>
+                  <i className={`ti ${ICON[d.type]}`} /> <span>{d.label}</span>
+                </span>
+                {d.duration && <span className="dur">{d.duration}</span>}
+                <span className="ord">
+                  <button className={`iconbtn${d.background ? ' on' : ''}`} onClick={() => setBgPickFor(bgPickFor === d.id ? null : d.id)} aria-label="Fond de projection" title="Fond de projection propre à cet élément"><i className="ti ti-photo" /></button>
+                  {(d.payload?.kind === 'verse' || d.payload?.kind === 'song') && (
+                    <button className="iconbtn" onClick={() => d.payload && stage.loadForEdit(d.payload, d.id)} aria-label="Éditer l'emphase" title="Éditer l'emphase (ouvrir dans l'aperçu)"><i className="ti ti-highlight" /></button>
+                  )}
+                  <button className="iconbtn" onClick={() => move(i, -1)} aria-label="Monter"><i className="ti ti-chevron-up" /></button>
+                  <button className="iconbtn" onClick={() => move(i, 1)} aria-label="Descendre"><i className="ti ti-chevron-down" /></button>
+                  <button className="iconbtn" onClick={() => remove(d.id)} aria-label="Supprimer"><i className="ti ti-trash" /></button>
+                </span>
               </div>
-            )}
-          </Fragment>
-        ))
+              {bgPickFor === d.id && (
+                <div className="bgrow">
+                  <button className={`bgmini none${!d.background ? ' on' : ''}`} onClick={() => setItemBg(d, null)} title="Aucun fond propre"><i className="ti ti-ban" /></button>
+                  {fonds.map((m) => (
+                    <button key={m.id} className={`bgmini${d.background?.src === m.src ? ' on' : ''}`} onClick={() => setItemBg(d, m)} title={m.title}>
+                      {m.type === 'video' ? <video src={m.src} poster={m.poster} muted preload="metadata" /> : <img src={m.src} alt={m.title} />}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </Fragment>
+          ))}
+        </div>
       )}
-      <div style={{ marginTop: 12, display: 'flex', alignItems: 'center', gap: 8 }}>
-        <select className="fselect" style={{ maxWidth: 180 }} value={newType} onChange={(e) => setNewType(e.target.value as DType)}>
+      <div className="dadd">
+        <select className="fselect" value={newType} onChange={(e) => setNewType(e.target.value as DType)}>
           {ADD.map((a) => <option key={a.type} value={a.type}>{a.label}</option>)}
         </select>
         <button className="btn" onClick={add}><i className="ti ti-plus" /> {t('deroule.addItem')}</button>

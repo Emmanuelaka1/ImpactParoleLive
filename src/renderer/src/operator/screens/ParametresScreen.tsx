@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { AppSettingsView, BibleVersion, DisplayInfo, MediaItem } from '@shared/types'
 import { api } from '@/lib/api'
 import { useT, toLang } from '@/lib/i18n'
+import { orderBibleVersions, versionCode } from '@/lib/bibleVersions'
 
 const THEMES = ['Studio', 'Aurora', 'Daylight', 'Sanctuary']
 
@@ -16,7 +17,7 @@ export default function ParametresScreen({ onSaved, onThemeChange }: { onSaved?:
 
   useEffect(() => {
     api.settings.get().then(setS)
-    api.bible.versions().then(setVersions)
+    api.bible.versions().then((v) => setVersions(orderBibleVersions(v)))
     api.screens.list().then(setScreens)
     api.media.list('Tous').then((m) => setBackgrounds(m.filter((x) => x.type === 'image' || x.type === 'video')))
   }, [])
@@ -29,6 +30,7 @@ export default function ParametresScreen({ onSaved, onThemeChange }: { onSaved?:
   const suggestedProjectionScreen = String((screens.find((x) => !x.primary) ?? screens[0])?.id ?? '')
   const projectionScreenValue = s.projectionScreen || suggestedProjectionScreen
   const returnScreenValue = s.returnScreen ?? ''
+  const defaultVersionValue = versionCode(s.defaultVersion)
   const applyScreens = (settings: AppSettingsView): void => {
     const projectionId = Number(settings.projectionScreen || suggestedProjectionScreen)
     if (Number.isFinite(projectionId)) void api.screens.setProjection(projectionId)
@@ -62,8 +64,8 @@ export default function ParametresScreen({ onSaved, onThemeChange }: { onSaved?:
         </select>
       </div>
       <div className="frow"><div className="lb">{t('set.defaultVersion')}</div>
-        <select className="fselect" value={s.defaultVersion} onChange={(e) => set({ defaultVersion: e.target.value })}>
-          {versions.map((v) => <option key={v.id}>{v.name} ({v.code})</option>)}
+        <select className="fselect" value={defaultVersionValue} onChange={(e) => set({ defaultVersion: e.target.value })}>
+          {versions.map((v) => <option key={v.id} value={v.code}>{v.name} ({v.code})</option>)}
         </select>
       </div>
       <div className="frow"><div className="lb">{t('set.importBible')}<small>{t('set.importBibleHint')}</small></div>

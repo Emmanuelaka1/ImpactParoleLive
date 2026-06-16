@@ -7,6 +7,7 @@ import { generateOpenAIImage, getOpenAIStatus, transcribeOpenAIAudio } from './o
 import {
   initDb,
   listVersions,
+  searchReference,
   searchVerses,
   listBooks,
   listChapterVerses,
@@ -34,6 +35,7 @@ import {
   insertMedia,
   getMediaPath,
   updateMedia,
+  removeMedia,
   getCurrentService,
   importBible,
   checkpoint,
@@ -177,6 +179,7 @@ function safeFilePart(text: string): string {
 
 function registerIpc(): void {
   ipcMain.handle('bible:versions', () => listVersions())
+  ipcMain.handle('bible:searchReference', (_e, query: string, versionId?: number) => searchReference(query, versionId))
   ipcMain.handle('bible:search', (_e, query: string, versionId?: number) => searchVerses(query, versionId))
   ipcMain.handle('bible:books', (_e, versionId?: number) => listBooks(versionId))
   ipcMain.handle('bible:chapterVerses', (_e, versionId: number, bookId: number, chapter: number) =>
@@ -244,6 +247,7 @@ function registerIpc(): void {
     return insertMedia(res.filePaths.map((p) => ({ path: p, title: basename(p) })))
   })
   ipcMain.handle('media:update', (_e, id: number, patch) => updateMedia(id, patch))
+  ipcMain.handle('media:remove', (_e, id: number) => removeMedia(id))
 
   ipcMain.handle('ai:status', () => getOpenAIStatus())
   ipcMain.handle('ai:generateImage', async (_e, req: AiImageRequest): Promise<AiImageResult> => {
