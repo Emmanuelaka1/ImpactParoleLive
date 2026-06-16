@@ -113,7 +113,15 @@ function ReturnPreview({ content, timer, clock, idle }: { content: ReturnContent
   const emph = content?.emphasis && content.emphasis.length ? new Set(content.emphasis) : undefined
   return (
     <div className="rprev" style={{ '--emph': content?.emphasisColor ?? EMPH_COLORS[0] } as React.CSSProperties}>
-      <div className="rprev-clock">{clock}</div>
+      {/* En haut à droite : le décompteur s'il est actif, sinon l'horloge (comme la vraie fenêtre pasteur). */}
+      {timer?.text ? (
+        <div className="rprev-clock rprev-clock-timer">
+          {timer.label && <span className="rprev-timer-l">{timer.label}</span>}
+          <span className="rprev-timer-v">{timer.text}</span>
+        </div>
+      ) : (
+        <div className="rprev-clock">{clock}</div>
+      )}
       <div className="rprev-main">
         {content ? (
           <>
@@ -128,12 +136,6 @@ function ReturnPreview({ content, timer, clock, idle }: { content: ReturnContent
           <div className="rprev-idle">{idle}</div>
         )}
       </div>
-      {timer?.text && (
-        <div className="rprev-timer">
-          {timer.label && <span className="rprev-timer-l">{timer.label}</span>}
-          <span className="rprev-timer-v">{timer.text}</span>
-        </div>
-      )}
     </div>
   )
 }

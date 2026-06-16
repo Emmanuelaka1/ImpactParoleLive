@@ -35,7 +35,15 @@ export default function ReturnView(): JSX.Element {
   const emph = content?.emphasis && content.emphasis.length ? new Set(content.emphasis) : undefined
   return (
     <div className="rscreen" style={{ '--emph': content?.emphasisColor ?? '#f1c875' } as React.CSSProperties}>
-      <div className="rclock">{clock}</div>
+      {/* En haut à droite : le décompteur s'il est actif, sinon l'horloge (§4.3). */}
+      {timer && timer.text ? (
+        <div className="rclock rclock-timer">
+          {timer.label && <span className="rtimer-l">{timer.label}</span>}
+          <span className="rtimer-v">{timer.text}</span>
+        </div>
+      ) : (
+        <div className="rclock">{clock}</div>
+      )}
       <div className="rmain">
         {content ? (
           <>
@@ -50,12 +58,6 @@ export default function ReturnView(): JSX.Element {
           <div className="ridle">En attente…</div>
         )}
       </div>
-      {timer && (
-        <div className="rtimer">
-          {timer.label && <span className="rtimer-l">{timer.label}</span>}
-          <span className="rtimer-v">{timer.text}</span>
-        </div>
-      )}
     </div>
   )
 }
