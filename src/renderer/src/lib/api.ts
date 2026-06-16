@@ -10,9 +10,23 @@ import type {
   MediaItem,
   MediaPatch,
   ProjectionBackground,
+  VideoControl,
   DerouleItem,
   AppSettingsView
 } from '@shared/types'
+
+/** Canal de diffusion mock (navigateur) opérateur ↔ projection — factorise control/fond/thème. */
+function mkChannel<T>(name: string): { send: (m: T) => Promise<void>; on: (cb: (m: T) => void) => () => void } {
+  const c = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel(name) : null
+  return {
+    send: async (m: T) => { c?.postMessage(m) },
+    on: (cb) => {
+      const h = (e: MessageEvent): void => cb(e.data as T)
+      c?.addEventListener('message', h)
+      return () => c?.removeEventListener('message', h)
+    }
+  }
+}
 
 // Type de l'API exposée par le preload (déclarée globalement dans src/preload/index.d.ts)
 type Api = Window['api']
@@ -201,9 +215,9 @@ function mockChapterVerses(bookId: number, chapter: number): VerseResult[] {
 
 function createBrowserMock(): Api {
   const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('ipl-projection') : null
-  const ctrlChannel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('ipl-control') : null
-  const bgChannel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('ipl-bg') : null
-  const themeChannel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('ipl-theme') : null
+  const ctrl = mkChannel<VideoControl>('ipl-control')
+  const bgc = mkChannel<ProjectionBackground>('ipl-bg')
+  const thc = mkChannel<string>('ipl-theme')
   return {
     bible: {
       versions: async () => VERSIONS,
@@ -365,24 +379,12 @@ function createBrowserMock(): Api {
         )
         return () => channel?.removeEventListener('message', handler)
       },
-      control: async (cmd) => { ctrlChannel?.postMessage(cmd) },
-      onControl: (cb) => {
-        const handler = (e: MessageEvent): void => cb(e.data)
-        ctrlChannel?.addEventListener('message', handler)
-        return () => ctrlChannel?.removeEventListener('message', handler)
-      },
-      setBackground: async (bg: ProjectionBackground) => { bgChannel?.postMessage(bg) },
-      onBackground: (cb) => {
-        const handler = (e: MessageEvent): void => cb(e.data as ProjectionBackground)
-        bgChannel?.addEventListener('message', handler)
-        return () => bgChannel?.removeEventListener('message', handler)
-      },
-      setTheme: async (theme: string) => { themeChannel?.postMessage(theme) },
-      onTheme: (cb) => {
-        const handler = (e: MessageEvent): void => cb(e.data as string)
-        themeChannel?.addEventListener('message', handler)
-        return () => themeChannel?.removeEventListener('message', handler)
-      }
+      control: ctrl.send,
+      onControl: ctrl.on,
+      setBackground: bgc.send,
+      onBackground: bgc.on,
+      setTheme: thc.send,
+      onTheme: thc.on
     },
     screens: {
       list: async () => [

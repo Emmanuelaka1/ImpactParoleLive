@@ -19,6 +19,15 @@ import type {
   ActionResult
 } from '../shared/types'
 
+/** Émetteur opérateur → main pour un canal projection (invoke). */
+const send = <T>(channel: string) => (payload: T): Promise<void> => ipcRenderer.invoke(channel, payload)
+/** Abonnement côté fenêtre de projection à un canal (renvoie la fonction de désabonnement). */
+const subscribe = <T>(channel: string) => (cb: (payload: T) => void): (() => void) => {
+  const handler = (_e: unknown, payload: T): void => cb(payload)
+  ipcRenderer.on(channel, handler)
+  return () => ipcRenderer.removeListener(channel, handler)
+}
+
 const api = {
   bible: {
     versions: (): Promise<BibleVersion[]> => ipcRenderer.invoke('bible:versions'),
@@ -71,35 +80,17 @@ const api = {
     save: (patch: Partial<AppSettingsView>): Promise<AppSettingsView> => ipcRenderer.invoke('settings:save', patch)
   },
   projection: {
-    show: (payload: ProjectionPayload): Promise<boolean> =>
-      ipcRenderer.invoke('projection:show', payload),
-    // Souscription côté fenêtre de projection
-    onUpdate: (cb: (payload: ProjectionPayload) => void): (() => void) => {
-      const handler = (_e: unknown, payload: ProjectionPayload): void => cb(payload)
-      ipcRenderer.on('projection:update', handler)
-      return () => ipcRenderer.removeListener('projection:update', handler)
-    },
+    show: (payload: ProjectionPayload): Promise<boolean> => ipcRenderer.invoke('projection:show', payload),
+    onUpdate: subscribe<ProjectionPayload>('projection:update'),
     // Contrôle de la vidéo projetée
-    control: (cmd: VideoControl): Promise<void> => ipcRenderer.invoke('projection:control', cmd),
-    onControl: (cb: (cmd: VideoControl) => void): (() => void) => {
-      const handler = (_e: unknown, cmd: VideoControl): void => cb(cmd)
-      ipcRenderer.on('projection:control', handler)
-      return () => ipcRenderer.removeListener('projection:control', handler)
-    },
+    control: send<VideoControl>('projection:control'),
+    onControl: subscribe<VideoControl>('projection:control'),
     // Fond d'image/voile (opérateur → projection)
-    setBackground: (bg: ProjectionBackground): Promise<void> => ipcRenderer.invoke('projection:background', bg),
-    onBackground: (cb: (bg: ProjectionBackground) => void): (() => void) => {
-      const handler = (_e: unknown, bg: ProjectionBackground): void => cb(bg)
-      ipcRenderer.on('projection:background', handler)
-      return () => ipcRenderer.removeListener('projection:background', handler)
-    },
+    setBackground: send<ProjectionBackground>('projection:background'),
+    onBackground: subscribe<ProjectionBackground>('projection:background'),
     // Thème (opérateur → projection, application à chaud)
-    setTheme: (theme: string): Promise<void> => ipcRenderer.invoke('projection:theme', theme),
-    onTheme: (cb: (theme: string) => void): (() => void) => {
-      const handler = (_e: unknown, theme: string): void => cb(theme)
-      ipcRenderer.on('projection:theme', handler)
-      return () => ipcRenderer.removeListener('projection:theme', handler)
-    }
+    setTheme: send<string>('projection:theme'),
+    onTheme: subscribe<string>('projection:theme')
   },
   screens: {
     list: (): Promise<DisplayInfo[]> => ipcRenderer.invoke('screens:list'),

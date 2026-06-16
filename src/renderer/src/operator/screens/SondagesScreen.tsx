@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useT } from '@/lib/i18n'
 import { tallyPoll } from '@/lib/polls'
 import type { Stage } from '../stage'
@@ -38,7 +38,7 @@ export default function SondagesScreen({ stage }: { stage: Stage }): JSX.Element
     setPolls((ps) => ps.map((p) => (p.id === pollId ? { ...p, options: p.options.map((o) => (o.id === oid ? { ...o, votes: Math.max(0, o.votes + d) } : o)) } : p)))
   const resetVotes = (p: Poll): void => upd(p.id, { options: p.options.map((o) => ({ ...o, votes: 0 })) })
 
-  const tally = sel ? tallyPoll(sel.options) : null
+  const tally = useMemo(() => (sel ? tallyPoll(sel.options) : null), [sel])
   const project = (): void => {
     if (!sel || !tally) return
     const text = tally.options.map((o) => `${o.label} — ${o.pct}%`).join('\n')
@@ -84,8 +84,8 @@ export default function SondagesScreen({ stage }: { stage: Stage }): JSX.Element
             </div>
             <input className="ftitle" value={sel.question} onChange={(e) => upd(sel.id, { question: e.target.value })} placeholder={t('poll.question')} />
 
-            {sel.options.map((o) => {
-              const to = tally?.options.find((x) => x.label === o.label)
+            {sel.options.map((o, i) => {
+              const to = tally?.options[i]
               return (
                 <div className="res polrow" key={o.id}>
                   <input className="finput" style={{ flex: 1, fontFamily: 'var(--font)' }} value={o.label} onChange={(e) => updOpt(sel.id, o.id, { label: e.target.value })} />

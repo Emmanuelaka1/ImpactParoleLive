@@ -16,9 +16,12 @@ export default function ProjectionScreen({ stage, live }: { stage: Stage; live: 
   useEffect(() => { api.media.list('Tous').then((m) => setFonds(m.filter((x) => x.type === 'image' || x.type === 'video'))) }, [])
 
   const bg = fonds.find((m) => m.id === bgId) ?? null
-  // Applique le fond + voile à la fenêtre de projection (et les renvoie à chaque changement).
+  // Applique le fond + voile à la projection ; debounce pour ne pas spammer l'IPC pendant le glissement.
   useEffect(() => {
-    void api.projection.setBackground({ src: bg?.src, mediaType: bg?.type === 'video' ? 'video' : 'image', scrim: voile / 100 })
+    const id = setTimeout(() => {
+      void api.projection.setBackground({ src: bg?.src, mediaType: bg?.type === 'video' ? 'video' : 'image', scrim: voile / 100 })
+    }, 120)
+    return () => clearTimeout(id)
   }, [bgId, voile]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const text = live?.text ?? DEFAULT_TEXT

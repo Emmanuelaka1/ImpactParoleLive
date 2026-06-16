@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '@/lib/api'
 import { useT } from '@/lib/i18n'
+import { formatDuration as fmt } from '@/lib/format'
 import type { Stage } from '../stage'
 
 type TType = 'clock' | 'countdown' | 'target' | 'stopwatch' | 'speaker'
@@ -13,11 +14,6 @@ const TYPES: { id: TType; icon: string; label: string }[] = [
 ]
 const DURATIONS = [1, 3, 5, 10, 15, 30, 45, 60]
 const THRESHOLDS = [1, 2, 5]
-
-const fmt = (s: number): string => {
-  const x = Math.max(0, Math.floor(s))
-  return `${String(Math.floor(x / 60)).padStart(2, '0')}:${String(x % 60).padStart(2, '0')}`
-}
 
 export default function MinuteursScreen({ stage }: { stage: Stage }): JSX.Element {
   const tr = useT()

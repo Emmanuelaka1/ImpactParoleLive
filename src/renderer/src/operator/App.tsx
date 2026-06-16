@@ -19,18 +19,19 @@ import ProjectionScreen from './screens/ProjectionScreen'
 import ParametresScreen from './screens/ParametresScreen'
 import OutputSelector from './OutputSelector'
 
+// Libellés via i18n (clés `nav.<id>`) — pas de texte en dur ici.
 const NAV = [
-  { id: 'bible', icon: 'ti-book', label: 'Bible' },
-  { id: 'chants', icon: 'ti-music', label: 'Chants' },
-  { id: 'medias', icon: 'ti-photo', label: 'Médias' },
-  { id: 'deroule', icon: 'ti-list-check', label: 'Déroulé' },
-  { id: 'minuteurs', icon: 'ti-clock-hour-4', label: 'Minuteurs' },
-  { id: 'audio', icon: 'ti-microphone', label: 'IA Audio' },
-  { id: 'visuels', icon: 'ti-sparkles', label: 'IA Visuels' },
-  { id: 'captation', icon: 'ti-microphone-2', label: 'Captation' },
-  { id: 'sondages', icon: 'ti-chart-bar', label: 'Sondages' },
-  { id: 'projection', icon: 'ti-device-tv', label: 'Projection' },
-  { id: 'parametres', icon: 'ti-settings', label: 'Paramètres' }
+  { id: 'bible', icon: 'ti-book' },
+  { id: 'chants', icon: 'ti-music' },
+  { id: 'medias', icon: 'ti-photo' },
+  { id: 'deroule', icon: 'ti-list-check' },
+  { id: 'minuteurs', icon: 'ti-clock-hour-4' },
+  { id: 'audio', icon: 'ti-microphone' },
+  { id: 'visuels', icon: 'ti-sparkles' },
+  { id: 'captation', icon: 'ti-microphone-2' },
+  { id: 'sondages', icon: 'ti-chart-bar' },
+  { id: 'projection', icon: 'ti-device-tv' },
+  { id: 'parametres', icon: 'ti-settings' }
 ] as const
 
 const EMPH_COLORS = ['#f1c875', '#5aa6ff', '#22e0ad', '#ff7a6b', '#7ee081', '#ffffff']

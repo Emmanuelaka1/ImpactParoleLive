@@ -4,6 +4,8 @@
  * pour les fichiers OpenLyrics 0.8/0.9 courants et pour un aller-retour avec notre propre export.
  */
 
+import { escapeXml } from '../shared/xml'
+
 export interface ParsedSong {
   title: string
   author: string | null
@@ -19,9 +21,6 @@ const decodeEntities = (s: string): string =>
     .replace(/&apos;/g, "'")
     .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
     .replace(/&amp;/g, '&')
-
-const escapeXml = (s: string): string =>
-  s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
 /** Convertit le contenu d'un bloc <lines> (avec <br/>) en texte multi-lignes. */
 function linesToText(inner: string): string {

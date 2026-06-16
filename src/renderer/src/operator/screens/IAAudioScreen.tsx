@@ -25,14 +25,13 @@ export default function IAAudioScreen({ stage }: { stage: Stage }): JSX.Element 
   useEffect(() => {
     const id = setTimeout(async () => {
       const refs = detectReferences(transcript).slice(0, 8)
-      const found: VerseResult[] = []
-      for (const r of refs) {
-        const res = await api.bible.search(r.reference)
-        if (res[0]) found.push(res[0])
-      }
-      // dédoublonne par référence
+      // Recherches indépendantes → en parallèle.
+      const results = await Promise.all(refs.map((r) => api.bible.search(r.reference)))
       const seen = new Set<string>()
-      setHits(found.filter((h) => (seen.has(h.reference) ? false : (seen.add(h.reference), true))))
+      const found = results
+        .map((res) => res[0])
+        .filter((h): h is VerseResult => !!h && !seen.has(h.reference) && (seen.add(h.reference), true))
+      setHits(found)
     }, 400)
     return () => clearTimeout(id)
   }, [transcript])

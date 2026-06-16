@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { useT } from '@/lib/i18n'
+import { formatDuration as fmt } from '@/lib/format'
 
 interface Recording { id: number; url: string; seconds: number; label: string }
-
-const fmt = (s: number): string => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`
 
 /**
  * Module Captation & enregistrement (§36, V2/V3) — volet audio fonctionnel via MediaRecorder
@@ -19,13 +18,18 @@ export default function CaptationScreen(): JSX.Element {
   const recorder = useRef<MediaRecorder | null>(null)
   const chunks = useRef<Blob[]>([])
   const startedAt = useRef(0)
+  const recRef = useRef<Recording[]>([])
+  recRef.current = recordings // pour révoquer les blob URLs au démontage
 
   useEffect(() => {
     if (!recording) return
     const id = setInterval(() => setElapsed((e) => e + 1), 1000)
     return () => clearInterval(id)
   }, [recording])
-  useEffect(() => () => { recorder.current?.stream.getTracks().forEach((tr) => tr.stop()) }, [])
+  useEffect(() => () => {
+    recRef.current.forEach((r) => URL.revokeObjectURL(r.url))
+    recorder.current?.stream.getTracks().forEach((tr) => tr.stop())
+  }, [])
 
   const start = async (): Promise<void> => {
     setError('')
@@ -50,7 +54,11 @@ export default function CaptationScreen(): JSX.Element {
     }
   }
   const stop = (): void => { recorder.current?.stop(); setRecording(false) }
-  const remove = (id: number): void => setRecordings((r) => r.filter((x) => x.id !== id))
+  const remove = (id: number): void => setRecordings((r) => {
+    const rec = r.find((x) => x.id === id)
+    if (rec) URL.revokeObjectURL(rec.url)
+    return r.filter((x) => x.id !== id)
+  })
 
   return (
     <div className="grid2">

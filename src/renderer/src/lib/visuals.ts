@@ -3,6 +3,8 @@
  * prompt et d'un style, en attendant le branchement d'une vraie API de génération d'images.
  * Permet de démontrer tout le flux (génération → bibliothèque → validation → projection) hors-ligne.
  */
+import { escapeXml } from '@shared/xml'
+
 export type Ratio = '16:9' | '9:16' | '1:1'
 
 export const VISUAL_STYLES = ['Sobre', 'Lumineux', 'Nature', 'Abstrait', 'Calligraphie'] as const
@@ -29,8 +31,6 @@ function wrap(text: string, width: number, max: number): string[] {
   return lines
 }
 
-const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-
 export interface GeneratedVisual {
   src: string
   prompt: string
@@ -46,7 +46,7 @@ export function buildMockVisual(opts: { prompt: string; style: string; ratio?: R
   const lh = Math.round(h * 0.09)
   const startY = h / 2 - ((lines.length - 1) * lh) / 2
   const texts = lines
-    .map((l, i) => `<text x='${w / 2}' y='${startY + i * lh}' fill='#fff' font-family='sans-serif' font-size='${Math.round(h * 0.07)}' font-weight='700' text-anchor='middle'>${esc(l)}</text>`)
+    .map((l, i) => `<text x='${w / 2}' y='${startY + i * lh}' fill='#fff' font-family='sans-serif' font-size='${Math.round(h * 0.07)}' font-weight='700' text-anchor='middle'>${escapeXml(l)}</text>`)
     .join('')
   const svg =
     `<svg xmlns='http://www.w3.org/2000/svg' width='${w}' height='${h}'>` +
@@ -54,7 +54,7 @@ export function buildMockVisual(opts: { prompt: string; style: string; ratio?: R
     `<rect width='${w}' height='${h}' fill='url(#g)'/>` +
     `<circle cx='${w * 0.82}' cy='${h * 0.2}' r='${h * 0.14}' fill='rgba(255,255,255,.06)'/>` +
     texts +
-    `<text x='${w / 2}' y='${h - h * 0.07}' fill='rgba(255,255,255,.5)' font-family='sans-serif' font-size='${Math.round(h * 0.03)}' text-anchor='middle'>${esc(opts.style)}</text>` +
+    `<text x='${w / 2}' y='${h - h * 0.07}' fill='rgba(255,255,255,.5)' font-family='sans-serif' font-size='${Math.round(h * 0.03)}' text-anchor='middle'>${escapeXml(opts.style)}</text>` +
     `</svg>`
   return { src: `data:image/svg+xml,${encodeURIComponent(svg)}`, prompt: opts.prompt, style: opts.style, ratio }
 }

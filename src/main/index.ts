@@ -212,15 +212,13 @@ function registerIpc(): void {
     projectionWindows().forEach((w) => w.webContents.send('projection:update', payload))
     return true
   })
-  ipcMain.handle('projection:control', (_e, cmd) => {
-    projectionWindows().forEach((w) => w.webContents.send('projection:control', cmd))
-  })
-  ipcMain.handle('projection:background', (_e, bg) => {
-    projectionWindows().forEach((w) => w.webContents.send('projection:background', bg))
-  })
-  ipcMain.handle('projection:theme', (_e, theme) => {
-    projectionWindows().forEach((w) => w.webContents.send('projection:theme', theme))
-  })
+  // Relais opérateur → fenêtres de projection : même mécanisme pour contrôle vidéo, fond, thème.
+  const relayToProjection = (channel: string): void => {
+    ipcMain.handle(channel, (_e, payload) => projectionWindows().forEach((w) => w.webContents.send(channel, payload)))
+  }
+  relayToProjection('projection:control')
+  relayToProjection('projection:background')
+  relayToProjection('projection:theme')
   ipcMain.handle('screens:list', () => listDisplays())
   ipcMain.handle('screens:setProjection', (_e, displayId: number) => {
     const d = screen.getAllDisplays().find((x) => x.id === displayId)
