@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { api } from '@/lib/api'
 import { useT } from '@/lib/i18n'
 import { formatDuration as fmt } from '@/lib/format'
+import { publishReturnTimer } from '@/lib/returnbus'
 
 type TType = 'clock' | 'countdown' | 'target' | 'stopwatch' | 'speaker'
 const TYPES: { id: TType; icon: string; label: string }[] = [
@@ -60,8 +61,12 @@ export default function MinuteursScreen(): JSX.Element {
   // Écran de retour pasteur (§4.3) : pousse le décompteur tant que la bascule est active, avec un
   // battement par seconde pour qu'un écran de retour ouvert/rafraîchi tardivement le rattrape (≤ 1 s).
   useEffect(() => {
-    if (!onReturn) { void api.returnScreen.setTimer({ text: '' }); return }
-    const push = (): void => void api.returnScreen.setTimer({ text: display, label })
+    if (!onReturn) { void api.returnScreen.setTimer({ text: '' }); publishReturnTimer(null); return }
+    const push = (): void => {
+      const tm = { text: display, label }
+      void api.returnScreen.setTimer(tm) // → fenêtre de retour pasteur
+      publishReturnTimer(tm) // → aperçu côté opérateur
+    }
     push()
     const id = setInterval(push, 1000)
     return () => clearInterval(id)

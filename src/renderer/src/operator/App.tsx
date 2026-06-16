@@ -4,7 +4,8 @@ import { paginate, pageReference } from '@/lib/pagination'
 import { addToDeroule, updateDerouleItem } from '@/lib/deroule'
 import { LangContext, toLang, translate, type Lang } from '@/lib/i18n'
 import { applyTheme } from '@/lib/theme'
-import type { VerseLine, ProjectionPayload } from '@shared/types'
+import { getReturnTimer, subscribeReturnTimer } from '@/lib/returnbus'
+import type { VerseLine, ProjectionPayload, ReturnTimer } from '@shared/types'
 import type { Slide, Stage } from './stage'
 import BibleScreen from './screens/BibleScreen'
 import ChantsScreen from './screens/ChantsScreen'
@@ -96,6 +97,40 @@ function SlideBox({ slide, emphasis, onToggle }: { slide: Slide; emphasis?: Set<
   )
 }
 
+/** Contenu lisible mis en miroir sur l'écran de retour pasteur (verset/chant/texte ; rien pour un média). */
+function slideContent(slide: Slide | null): { ref: string; text: string } | null {
+  if (!slide || slide.media) return null
+  return { ref: slide.title, text: slide.text }
+}
+
+/**
+ * Miniature fidèle de l'écran de retour pasteur (§4.3) : horloge en haut, contenu projeté au centre,
+ * décompteur de parole en bas — exactement la mise en page de la fenêtre de retour, à l'échelle du moniteur.
+ */
+function ReturnPreview({ content, timer, clock, idle }: { content: { ref: string; text: string } | null; timer: ReturnTimer | null; clock: string; idle: string }): JSX.Element {
+  return (
+    <div className="rprev">
+      <div className="rprev-clock">{clock}</div>
+      <div className="rprev-main">
+        {content ? (
+          <>
+            <div className="rprev-text">{content.text}</div>
+            {content.ref && <div className="rprev-ref">{content.ref}</div>}
+          </>
+        ) : (
+          <div className="rprev-idle">{idle}</div>
+        )}
+      </div>
+      {timer?.text && (
+        <div className="rprev-timer">
+          {timer.label && <span className="rprev-timer-l">{timer.label}</span>}
+          <span className="rprev-timer-v">{timer.text}</span>
+        </div>
+      )}
+    </div>
+  )
+}
+
 export default function App(): JSX.Element {
   const [tab, setTab] = useState<string>('bible')
   const [preview, setPreview] = useState<Slide | null>(null)
@@ -118,6 +153,7 @@ export default function App(): JSX.Element {
   const pilotVidRef = useRef<HTMLVideoElement | null>(null)
   const registerPilotVideo = useCallback((el: HTMLVideoElement | null) => { pilotVidRef.current = el }, [])
   const [day, setDay] = useState('')
+  const [returnTimer, setReturnTimer] = useState<ReturnTimer | null>(getReturnTimer())
   const [uiLang, setUiLang] = useState<Lang>('fr')
   const [theme, setTheme] = useState('Studio')
   const t = (key: string): string => translate(uiLang, key)
@@ -129,6 +165,8 @@ export default function App(): JSX.Element {
     api.settings.get().then((s) => { setUiLang(toLang(s.appLanguage)); setTheme(s.theme) })
   }, [])
   useEffect(() => { applyTheme(theme); void api.projection.setTheme(theme) }, [theme])
+  // Décompteur pasteur poussé par l'écran Minuteurs → reflété dans l'« Aperçu / En Direct Pasteur ».
+  useEffect(() => subscribeReturnTimer(setReturnTimer), [])
 
   /** Projette la page `idx` d'un passage paginé (et reflète dans le moniteur live). */
   const showPage = (p: { pages: VerseLine[][]; reference: string; emphasis?: string[]; emphasisColor?: string }, idx: number): void => {
@@ -436,6 +474,18 @@ export default function App(): JSX.Element {
               <div className="slidebox" style={{ '--emph': live?.emphasisColor ?? EMPH_COLORS[0] } as React.CSSProperties}>
                 {live ? <SlideBox slide={live} emphasis={live.emphasis ? new Set(live.emphasis) : undefined} /> : (<div className="sm">{t('mon.nothing')}</div>)}
               </div>
+            </div>
+          </div>
+
+          {/* Écran de retour pasteur (§4.3) : aperçu de ce que voit le pasteur (horloge + contenu + décompteur). */}
+          <div className="mon">
+            <div>
+              <div className="mh"><i className="ti ti-device-tv" /> {t('mon.previewPastor')}</div>
+              <ReturnPreview content={slideContent(preview)} timer={returnTimer} clock={clock} idle={t('mon.returnIdle')} />
+            </div>
+            <div>
+              <div className="mh"><span className="dot" /> {t('mon.livePastor')}</div>
+              <ReturnPreview content={slideContent(live)} timer={returnTimer} clock={clock} idle={t('mon.returnIdle')} />
             </div>
           </div>
         </div>

@@ -6,6 +6,12 @@
       "runtimeExecutable": "node",
       "runtimeArgs": ["mockups/_serve.mjs"],
       "port": 4178
+    },
+    {
+      "name": "renderer",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": ["vite", "--config", "vite.browser.config.mjs"],
+      "port": 5180
     }
   ]
 }
