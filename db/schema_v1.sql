@@ -355,6 +355,7 @@ CREATE TABLE app_settings (
   app_language             TEXT NOT NULL DEFAULT 'fr' CHECK (app_language IN ('fr','en')),
   default_bible_language   TEXT NOT NULL DEFAULT 'fr' CHECK (default_bible_language IN ('fr','en')),
   default_bible_version_id INTEGER REFERENCES bible_versions(id) ON DELETE SET NULL,
+  visible_bible_version_codes TEXT,                    -- JSON : codes affichés dans la barre Bible
   media_folder_path        TEXT,
   backup_folder_path       TEXT,
     active_theme_id          INTEGER REFERENCES themes(id) ON DELETE SET NULL,
@@ -362,6 +363,7 @@ CREATE TABLE app_settings (
     default_projection_scrim REAL NOT NULL DEFAULT 0.45 CHECK (default_projection_scrim >= 0 AND default_projection_scrim <= 1),
     default_return_background_id INTEGER REFERENCES media_files(id) ON DELETE SET NULL,
     default_return_scrim REAL NOT NULL DEFAULT 0.45 CHECK (default_return_scrim >= 0 AND default_return_scrim <= 1),
+  verse_line_break        INTEGER NOT NULL DEFAULT 0 CHECK (verse_line_break IN (0,1)),
   projection_display_id    TEXT,                 -- moniteur affecté à la projection (§4.4)
   mirror_display_ids       TEXT,                 -- JSON : moniteurs supplémentaires en miroir
   return_display_id        TEXT,                 -- moniteur de l'écran de retour pasteur (optionnel)

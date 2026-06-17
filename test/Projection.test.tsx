@@ -26,7 +26,8 @@ vi.mock('@/lib/api', () => ({
         defaultProjectionBackgroundId: null,
         defaultProjectionScrim: 0.45,
         defaultReturnBackgroundId: null,
-        defaultReturnScrim: 0.45
+        defaultReturnScrim: 0.45,
+        verseLineBreak: false
       })
     }
   }
@@ -50,10 +51,19 @@ describe('Projection — rendu', () => {
   })
 
   it('rend un passage groupé avec badges numérotés', () => {
-    render(<Projection />)
-    send({ kind: 'verse', text: 'AB', reference: 'Jean 3:16-17', verses: [{ n: 16, text: 'A' }, { n: 17, text: 'B' }] })
+    const { container } = render(<Projection />)
+    send({ kind: 'verse', text: 'AB', reference: 'Jean 3:16-17 · LSG · 1/2', verses: [{ n: 16, text: 'A' }, { n: 17, text: 'B' }] })
+    expect(container.querySelector('.pscreen.verse-inline')).not.toBeNull()
     expect(screen.getByText('16')).toBeInTheDocument()
     expect(screen.getByText('17')).toBeInTheDocument()
+    expect(screen.getByText('Jean 3:16-17')).toBeInTheDocument()
+    expect(screen.queryByText(/LSG/)).not.toBeInTheDocument()
+  })
+
+  it('active le retour à la ligne des versets quand le payload le demande', () => {
+    const { container } = render(<Projection />)
+    send({ kind: 'verse', text: 'AB', reference: 'Jean 3:16-17 · LSG', verseLineBreak: true, verses: [{ n: 16, text: 'A' }, { n: 17, text: 'B' }] })
+    expect(container.querySelector('.pscreen.verse-lines')).not.toBeNull()
   })
 
   it('rend une image de fond plein écran', () => {

@@ -1,24 +1,44 @@
-import { useEffect, useRef, useState } from 'react'
-import type { BibleVersion, VerseResult, VerseComparison, DerouleItem, ProjectionPayload } from '@shared/types'
+import { Fragment, useEffect, useRef, useState, type MouseEvent } from 'react'
+import type { BibleVersion, VerseResult, VerseComparison, DerouleItem, ProjectionPayload, MediaItem } from '@shared/types'
 import { api } from '@/lib/api'
 import { refRange } from '@/lib/verses'
 import { addToDeroule } from '@/lib/deroule'
 import { useT } from '@/lib/i18n'
-import { orderBibleVersions, pickDefaultBibleVersion } from '@/lib/bibleVersions'
-import { projectDerouleItem, type Stage } from '../stage'
-import BibleBrowser from './BibleBrowser'
+import { filterVisibleBibleVersions, orderBibleVersions, pickDefaultBibleVersion } from '@/lib/bibleVersions'
+import { previewDerouleItem, projectDerouleItem, type Stage } from '../stage'
+import BibleBrowser, { type BibleBrowseTarget } from './BibleBrowser'
 
 /** Numéro de verset en exposant Unicode (16 → "¹⁶") pour la projection groupée. */
 const sup = (n: number): string => String(n).split('').map((d) => '⁰¹²³⁴⁵⁶⁷⁸⁹'[Number(d)]).join('')
 const MIN_SEARCH_CHARS = 2
-const MIN_KEYWORD_WORDS = 7
+const MIN_KEYWORD_WORDS = 3
+const MIN_KEYWORD_SCORE = 20
 const MAX_RENDERED_RESULTS = 40
 const searchableLength = (q: string): number => q.replace(/[^\p{L}\p{N}]/gu, '').length
 const keywordWordCount = (q: string): number => q.split(/\s+/).map((w) => w.replace(/[^\p{L}\p{N}'’-]/gu, '')).filter((w) => w.length > 1).length
 const hasReferenceSignal = (q: string): boolean => /\d/.test(q) && searchableLength(q) >= MIN_SEARCH_CHARS
 type SearchKind = 'reference' | 'keywords'
+type PerPage = number | 'auto'
+const DEROULE_ICON: Record<DerouleItem['type'], string> = {
+  verse: 'ti-book',
+  song: 'ti-music',
+  image: 'ti-photo',
+  video: 'ti-video',
+  announcement: 'ti-speakerphone',
+  timer: 'ti-hourglass',
+  black: 'ti-square-x'
+}
+const PER_PAGE_OPTIONS: PerPage[] = ['auto', 1, 2, 3, 4, 5, 6]
 
-export default function BibleScreen({ stage }: { stage: Stage }): JSX.Element {
+export default function BibleScreen({
+  stage,
+  perPage = 'auto',
+  onPerPageChange = () => undefined
+}: {
+  stage: Stage
+  perPage?: PerPage
+  onPerPageChange?: (value: PerPage) => void
+}): JSX.Element {
   const t = useT()
   const [versions, setVersions] = useState<BibleVersion[]>([])
   const [active, setActive] = useState<number | null>(null)
@@ -28,25 +48,132 @@ export default function BibleScreen({ stage }: { stage: Stage }): JSX.Element {
   const [results, setResults] = useState<VerseResult[]>([])
   const [comparison, setComparison] = useState<VerseComparison[]>([])
   const [deroule, setDeroule] = useState<DerouleItem[]>([])
+  const [activeDerouleId, setActiveDerouleId] = useState<number | null>(null)
+  const [fonds, setFonds] = useState<MediaItem[]>([])
+  const [bgPickFor, setBgPickFor] = useState<number | null>(null)
+  const [contextMenu, setContextMenu] = useState<{ id: number; x: number; y: number } | null>(null)
+  const [keywordContextMenu, setKeywordContextMenu] = useState<{ id: string; x: number; y: number } | null>(null)
+  const [browseTarget, setBrowseTarget] = useState<BibleBrowseTarget | null>(null)
   const [flash, setFlash] = useState('')
   const [searching, setSearching] = useState(false)
   const [searchError, setSearchError] = useState('')
+  const [refSelection, setRefSelection] = useState<Set<number>>(new Set())
+  const [refAnchor, setRefAnchor] = useState<number | null>(null)
   const searchSeq = useRef(0)
+  const browseTargetSeq = useRef(0)
+  const keywordPreviewTimer = useRef<number | null>(null)
+  const clearKeywordPreviewTimer = (): void => {
+    if (keywordPreviewTimer.current == null) return
+    window.clearTimeout(keywordPreviewTimer.current)
+    keywordPreviewTimer.current = null
+  }
+  const refreshDeroule = (): void => {
+    void api.deroule.current().then(setDeroule)
+  }
+  const commitDeroule = (next: DerouleItem[]): void => {
+    const renum = next.map((item, i) => ({ ...item, order: i + 1 }))
+    setDeroule(renum)
+    void api.deroule.save(renum)
+  }
   const addDer = (label: string, payload: ProjectionPayload): void => {
     void addToDeroule(label, 'verse', payload).then(() => {
+      refreshDeroule()
       setFlash(`Ajouté au déroulé : ${label}`)
       window.setTimeout(() => setFlash(''), 1800)
     })
   }
+  const projectServiceItem = (item: DerouleItem): void => {
+    setActiveDerouleId(item.id)
+    projectDerouleItem(item, stage)
+  }
+  const previewServiceItem = (item: DerouleItem): void => {
+    setActiveDerouleId(item.id)
+    previewDerouleItem(item, stage)
+  }
+  const duplicateServiceItem = (item: DerouleItem): void => {
+    const index = deroule.findIndex((d) => d.id === item.id)
+    const copy = { ...item, id: Math.max(0, ...deroule.map((d) => d.id)) + 1 }
+    const next = deroule.slice()
+    next.splice(index + 1, 0, copy)
+    commitDeroule(next)
+  }
+  const moveServiceItem = (index: number, dir: -1 | 1): void => {
+    const target = index + dir
+    if (index < 0 || target < 0 || target >= deroule.length) return
+    const next = deroule.slice()
+    ;[next[index], next[target]] = [next[target], next[index]]
+    commitDeroule(next)
+  }
+  const removeServiceItem = (id: number): void => {
+    commitDeroule(deroule.filter((item) => item.id !== id))
+    if (activeDerouleId === id) setActiveDerouleId(null)
+  }
+  const setServiceItemBg = (item: DerouleItem, media: MediaItem | null): void => {
+    const background = media ? { src: media.src, mediaType: media.type === 'video' ? ('video' as const) : ('image' as const), scrim: 0.45 } : undefined
+    commitDeroule(deroule.map((d) => (d.id === item.id ? { ...d, background } : d)))
+    if (activeDerouleId === item.id && background) void api.projection.setBackground(background)
+    setBgPickFor(null)
+  }
+  const editServiceItem = (item: DerouleItem): void => {
+    if (item.payload?.kind === 'verse' || item.payload?.kind === 'song') stage.loadForEdit(item.payload, item.id)
+  }
+  const openServiceContextMenu = (item: DerouleItem) => (event: MouseEvent): void => {
+    event.preventDefault()
+    setActiveDerouleId(item.id)
+    setBgPickFor(null)
+    setKeywordContextMenu(null)
+    const width = 230
+    const height = 376
+    setContextMenu({
+      id: item.id,
+      x: Math.max(8, Math.min(event.clientX, window.innerWidth - width - 8)),
+      y: Math.max(8, Math.min(event.clientY, window.innerHeight - height - 8))
+    })
+  }
+  const runContextAction = (action: () => void): void => {
+    action()
+    setContextMenu(null)
+    setKeywordContextMenu(null)
+  }
+
+  useEffect(() => clearKeywordPreviewTimer, [])
 
   useEffect(() => {
     Promise.all([api.bible.versions(), api.settings.get().catch(() => null)]).then(([v, settings]) => {
       const ordered = orderBibleVersions(v)
-      setVersions(ordered)
-      setActive(pickDefaultBibleVersion(ordered, settings?.defaultVersion)?.id ?? null)
+      const visible = filterVisibleBibleVersions(ordered, settings?.visibleBibleVersionCodes, settings?.defaultVersion)
+      setVersions(visible)
+      setActive(pickDefaultBibleVersion(visible, settings?.defaultVersion)?.id ?? null)
     })
-    api.deroule.current().then(setDeroule)
+    refreshDeroule()
   }, [])
+
+  useEffect(() => {
+    void api.media.list('Tous').then((media) => {
+      setFonds(media.filter((item) => item.type === 'image' || item.type === 'video'))
+    }).catch(() => setFonds([]))
+  }, [])
+
+  useEffect(() => {
+    if (!contextMenu && !keywordContextMenu) return undefined
+    const close = (): void => {
+      setContextMenu(null)
+      setKeywordContextMenu(null)
+    }
+    const closeOnEscape = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') close()
+    }
+    window.addEventListener('click', close)
+    window.addEventListener('resize', close)
+    window.addEventListener('scroll', close, true)
+    window.addEventListener('keydown', closeOnEscape)
+    return () => {
+      window.removeEventListener('click', close)
+      window.removeEventListener('resize', close)
+      window.removeEventListener('scroll', close, true)
+      window.removeEventListener('keydown', closeOnEscape)
+    }
+  }, [contextMenu, keywordContextMenu])
 
   useEffect(() => {
     if (mode !== 'search') return
@@ -91,21 +218,120 @@ export default function BibleScreen({ stage }: { stage: Stage }): JSX.Element {
     const title = `${reference} · ${code}`
     stage.go({ kind: 'verse', text, reference: title }, { title, text })
   }
+  const keywordResultKey = (result: VerseResult): string => `${result.reference}::${result.versionCode}`
+  const keywordResultTitle = (result: VerseResult): string => `${result.reference} · ${result.versionCode}`
+  const previewKeywordResult = (result: VerseResult): void => {
+    const title = keywordResultTitle(result)
+    stage.preview({ title, text: result.text }, { kind: 'verse', text: result.text, reference: title })
+  }
+  const projectKeywordResult = (result: VerseResult): void => {
+    const title = keywordResultTitle(result)
+    stage.go({ kind: 'verse', text: result.text, reference: title }, { title, text: result.text })
+  }
+  const scheduleKeywordPreview = (result: VerseResult): void => {
+    clearKeywordPreviewTimer()
+    keywordPreviewTimer.current = window.setTimeout(() => {
+      keywordPreviewTimer.current = null
+      previewKeywordResult(result)
+    }, 180)
+  }
+  const activateKeywordProjection = (result: VerseResult): void => {
+    clearKeywordPreviewTimer()
+    projectKeywordResult(result)
+  }
+  const compareKeywordResult = (result: VerseResult): void => {
+    clearKeywordPreviewTimer()
+    setQuery(result.reference)
+    setMode('compare')
+  }
+  const browseKeywordChapter = (result: VerseResult): void => {
+    setBrowseTarget({ book: result.book, chapter: result.chapter, verse: result.verse, key: ++browseTargetSeq.current })
+    setMode('browse')
+  }
+  const openKeywordContextMenu = (result: VerseResult) => (event: MouseEvent): void => {
+    event.preventDefault()
+    clearKeywordPreviewTimer()
+    setContextMenu(null)
+    const width = 230
+    const height = 270
+    setKeywordContextMenu({
+      id: keywordResultKey(result),
+      x: Math.max(8, Math.min(event.clientX, window.innerWidth - width - 8)),
+      y: Math.max(8, Math.min(event.clientY, window.innerHeight - height - 8))
+    })
+  }
 
   // Versets d'un même chapitre (référence type "Jean 3:16-19" ou "Jean 3:16;18;20") → projection groupée possible.
   const multi =
     results.length > 1 && results.every((r) => r.book === results[0].book && r.chapter === results[0].chapter)
-  const groupRef = multi ? `${results[0].book} ${results[0].chapter}:${refRange(results.map((r) => r.verse))} · ${results[0].versionCode}` : ''
-  const groupVerses = multi ? results.map((r) => ({ n: r.verse, text: r.text })) : []
-  const groupText = multi ? results.map((r) => `${sup(r.verse)} ${r.text}`).join(' ') : '' // repli texte
-  const groupLabel = multi ? `${results[0].book} ${results[0].chapter}:${refRange(results.map((r) => r.verse))} (${results[0].versionCode})` : ''
-  const visibleResults = results.slice(0, MAX_RENDERED_RESULTS)
-  const hiddenResultCount = Math.max(0, results.length - visibleResults.length)
+  const groupResults = multi ? [...results].sort((a, b) => a.verse - b.verse) : []
+  const multiReference = searchKind === 'reference' && multi
+  const refGroupKey = multiReference ? groupResults.map((r) => `${r.reference}:${r.verse}`).join('|') : ''
+
+  useEffect(() => {
+    if (multiReference) setRefSelection(new Set(groupResults.map((r) => r.verse)))
+    else setRefSelection(new Set())
+    setRefAnchor(null)
+  }, [multiReference, refGroupKey])
+
+  const selectedGroupResults = multiReference ? groupResults.filter((r) => refSelection.has(r.verse)) : []
+  const selectedGroupRef = selectedGroupResults.length
+    ? `${selectedGroupResults[0].book} ${selectedGroupResults[0].chapter}:${refRange(selectedGroupResults.map((r) => r.verse))} · ${selectedGroupResults[0].versionCode}`
+    : ''
+  const selectedGroupVerses = selectedGroupResults.map((r) => ({ n: r.verse, text: r.text }))
+  const selectedGroupText = selectedGroupResults.map((r) => `${sup(r.verse)} ${r.text}`).join(' ')
+  const selectedGroupLabel = selectedGroupResults.length
+    ? `${selectedGroupResults[0].book} ${selectedGroupResults[0].chapter}:${refRange(selectedGroupResults.map((r) => r.verse))} (${selectedGroupResults[0].versionCode})`
+    : ''
+  const keywordResults = searchKind === 'keywords'
+    ? [...results]
+        .filter((r) => (r.score ?? 0) >= MIN_KEYWORD_SCORE)
+        .sort((a, b) =>
+          (b.score ?? 0) - (a.score ?? 0) ||
+          a.book.localeCompare(b.book, 'fr') ||
+          a.chapter - b.chapter ||
+          a.verse - b.verse
+        )
+    : []
+  const rankedResults = searchKind === 'keywords' ? keywordResults : results
+  const visibleResults = rankedResults.slice(0, MAX_RENDERED_RESULTS)
+  const hiddenResultCount = Math.max(0, rankedResults.length - visibleResults.length)
+  const filteredKeywordCount = searchKind === 'keywords' ? Math.max(0, results.length - keywordResults.length) : 0
+  const hasRenderableResults = searchKind === 'keywords' ? keywordResults.length > 0 : results.length > 0
   const words = keywordWordCount(query.trim())
   const searchReady = searchKind === 'reference' ? hasReferenceSignal(query.trim()) : words >= MIN_KEYWORD_WORDS
   const searchPlaceholder = searchKind === 'reference'
     ? 'Jean 3:16 · Jean 3v16 · Jean 3:17-19 · Psaumes 23'
-    : 'Recherche par mots-clés : au moins 7 mots…'
+    : 'Recherche par mots-clés : au moins 3 mots…'
+
+  const searchModeLabel = searchKind === 'reference' ? 'Référence' : 'Mots-clés'
+  const searchModeIcon = searchKind === 'reference' ? 'ti-book' : 'ti-key'
+  const searchModeTitle = searchKind === 'reference'
+    ? 'Mode référence actif. Cliquer pour passer aux mots-clés.'
+    : 'Mode mots-clés actif. Cliquer pour revenir aux références.'
+  const toggleSearchKind = (): void => setSearchKind((kind) => (kind === 'reference' ? 'keywords' : 'reference'))
+  const chooseReferenceVerse = (verse: number, shift: boolean): void => {
+    if (!multiReference) return
+    setRefSelection((current) => {
+      if (shift && refAnchor != null) {
+        const ai = groupResults.findIndex((r) => r.verse === refAnchor)
+        const bi = groupResults.findIndex((r) => r.verse === verse)
+        if (ai >= 0 && bi >= 0) {
+          const [lo, hi] = ai < bi ? [ai, bi] : [bi, ai]
+          return new Set(groupResults.slice(lo, hi + 1).map((r) => r.verse))
+        }
+      }
+      const next = new Set(current)
+      if (next.has(verse)) next.delete(verse)
+      else next.add(verse)
+      return next
+    })
+    setRefAnchor(verse)
+  }
+  const menuItem = contextMenu ? deroule.find((item) => item.id === contextMenu.id) : null
+  const menuIndex = menuItem ? deroule.findIndex((item) => item.id === menuItem.id) : -1
+  const menuCanEdit = menuItem?.payload?.kind === 'verse' || menuItem?.payload?.kind === 'song'
+  const keywordMenuItem = keywordContextMenu ? visibleResults.find((item) => keywordResultKey(item) === keywordContextMenu.id) : null
 
   return (
     <div className="bible-screen">
@@ -123,7 +349,7 @@ export default function BibleScreen({ stage }: { stage: Stage }): JSX.Element {
       </div>
 
       {mode === 'browse' ? (
-        active != null && <BibleBrowser versionId={active} stage={stage} />
+        active != null && <BibleBrowser versionId={active} stage={stage} initialTarget={browseTarget} />
       ) : mode === 'compare' ? (
         <div className="card">
           <div className="ch"><i className="ti ti-columns" /> {t('bible.compareTitle')}</div>
@@ -152,12 +378,11 @@ export default function BibleScreen({ stage }: { stage: Stage }): JSX.Element {
         <div className="grid2">
           <div className="card">
             <div className="ch"><i className="ti ti-search" /> {t('bible.searchTitle')}</div>
-            <div className="search-mode seg" role="tablist" aria-label="Mode de recherche biblique">
-              <button type="button" className={searchKind === 'reference' ? 'on' : ''} onClick={() => setSearchKind('reference')}><i className="ti ti-book" /> Référence</button>
-              <button type="button" className={searchKind === 'keywords' ? 'on' : ''} onClick={() => setSearchKind('keywords')}><i className="ti ti-key" /> Mots-clés</button>
-            </div>
-            <div className="search">
-              <i className="ti ti-search" />
+            <div className="search bible-search-field">
+              <button type="button" className={`search-mode-toggle ${searchKind}`} aria-label={searchModeTitle} aria-pressed={searchKind === 'keywords'} title={searchModeTitle} onClick={toggleSearchKind}>
+                <i className={`ti ${searchModeIcon}`} />
+                <span>{searchModeLabel}</span>
+              </button>
               <input autoFocus value={query} list={searchKind === 'reference' ? 'bible-reference-suggestions' : undefined} placeholder={searchPlaceholder} onChange={(e) => setQuery(e.target.value)} />
               <datalist id="bible-reference-suggestions">
                 <option value="Jean 3v16" />
@@ -184,19 +409,90 @@ export default function BibleScreen({ stage }: { stage: Stage }): JSX.Element {
               <div className="hintline">Mode référence : plages (<code>3:17-19</code>), listes (<code>3:16;18;20</code>) et format <code>Jean 3v16</code> pris en charge.</div>
             )}
 
-            {multi && (
-              <div className="res group">
-                <div className="r">{groupRef} <span className="badge">{results.length} versets</span></div>
-                <div className="acts">
-                  <button className="btn icon-only" title="Aperçu groupé" aria-label="Aperçu groupé" onClick={() => stage.preview({ title: groupRef, text: groupText, verses: groupVerses }, { kind: 'verse', text: groupText, reference: groupRef, verses: groupVerses })}><i className="ti ti-eye" /></button>
-                  <button className="btn icon-only" title="Ajouter au déroulé" aria-label="Ajouter au déroulé" onClick={() => addDer(groupLabel, { kind: 'verse', text: groupText, reference: groupRef, verses: groupVerses })}><i className="ti ti-list-check" /></button>
-                  <button className="btn primary icon-only" title={`Projeter les ${results.length} versets`} aria-label={`Projeter les ${results.length} versets`} onClick={() => stage.go({ kind: 'verse', text: groupText, reference: groupRef, verses: groupVerses }, { title: groupRef, text: groupText, verses: groupVerses })}><i className="ti ti-device-tv" /></button>
+            {searching || !searchReady ? null : !hasRenderableResults ? (
+              <div className="empty">
+                {searchKind === 'keywords' && results.length > 0
+                  ? `Aucun résultat avec un score d'au moins ${MIN_KEYWORD_SCORE} %.`
+                  : t('bible.noResults')}
+              </div>
+            ) : multiReference ? (
+              <div className="ref-results">
+                <div className="bch"><i className="ti ti-book-2" /> {groupResults[0].book} {groupResults[0].chapter}</div>
+                <div className="selbar">
+                  {flash ? (
+                    <span className="flash"><i className="ti ti-check" /> {flash}</span>
+                  ) : (
+                    <>
+                      <span className="selcount">
+                        <b>{selectedGroupResults.length}</b> verset{selectedGroupResults.length > 1 ? 's' : ''}
+                        {selectedGroupResults.length ? ` · ${refRange(selectedGroupResults.map((r) => r.verse))}` : ' sélectionné'}
+                      </span>
+                      <span className="selacts">
+                        <button className="btn icon-only" title="Aperçu de la sélection" aria-label="Aperçu de la sélection" disabled={!selectedGroupResults.length} onClick={() => stage.preview({ title: selectedGroupRef, text: selectedGroupText, verses: selectedGroupVerses }, { kind: 'verse', text: selectedGroupText, reference: selectedGroupRef, verses: selectedGroupVerses })}><i className="ti ti-eye" /></button>
+                        <button className="btn icon-only" title="Ajouter la sélection au déroulé" aria-label="Ajouter la sélection au déroulé" disabled={!selectedGroupResults.length} onClick={() => addDer(selectedGroupLabel, { kind: 'verse', text: selectedGroupText, reference: selectedGroupRef, verses: selectedGroupVerses })}><i className="ti ti-list-check" /></button>
+                        <button className="btn primary icon-only" title={`Projeter les ${selectedGroupResults.length} versets sélectionnés`} aria-label={`Projeter les ${selectedGroupResults.length} versets sélectionnés`} disabled={!selectedGroupResults.length} onClick={() => stage.go({ kind: 'verse', text: selectedGroupText, reference: selectedGroupRef, verses: selectedGroupVerses }, { title: selectedGroupRef, text: selectedGroupText, verses: selectedGroupVerses })}><i className="ti ti-device-tv" /></button>
+                      </span>
+                    </>
+                  )}
+                </div>
+                <div className="chapterread" role="listbox" aria-multiselectable="true">
+                  {groupResults.map((r) => {
+                    const title = `${r.reference} · ${r.versionCode}`
+                    return (
+                      <p
+                        key={`${r.reference}-${r.verse}`}
+                        role="option"
+                        className={`vline${refSelection.has(r.verse) ? ' on' : ''}`}
+                        title="Clic pour sélectionner/désélectionner · double-clic pour projeter ce verset"
+                        aria-selected={refSelection.has(r.verse)}
+                        onClick={(e) => chooseReferenceVerse(r.verse, e.shiftKey)}
+                        onDoubleClick={() => stage.go({ kind: 'verse', text: r.text, reference: title }, { title, text: r.text })}
+                      >
+                        <span className="vn">{r.verse}</span> {r.text}
+                      </p>
+                    )
+                  })}
                 </div>
               </div>
-            )}
-
-            {searching || !searchReady ? null : results.length === 0 ? (
-              <div className="empty">{t('bible.noResults')}</div>
+            ) : searchKind === 'keywords' ? (
+              <div className="ref-results keyword-results">
+                <div className="bch"><i className="ti ti-list-search" /> Résultats mots-clés</div>
+                <div className="selbar">
+                  <span className="selcount">
+                    <b>{keywordResults.length}</b> résultat{keywordResults.length > 1 ? 's' : ''} · score ≥ {MIN_KEYWORD_SCORE} %
+                  </span>
+                  <span className="hint">Du score le plus élevé au plus bas.</span>
+                </div>
+                <div className="chapterread" role="list">
+                  {visibleResults.map((r, i) => {
+                    const score = Math.round(r.score ?? 0)
+                    return (
+                      <div
+                        key={`${r.reference}-${i}`}
+                        className="vline keyword-hit on"
+                        role="group"
+                        aria-label={`${r.reference} · score ${score}%`}
+                        onContextMenu={openKeywordContextMenu(r)}
+                      >
+                        <button
+                          type="button"
+                          className="keyword-hit-main"
+                          title="Aperçu · double-clic pour projeter"
+                          onClick={() => scheduleKeywordPreview(r)}
+                          onDoubleClick={() => activateKeywordProjection(r)}
+                        >
+                          <span className="keyword-meta">
+                            <span className="vn">{r.verse}</span>
+                            <span className="keyword-ref">{r.reference}</span>
+                          </span>
+                          <span className="keyword-text">{r.text}</span>
+                          <span className="keyword-score">{score}%</span>
+                        </button>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
             ) : (
               visibleResults.map((r, i) => {
                 const title = `${r.reference} · ${r.versionCode}`
@@ -216,21 +512,111 @@ export default function BibleScreen({ stage }: { stage: Stage }): JSX.Element {
                 )
               })
             )}
-            {hiddenResultCount > 0 && (
+            {!multiReference && hiddenResultCount > 0 && (
               <div className="hintline">Résultats limités à {visibleResults.length} lignes affichées pour garder l’interface fluide.</div>
+            )}
+            {filteredKeywordCount > 0 && (
+              <div className="hintline">{filteredKeywordCount} résultat{filteredKeywordCount > 1 ? 's' : ''} sous {MIN_KEYWORD_SCORE} % masqué{filteredKeywordCount > 1 ? 's' : ''}.</div>
+            )}
+            {keywordContextMenu && keywordMenuItem && (
+              <div
+                className="deroule-context-menu keyword-context-menu"
+                style={{ left: keywordContextMenu.x, top: keywordContextMenu.y }}
+                role="menu"
+                aria-label={`Actions pour ${keywordResultTitle(keywordMenuItem)}`}
+                onClick={(event) => event.stopPropagation()}
+                onContextMenu={(event) => event.preventDefault()}
+              >
+                <div className="ctx-title" title={keywordResultTitle(keywordMenuItem)}>{keywordResultTitle(keywordMenuItem)}</div>
+                <button role="menuitem" onClick={() => runContextAction(() => previewKeywordResult(keywordMenuItem))}><i className="ti ti-eye" /> Aperçu</button>
+                <button role="menuitem" className="primary" onClick={() => runContextAction(() => projectKeywordResult(keywordMenuItem))}><i className="ti ti-device-tv" /> Projeter</button>
+                <button role="menuitem" onClick={() => runContextAction(() => browseKeywordChapter(keywordMenuItem))}><i className="ti ti-book-2" /> Parcourir le chapitre</button>
+                <button role="menuitem" onClick={() => runContextAction(() => compareKeywordResult(keywordMenuItem))}><i className="ti ti-columns" /> Comparer</button>
+                <button role="menuitem" onClick={() => runContextAction(() => addDer(`${keywordMenuItem.reference} (${keywordMenuItem.versionCode})`, { kind: 'verse', text: keywordMenuItem.text, reference: keywordResultTitle(keywordMenuItem) }))}><i className="ti ti-list-check" /> Ajouter au déroulé</button>
+              </div>
             )}
           </div>
 
-          <div className="card">
-            <div className="ch"><i className="ti ti-list-check" /> {t('bible.serviceList')}</div>
+          <div className="card deroule-card bible-deroule-card">
+            <div className="ch deroule-head">
+              <span className="ch-main"><i className="ti ti-list-check" /> {t('bible.serviceList')}</span>
+              <span className="deroule-count" title="Nombre d'éléments">{deroule.length}</span>
+              <span className="ch-r">
+                <button className="btn primary" onClick={() => deroule[0] && projectServiceItem(deroule[0])} disabled={deroule.length === 0}><i className="ti ti-device-tv" /> {t('btn.project')}</button>
+              </span>
+            </div>
             {deroule.length === 0 ? (
               <div className="empty">Aucun déroulé. Crée-le dans l'onglet Déroulé.</div>
             ) : (
-              deroule.slice(0, 6).map((d) => (
-                <div className="row clk" key={d.id} style={{ cursor: 'pointer' }} title="Projeter cet élément" onClick={() => projectDerouleItem(d, stage)}>
-                  <span className="n">{d.order}</span><i className="ti ti-point" /> {d.label}{d.duration && <span className="meta">{d.duration}</span>}
+              <div className="dlist">
+                {deroule.map((d) => (
+                  <Fragment key={d.id}>
+                    <button
+                      className={`drow bible-deroule-row${activeDerouleId === d.id ? ' on' : ''}`}
+                      title={`Projeter : ${d.label}`}
+                      aria-current={activeDerouleId === d.id ? 'true' : undefined}
+                      onClick={() => projectServiceItem(d)}
+                      onContextMenu={openServiceContextMenu(d)}
+                    >
+                      <i className="ti ti-grip-vertical grip" aria-hidden="true" />
+                      <span className="n">{d.order}</span>
+                      <span className="lab">
+                        <i className={`ti ${DEROULE_ICON[d.type]}`} />
+                        <span>{d.label}</span>
+                      </span>
+                      {d.duration && <span className="dur">{d.duration}</span>}
+                      <span className="ord">
+                        <span className={`iconbtn${d.background ? ' on' : ''}`} aria-hidden="true"><i className="ti ti-device-tv" /></span>
+                      </span>
+                    </button>
+                    {bgPickFor === d.id && (
+                      <div className="bgrow">
+                        <button className={`bgmini none${!d.background ? ' on' : ''}`} onClick={() => setServiceItemBg(d, null)} title="Aucun fond propre"><i className="ti ti-ban" /></button>
+                        {fonds.map((media) => (
+                          <button key={media.id} className={`bgmini${d.background?.src === media.src ? ' on' : ''}`} onClick={() => setServiceItemBg(d, media)} title={media.title}>
+                            {media.type === 'video' ? <video src={media.src} poster={media.poster} muted preload="metadata" /> : <img src={media.src} alt={media.title} />}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </Fragment>
+                ))}
+              </div>
+            )}
+            {contextMenu && menuItem && (
+              <div
+                className="deroule-context-menu"
+                style={{ left: contextMenu.x, top: contextMenu.y }}
+                role="menu"
+                aria-label={`Actions pour ${menuItem.label}`}
+                onClick={(event) => event.stopPropagation()}
+                onContextMenu={(event) => event.preventDefault()}
+              >
+                <div className="ctx-title" title={menuItem.label}>{menuItem.label}</div>
+                <button role="menuitem" onClick={() => runContextAction(() => previewServiceItem(menuItem))}><i className="ti ti-eye" /> Aperçu</button>
+                <button role="menuitem" className="primary" onClick={() => runContextAction(() => projectServiceItem(menuItem))}><i className="ti ti-device-tv" /> Projeter</button>
+                <div className="ctx-select-row">
+                  <label htmlFor={`bible-deroule-per-page-${menuItem.id}`}><i className="ti ti-layout-rows" /> Versets/page</label>
+                  <select
+                    id={`bible-deroule-per-page-${menuItem.id}`}
+                    value={String(perPage)}
+                    onChange={(event) => onPerPageChange(event.target.value === 'auto' ? 'auto' : Number(event.target.value))}
+                    aria-label="Versets par page"
+                  >
+                    {PER_PAGE_OPTIONS.map((value) => (
+                      <option key={String(value)} value={value}>{value === 'auto' ? 'Auto' : `${value}/page`}</option>
+                    ))}
+                  </select>
                 </div>
-              ))
+                <button role="menuitem" disabled={!menuCanEdit} onClick={() => runContextAction(() => editServiceItem(menuItem))}><i className="ti ti-highlight" /> Éditer l'emphase</button>
+                <button role="menuitem" onClick={() => runContextAction(() => setBgPickFor(bgPickFor === menuItem.id ? null : menuItem.id))}><i className="ti ti-photo" /> Fond propre</button>
+                <div className="ctx-sep" />
+                <button role="menuitem" onClick={() => runContextAction(() => duplicateServiceItem(menuItem))}><i className="ti ti-copy" /> Dupliquer</button>
+                <button role="menuitem" disabled={menuIndex <= 0} onClick={() => runContextAction(() => moveServiceItem(menuIndex, -1))}><i className="ti ti-chevron-up" /> Monter</button>
+                <button role="menuitem" disabled={menuIndex < 0 || menuIndex >= deroule.length - 1} onClick={() => runContextAction(() => moveServiceItem(menuIndex, 1))}><i className="ti ti-chevron-down" /> Descendre</button>
+                <div className="ctx-sep" />
+                <button role="menuitem" className="danger" onClick={() => runContextAction(() => removeServiceItem(menuItem.id))}><i className="ti ti-trash" /> Supprimer</button>
+              </div>
             )}
           </div>
         </div>

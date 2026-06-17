@@ -3,3 +3,8 @@ export function formatDuration(seconds: number): string {
   const s = Math.floor(Math.abs(seconds))
   return `${seconds < 0 ? '-' : ''}${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`
 }
+
+/** Reference affichee sur scene : "Jean 3:10-11 · LSG · 2/4" -> "Jean 3:10-11". */
+export function stageReference(reference: string): string {
+  return reference.split(/\s*(?:·|Â·)\s*/)[0]?.trim() ?? reference.trim()
+}

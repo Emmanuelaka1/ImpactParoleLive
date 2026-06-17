@@ -24,6 +24,26 @@ export interface Stage {
   loadForEdit: (payload: ProjectionPayload, derouleId: number) => void
 }
 
+function slideFromDerouleItem(d: DerouleItem): { payload: ProjectionPayload; slide: Slide } {
+  const p = d.payload
+  if (p) {
+    const slide: Slide =
+      p.kind === 'verse'
+        ? { title: p.reference, text: p.text, verses: p.verses, emphasis: p.emphasis, emphasisColor: p.emphasisColor }
+        : p.kind === 'song'
+          ? { title: p.title, text: p.text, emphasis: p.emphasis, emphasisColor: p.emphasisColor }
+          : { title: d.label, text: 'text' in p ? p.text : d.label }
+    return { payload: p, slide }
+  }
+  if (d.type === 'black') return { payload: { kind: 'black' }, slide: { title: 'Écran noir', text: '' } }
+  return { payload: { kind: 'text', text: d.label }, slide: { title: 'Déroulé', text: d.label } }
+}
+
+export function previewDerouleItem(d: DerouleItem, stage: Stage): void {
+  const { payload, slide } = slideFromDerouleItem(d)
+  stage.preview(slide, payload)
+}
+
 /** Projette un élément du déroulé (rejoue son contenu exact si mémorisé). Partagé par tous les écrans. */
 export function projectDerouleItem(d: DerouleItem, stage: Stage): void {
   // Fond propre à l'élément (surcharge le fond global) ; sinon on laisse le fond courant.

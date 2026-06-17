@@ -5,8 +5,26 @@ import { refRange } from '@/lib/verses'
 import { addToDeroule } from '@/lib/deroule'
 import type { Slide, Stage } from '../stage'
 
+export interface BibleBrowseTarget {
+  book: string
+  chapter: number
+  verse?: number
+  key: number
+}
+
+const normalizeBookName = (value: string): string =>
+  value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim()
+
 /** Navigateur livre → chapitre → versets, avec sélection multiple (clavier + souris). */
-export default function BibleBrowser({ versionId, stage }: { versionId: number; stage: Stage }): JSX.Element {
+export default function BibleBrowser({
+  versionId,
+  stage,
+  initialTarget = null
+}: {
+  versionId: number
+  stage: Stage
+  initialTarget?: BibleBrowseTarget | null
+}): JSX.Element {
   const [books, setBooks] = useState<BibleBook[]>([])
   const [bookId, setBookId] = useState<number | null>(null)
   const [chapter, setChapter] = useState<number | null>(null)
@@ -29,6 +47,17 @@ export default function BibleBrowser({ versionId, stage }: { versionId: number; 
     setSel(new Set())
   }, [versionId])
 
+  const book = useMemo(() => books.find((b) => b.id === bookId) ?? null, [books, bookId])
+
+  useEffect(() => {
+    if (!initialTarget || !books.length) return
+    const targetBook = normalizeBookName(initialTarget.book)
+    const nextBook = books.find((b) => normalizeBookName(b.name) === targetBook)
+    if (!nextBook) return
+    setBookId(nextBook.id)
+    setChapter(Math.min(nextBook.chapters, Math.max(1, initialTarget.chapter)))
+  }, [books, initialTarget?.book, initialTarget?.chapter, initialTarget?.key])
+
   useEffect(() => {
     if (bookId == null || chapter == null) {
       setVerses([])
@@ -37,15 +66,23 @@ export default function BibleBrowser({ versionId, stage }: { versionId: number; 
     }
     api.bible.chapterVerses(versionId, bookId, chapter).then((v) => {
       setVerses(v)
-      setSel(new Set())
-      setAnchor(null)
-      setCursor(null)
+      const targetVerse: number | null =
+        initialTarget &&
+        book &&
+        typeof initialTarget.verse === 'number' &&
+        normalizeBookName(initialTarget.book) === normalizeBookName(book.name) &&
+        initialTarget.chapter === chapter &&
+        v.some((row) => row.verse === initialTarget.verse)
+          ? initialTarget.verse
+          : null
+      setSel(targetVerse ? new Set([targetVerse]) : new Set())
+      setAnchor(targetVerse)
+      setCursor(targetVerse)
       // focus la grille pour activer tout de suite les raccourcis clavier
       requestAnimationFrame(() => gridRef.current?.focus({ preventScroll: true }))
     })
-  }, [versionId, bookId, chapter])
+  }, [versionId, bookId, chapter, book, initialTarget?.book, initialTarget?.chapter, initialTarget?.verse, initialTarget?.key])
 
-  const book = useMemo(() => books.find((b) => b.id === bookId) ?? null, [books, bookId])
   const idxOf = (n: number): number => verses.findIndex((v) => v.verse === n)
 
   /** Sélection unifiée d'un verset (avec modificateurs Maj / Ctrl-Cmd). */

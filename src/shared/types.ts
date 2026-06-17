@@ -158,6 +158,7 @@ export interface AppSettingsView {
   appLanguage: string
   bibleLanguage: string
   defaultVersion: string
+  visibleBibleVersionCodes?: string[]
   theme: string
   projectionScreen: string
   returnScreen: string | null
@@ -166,6 +167,7 @@ export interface AppSettingsView {
   defaultProjectionScrim: number
   defaultReturnBackgroundId: number | null
   defaultReturnScrim: number
+  verseLineBreak: boolean
 }
 
 /** Décompteur affiché sur l'écran de retour pasteur (§4.3). text vide = masquer. */
@@ -191,7 +193,7 @@ export interface VideoControl {
 
 export type ProjectionPayload =
   // emphasis = clés de position "<verset>:<index-mot>" (insensible à la pagination) ; emphasisColor = couleur du surlignage
-  | { kind: 'verse'; text: string; reference: string; emphasis?: string[]; emphasisColor?: string; verses?: VerseLine[] }
+  | { kind: 'verse'; text: string; reference: string; emphasis?: string[]; emphasisColor?: string; verses?: VerseLine[]; verseLineBreak?: boolean }
   | { kind: 'song'; text: string; title: string; emphasis?: string[]; emphasisColor?: string }
   | { kind: 'image'; label: string; color?: string; src?: string; mediaType?: 'image' | 'video'; poster?: string }
   | { kind: 'timer'; text: string; label?: string }

@@ -20,6 +20,7 @@ import type {
   AppSettingsView,
   CurrentService
 } from '../shared/types'
+import { BIBLE_VERSION_CATALOG, BUNDLED_BIBLE_CODES } from '../shared/bibleCatalog'
 
 /** Verset au format d'import : { osis: "JHN", chapter, verse, text }. */
 export interface ImportVerse {
@@ -37,6 +38,10 @@ const MEDIA_COLORS: Record<string, string> = {
 
 let db: DatabaseSync
 let dbFile = ''
+
+const VERSION_ORDER_SQL = BIBLE_VERSION_CATALOG
+  .map((v, i) => `WHEN '${v.code.replace(/'/g, "''")}' THEN ${i}`)
+  .join('\n                  ')
 
 export function getDbPath(): string {
   return dbFile
@@ -80,6 +85,7 @@ export function initDb(): DatabaseSync {
     }
   }
   migrate()
+  ensureBibleVersionCatalog()
   seedBundledBibles()
   return db
 }
@@ -97,6 +103,8 @@ function migrate(): void {
   if (!aset.some((c) => c.name === 'default_return_scrim')) db.exec('ALTER TABLE app_settings ADD COLUMN default_return_scrim REAL NOT NULL DEFAULT 0.45')
   if (!aset.some((c) => c.name === 'projection_display_id')) db.exec('ALTER TABLE app_settings ADD COLUMN projection_display_id TEXT')
   if (!aset.some((c) => c.name === 'return_display_id')) db.exec('ALTER TABLE app_settings ADD COLUMN return_display_id TEXT')
+  if (!aset.some((c) => c.name === 'visible_bible_version_codes')) db.exec('ALTER TABLE app_settings ADD COLUMN visible_bible_version_codes TEXT')
+  if (!aset.some((c) => c.name === 'verse_line_break')) db.exec('ALTER TABLE app_settings ADD COLUMN verse_line_break INTEGER NOT NULL DEFAULT 0')
   // Recueils de chants (ajoutés après coup → bases antérieures)
   db.exec(`
     CREATE TABLE IF NOT EXISTS song_collections (
@@ -112,7 +120,44 @@ function migrate(): void {
 }
 
 /** Versions du domaine public livrées avec l'application (cf. dossier `bibles/`). */
-const BUNDLED_BIBLES = ['LSG', 'DRB', 'OST', 'FMAR', 'KJV', 'WEB', 'ASV']
+const BUNDLED_BIBLES = BUNDLED_BIBLE_CODES
+
+/** Ajoute/met à jour les versions connues sans injecter de textes non fournis. */
+function ensureBibleVersionCatalog(): void {
+  const existing = db.prepare('SELECT id FROM bible_versions').all() as unknown as { id: number }[]
+  let nextId = existing.reduce((max, row) => Math.max(max, row.id), 0) + 1
+  const find = db.prepare('SELECT id FROM bible_versions WHERE code = ?')
+  const insert = db.prepare(
+    `INSERT INTO bible_versions
+       (id, name, code, language, license_type, access_mode, copyright, is_active, is_default)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)`
+  )
+  const update = db.prepare(
+    `UPDATE bible_versions
+     SET name = ?, language = ?, license_type = ?, access_mode = ?, copyright = ?, is_active = 1
+     WHERE code = ?`
+  )
+
+  txn(() => {
+    for (const version of BIBLE_VERSION_CATALOG) {
+      const row = find.get(version.code) as { id: number } | undefined
+      if (row) {
+        update.run(version.name, version.language, version.licenseType, version.accessMode, version.copyright, version.code)
+      } else {
+        insert.run(
+          nextId++,
+          version.name,
+          version.code,
+          version.language,
+          version.licenseType,
+          version.accessMode,
+          version.copyright,
+          version.code === 'LSG' ? 1 : 0
+        )
+      }
+    }
+  })
+}
 
 /**
  * Importe les Bibles du domaine public embarquées si elles ne sont pas déjà chargées.
@@ -149,13 +194,7 @@ export function listVersions(): BibleVersion[] {
        FROM bible_versions
        WHERE is_active = 1
        ORDER BY CASE code
-                  WHEN 'LSG' THEN 0
-                  WHEN 'DRB' THEN 1
-                  WHEN 'OST' THEN 2
-                  WHEN 'FMAR' THEN 3
-                  WHEN 'KJV' THEN 4
-                  WHEN 'WEB' THEN 5
-                  WHEN 'ASV' THEN 6
+                  ${VERSION_ORDER_SQL}
                   ELSE 50
                 END,
                 language DESC,
@@ -169,6 +208,39 @@ function defaultVersionId(): number {
     | { id: number | null }
     | undefined
   return row?.id ?? 1
+}
+
+function parseVisibleBibleVersionCodes(value: string | null | undefined): string[] | undefined {
+  if (!value) return undefined
+  try {
+    const parsed = JSON.parse(value) as unknown
+    if (!Array.isArray(parsed)) return undefined
+    const seen = new Set<string>()
+    const codes = parsed
+      .filter((code): code is string => typeof code === 'string')
+      .map((code) => code.trim())
+      .filter((code) => {
+        if (!code || seen.has(code)) return false
+        seen.add(code)
+        return true
+      })
+    return codes.length ? codes : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function encodeVisibleBibleVersionCodes(codes: string[] | undefined, defaultCode: string): string | null {
+  if (!Array.isArray(codes)) return null
+  const knownRows = db.prepare('SELECT code FROM bible_versions WHERE is_active = 1').all() as unknown as { code: string }[]
+  const known = new Set(knownRows.map((row) => row.code))
+  const selected = new Set<string>()
+  for (const code of codes) {
+    const value = code.trim()
+    if (known.has(value)) selected.add(value)
+  }
+  if (defaultCode && known.has(defaultCode)) selected.add(defaultCode)
+  return selected.size ? JSON.stringify([...selected]) : null
 }
 
 function normalize(s: string): string {
@@ -202,6 +274,11 @@ interface Row {
   score?: number
 }
 
+interface VerseRowidBounds {
+  minId: number
+  maxId: number
+}
+
 const toResult = (r: Row): VerseResult => ({
   reference: `${r.book} ${r.chapter}:${r.verse}`,
   versionCode: r.code,
@@ -211,6 +288,13 @@ const toResult = (r: Row): VerseResult => ({
   verse: r.verse,
   score: r.score
 })
+
+function verseRowidBounds(versionId: number): VerseRowidBounds | null {
+  const row = db
+    .prepare('SELECT MIN(id) AS minId, MAX(id) AS maxId FROM bible_verses WHERE version_id = ?')
+    .get(versionId) as { minId: number | null; maxId: number | null } | undefined
+  return typeof row?.minId === 'number' && typeof row.maxId === 'number' ? { minId: row.minId, maxId: row.maxId } : null
+}
 
 function scoreSearchRows(rows: (Row & { rank: number })[]): VerseResult[] {
   if (!rows.length) return []
@@ -395,24 +479,32 @@ export function searchVerses(query: string, versionId?: number): VerseResult[] {
 
   const match = ftsQuery(tokens)
   // Préfixe uniquement le dernier mot : frappe progressive sans exploser le coût FTS sur les mots déjà stables.
+  const bounds = verseRowidBounds(vId)
 
-  try {
-    const rows = db
-      .prepare(
-        `SELECT v.chapter, v.verse, v.text, b.name AS book, ver.code AS code,
-                bm25(bible_verses_fts) AS rank
-         FROM bible_verses_fts f
-         JOIN bible_verses v ON v.id = f.rowid
-         JOIN bible_books b ON b.id = v.book_id
-         JOIN bible_versions ver ON ver.id = v.version_id
-         WHERE bible_verses_fts MATCH ? AND v.version_id = ?
-         ORDER BY rank LIMIT ${SEARCH_RESULT_LIMIT}`
-      )
-      .all(match, vId) as unknown as (Row & { rank: number })[]
-    const byFts = scoreSearchRows(rows)
-    if (byFts.length) return byFts
-  } catch (e) {
-    console.warn('[bible] recherche FTS ignorée :', e)
+  if (bounds) {
+    try {
+      const rows = db
+        .prepare(
+          `WITH hits AS (
+             SELECT rowid, bm25(bible_verses_fts) AS rank
+             FROM bible_verses_fts
+             WHERE bible_verses_fts MATCH ? AND rowid BETWEEN ? AND ?
+             ORDER BY rank LIMIT ${SEARCH_RESULT_LIMIT}
+           )
+           SELECT v.chapter, v.verse, v.text, b.name AS book, ver.code AS code, hits.rank AS rank
+           FROM hits
+           JOIN bible_verses v ON v.id = hits.rowid
+           JOIN bible_books b ON b.id = v.book_id
+           JOIN bible_versions ver ON ver.id = v.version_id
+           WHERE v.version_id = ?
+           ORDER BY hits.rank LIMIT ${SEARCH_RESULT_LIMIT}`
+        )
+        .all(match, bounds.minId, bounds.maxId, vId) as unknown as (Row & { rank: number })[]
+      const byFts = scoreSearchRows(rows)
+      if (byFts.length) return byFts
+    } catch (e) {
+      console.warn('[bible] recherche FTS ignorée :', e)
+    }
   }
 
   if (tokens.length >= 2 && tokens.some((t) => t.length >= 4)) {
@@ -557,11 +649,12 @@ export function currentDeroule(): DerouleItem[] {
 export function getSettingsView(): AppSettingsView {
   const s = db
     .prepare(
-      `SELECT a.app_language, a.default_bible_language, a.media_folder_path, a.active_theme,
-              a.default_projection_background_id, a.default_projection_scrim,
-              a.default_return_background_id, a.default_return_scrim,
-              a.projection_display_id, a.return_display_id,
-              v.code AS version
+       `SELECT a.app_language, a.default_bible_language, a.media_folder_path, a.active_theme,
+               a.default_projection_background_id, a.default_projection_scrim,
+               a.default_return_background_id, a.default_return_scrim,
+               a.projection_display_id, a.return_display_id, a.visible_bible_version_codes,
+               a.verse_line_break,
+               v.code AS version
        FROM app_settings a LEFT JOIN bible_versions v ON v.id = a.default_bible_version_id
        WHERE a.id = 1`
     )
@@ -577,6 +670,8 @@ export function getSettingsView(): AppSettingsView {
         default_return_scrim: number | null
         projection_display_id: string | null
         return_display_id: string | null
+        visible_bible_version_codes: string | null
+        verse_line_break: number | null
         version: string | null
       }
     | undefined
@@ -584,6 +679,7 @@ export function getSettingsView(): AppSettingsView {
     appLanguage: s?.app_language ?? 'fr',
     bibleLanguage: s?.default_bible_language ?? 'fr',
     defaultVersion: s?.version ?? 'LSG',
+    visibleBibleVersionCodes: parseVisibleBibleVersionCodes(s?.visible_bible_version_codes),
     theme: s?.active_theme ?? 'Studio',
     projectionScreen: s?.projection_display_id ?? '',
     returnScreen: s?.return_display_id ?? null,
@@ -591,6 +687,7 @@ export function getSettingsView(): AppSettingsView {
     defaultProjectionScrim: s?.default_projection_scrim ?? 0.45,
     defaultReturnBackgroundId: s?.default_return_background_id ?? null,
     defaultReturnScrim: s?.default_return_scrim ?? 0.45,
+    verseLineBreak: Boolean(s?.verse_line_break),
     mediaFolder: s?.media_folder_path ?? '…/ImpactParoleLive/medias'
   }
 }
@@ -714,7 +811,7 @@ export function saveSettings(patch: Partial<AppSettingsView>): AppSettingsView {
   const next = { ...cur, ...patch }
   // app_language/default_bible_language sont contraints à 'fr'/'en' → on normalise.
   const lang = (v: string): string => (/^en|eng|angl/i.test(v) ? 'en' : 'fr')
-  const versionCode = (v: string): string => v.match(/\(([A-Z0-9]+)\)\s*$/)?.[1] ?? v.trim()
+  const versionCode = (v: string): string => v.match(/\(([A-Za-z0-9]+)\)\s*$/)?.[1] ?? v.trim()
   const bibleVersionId = (v: string): number | null => {
     const code = versionCode(v)
     const row = db
@@ -728,12 +825,13 @@ export function saveSettings(patch: Partial<AppSettingsView>): AppSettingsView {
     return typeof n === 'number' && Number.isFinite(n) ? Math.trunc(n) : null
   }
   const displayId = (v: string | null | undefined): string | null => (v && v.trim() ? v.trim() : null)
+  const defaultCode = versionCode(next.defaultVersion)
   db.prepare(
-    "UPDATE app_settings SET app_language=?, default_bible_language=?, default_bible_version_id=COALESCE(?, default_bible_version_id), media_folder_path=?, active_theme=?, default_projection_background_id=?, default_projection_scrim=?, default_return_background_id=?, default_return_scrim=?, projection_display_id=?, return_display_id=?, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=1"
+    "UPDATE app_settings SET app_language=?, default_bible_language=?, default_bible_version_id=COALESCE(?, default_bible_version_id), media_folder_path=?, active_theme=?, default_projection_background_id=?, default_projection_scrim=?, default_return_background_id=?, default_return_scrim=?, projection_display_id=?, return_display_id=?, visible_bible_version_codes=?, verse_line_break=?, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=1"
   ).run(
     lang(next.appLanguage),
     lang(next.bibleLanguage),
-    bibleVersionId(next.defaultVersion),
+    bibleVersionId(defaultCode),
     next.mediaFolder,
     next.theme,
     bgId(next.defaultProjectionBackgroundId),
@@ -741,7 +839,9 @@ export function saveSettings(patch: Partial<AppSettingsView>): AppSettingsView {
     bgId(next.defaultReturnBackgroundId),
     clampScrim(next.defaultReturnScrim),
     displayId(next.projectionScreen),
-    displayId(next.returnScreen)
+    displayId(next.returnScreen),
+    encodeVisibleBibleVersionCodes(next.visibleBibleVersionCodes, defaultCode),
+    next.verseLineBreak ? 1 : 0
   )
   return getSettingsView()
 }

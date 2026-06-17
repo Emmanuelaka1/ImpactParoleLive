@@ -4,19 +4,24 @@ import { api } from '@/lib/api'
 import { applyTheme } from '@/lib/theme'
 import { renderEmphasis as renderVerse } from '@/lib/emphasis'
 import { backgroundFromSettings } from '@/lib/backgrounds'
+import { stageReference } from '@/lib/format'
 
 export default function Projection(): JSX.Element {
   const [payload, setPayload] = useState<ProjectionPayload | null>(null)
   const [bg, setBg] = useState<ProjectionBackground>({ scrim: 0.45 })
+  const [verseLineBreak, setVerseLineBreak] = useState(false)
   useEffect(() => api.projection.onUpdate(setPayload), [])
   useEffect(() => api.projection.onBackground(setBg), [])
   useEffect(() => {
     void Promise.all([api.settings.get(), api.media.list('Tous')]).then(([s, media]) => {
       applyTheme(s.theme)
+      setVerseLineBreak(s.verseLineBreak)
       setBg(backgroundFromSettings(s, media, 'projection'))
     })
   }, [])
   useEffect(() => api.projection.onTheme(applyTheme), [])
+  const isVersePayload = payload?.kind === 'verse'
+  const effectiveVerseLineBreak = isVersePayload ? payload.verseLineBreak ?? verseLineBreak : verseLineBreak
 
   // Auto-ajustement : réduit la taille du texte (verset, chant, texte) pour que tout
   // tienne à l'écran sans être tronqué ; recalcul au redimensionnement.
@@ -47,7 +52,7 @@ export default function Projection(): JSX.Element {
     fit()
     window.addEventListener('resize', fit)
     return () => window.removeEventListener('resize', fit)
-  }, [payload])
+  }, [payload, effectiveVerseLineBreak])
 
   // Contrôle de la vidéo projetée depuis l'opérateur.
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -71,7 +76,8 @@ export default function Projection(): JSX.Element {
   )
 
   const kind = payload?.kind ?? 'welcome'
-  const cls = kind === 'black' ? 'pscreen black' : kind === 'blank' ? 'pscreen blank' : 'pscreen'
+  const verseLayoutClass = isVersePayload ? (effectiveVerseLineBreak ? ' verse-lines' : ' verse-inline') : ''
+  const cls = `${kind === 'black' ? 'pscreen black' : kind === 'blank' ? 'pscreen blank' : 'pscreen'}${verseLayoutClass}`
   const showScrim = kind !== 'black' && kind !== 'blank' && kind !== 'image'
   const hasTextBg = !!bg.src && showScrim // fond d'image derrière le texte (§15.1)
 
@@ -113,7 +119,7 @@ export default function Projection(): JSX.Element {
           ) : (
             <div className="pverse" ref={txtRef}>{renderVerse(payload.text, 0, payload.emphasis ? new Set(payload.emphasis) : undefined)}</div>
           )}
-          <div className="pref">{payload.reference}</div>
+          <div className="pref verse-ref">{stageReference(payload.reference)}</div>
         </div>
       )}
 

@@ -11,7 +11,34 @@ PRAGMA foreign_keys = ON;
 -- ---------------------------------------------------------------------
 -- Versions bibliques embarquées (domaine public — §6.5)
 -- ---------------------------------------------------------------------
-INSERT INTO bible_versions (id, name, code, language, license_type, access_mode, copyright, is_active, is_default) VALUES
+-- Catalogue des versions prévues par l'architecture. Les versions sous licence
+-- sont déclarées pour import utilisateur : aucun texte non fourni n'est inventé.
+INSERT OR IGNORE INTO bible_versions (id, name, code, language, license_type, access_mode, copyright, is_active, is_default) VALUES
+  (1,  'Louis Segond 1910',                              'LSG',   'fr', 'public_domain', 'embedded',      'Domaine public', 1, 1),
+  (2,  'Bible du Semeur',                                'SEM',   'fr', 'licensed',      'user_imported', 'Licence requise', 1, 0),
+  (3,  'Bible Segond 21',                                'S21',   'fr', 'licensed',      'embedded',      '2007 Société Biblique de Genève. Tous droits réservés.', 1, 0),
+  (4,  'Colombe',                                        'CLB',   'fr', 'licensed',      'embedded',      'Alliance biblique française', 1, 0),
+  (5,  'Darby',                                          'DRB',   'fr', 'public_domain', 'embedded',      'Domaine public', 1, 0),
+  (6,  'Évangile de Saint Matthieu 1855, de Sacy',       'Sacy',  'fr', 'public_domain', 'user_imported', 'Domaine public', 1, 0),
+  (7,  'Français courant',                               'FRC97', 'fr', 'licensed',      'embedded',      'French Bible Society', 1, 0),
+  (8,  'La Bible du Semeur 2015',                        'BDS',   'fr', 'licensed',      'embedded',      'Copyright © 1992, 1999 by Biblica, Inc. Used by permission. All rights reserved worldwide.', 1, 0),
+  (9,  'La Bible expliquée',                              'BEX',   'fr', 'licensed',      'user_imported', 'Licence requise', 1, 0),
+  (10, 'Lou Saint Evaindgile Suvant Saint Maitthieu 1864','THU',   'fr', 'public_domain', 'user_imported', 'Domaine public', 1, 0),
+  (11, 'Martin 1744',                                    'FMAR',  'fr', 'public_domain', 'embedded',      'Domaine public', 1, 0),
+  (12, 'Nouvelle Bible Segond',                          'NBS',   'fr', 'licensed',      'embedded',      'Alliance biblique française', 1, 0),
+  (13, 'Nouvelle Édition de Genève 1979',                'NEG79', 'fr', 'licensed',      'user_imported', 'Licence requise', 1, 0),
+  (14, 'Nouvelle Français courant',                      'NFC',   'fr', 'licensed',      'user_imported', 'Licence requise', 1, 0),
+  (15, 'Ostervald 1996',                                 'OST',   'fr', 'public_domain', 'embedded',      'Domaine public', 1, 0),
+  (16, 'Parole de Vie',                                  'PDV',   'fr', 'licensed',      'embedded',      'Alliance biblique française', 1, 0),
+  (17, 'Parole Vivante',                                 'PV',    'fr', 'licensed',      'user_imported', 'Licence requise', 1, 0),
+  (18, 'Traduction Française de Modèle',                 'TFM',   'fr', 'licensed',      'user_imported', 'Licence requise', 1, 0),
+  (19, 'Traduction Œcuménique de la Bible',              'TOB',   'fr', 'licensed',      'embedded',      'Alliance biblique française', 1, 0),
+  (20, 'King James Version',                             'KJV',   'en', 'public_domain', 'embedded',      'Public domain',  1, 0),
+  (21, 'World English Bible',                            'WEB',   'en', 'public_domain', 'embedded',      'Public domain',  1, 0),
+  (22, 'American Standard Version 1901',                 'ASV',   'en', 'public_domain', 'embedded',      'Public domain',  1, 0);
+
+-- Bloc legacy conservé en fallback idempotent pour les anciens seeds.
+INSERT OR IGNORE INTO bible_versions (id, name, code, language, license_type, access_mode, copyright, is_active, is_default) VALUES
   (1, 'Louis Segond 1910',              'LSG',  'fr', 'public_domain', 'embedded', 'Domaine public', 1, 1),
   (2, 'Darby (français)',               'DRB',  'fr', 'public_domain', 'embedded', 'Domaine public', 1, 0),
   (3, 'Ostervald 1877/1881',            'OST',  'fr', 'public_domain', 'embedded', 'Domaine public', 1, 0),

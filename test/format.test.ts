@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { formatDuration } from '@/lib/format'
+import { formatDuration, stageReference } from '@/lib/format'
 
 describe('formatDuration', () => {
   it('formate les durées positives en MM:SS', () => {
@@ -11,5 +11,12 @@ describe('formatDuration', () => {
     expect(formatDuration(-1)).toBe('-00:01')
     expect(formatDuration(-112)).toBe('-01:52')
     expect(formatDuration(-600)).toBe('-10:00')
+  })
+})
+
+describe('stageReference', () => {
+  it('garde uniquement la reference biblique pour la scene', () => {
+    expect(stageReference('Jean 3:10-11 · LSG · 2/4')).toBe('Jean 3:10-11')
+    expect(stageReference('Jean 3:10-11')).toBe('Jean 3:10-11')
   })
 })

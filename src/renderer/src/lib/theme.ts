@@ -17,6 +17,14 @@ const STUDIO: ThemeVars = {
 
 export const THEMES: Record<string, ThemeVars> = {
   Studio: STUDIO,
+  'Studio Vert': {
+    '--bg': '#070b11', '--bg2': '#0b1017', '--bg3': '#151b24', '--line': '#222d3a',
+    '--txt': '#f4f9ff', '--muted': '#a8bad3', '--hint': '#647891',
+    '--accent': '#2ed6ad', '--accent2': '#2ed6ad', '--accent-ink': '#04110e', '--slide': '#102e36',
+    '--warn': '#f3bd2f', '--danger': '#ef5350',
+    '--p-font': "'Archivo', system-ui, sans-serif", '--p-color': '#ffffff', '--p-align': 'center',
+    '--p-shadow': '0 2px 18px rgba(0,0,0,.62)', '--p-ref-color': '#bcefe2', '--p-ref-transform': 'uppercase'
+  },
   Aurora: {
     '--bg': '#0c0a16', '--bg2': '#141027', '--bg3': '#1c1736', '--line': '#2c2548',
     '--txt': '#ece8fb', '--muted': '#9a90c0', '--hint': '#665d8c',
@@ -41,14 +49,14 @@ export const THEMES: Record<string, ThemeVars> = {
     '--p-font': "Georgia, 'Times New Roman', serif", '--p-color': '#f7efe2', '--p-align': 'center',
     '--p-shadow': '0 2px 16px rgba(0,0,0,.7)', '--p-ref-color': '#e0b063', '--p-ref-transform': 'uppercase'
   },
-  // Contraste élevé : noir profond, accents vifs — lisibilité maximale (faible luminosité, malvoyance).
+  // Contraste : console sombre, accents broadcast rouge / cyan / jaune.
   Contraste: {
-    '--bg': '#000000', '--bg2': '#0a0a0a', '--bg3': '#171717', '--line': '#3a3a3a',
-    '--txt': '#ffffff', '--muted': '#cccccc', '--hint': '#8c8c8c',
-    '--accent': '#ffd400', '--accent2': '#00e5ff', '--accent-ink': '#000000', '--slide': '#000000',
-    '--warn': '#ffd400', '--danger': '#ff5252',
+    '--bg': '#070a0f', '--bg2': '#0b1017', '--bg3': '#171c25', '--line': '#26313d',
+    '--txt': '#f7fbff', '--muted': '#9fb2cc', '--hint': '#64748b',
+    '--accent': '#ffc229', '--accent2': '#28d4e8', '--accent-ink': '#071015', '--slide': '#183f52',
+    '--warn': '#ffc229', '--danger': '#ff5b52',
     '--p-font': "'Archivo', system-ui, sans-serif", '--p-color': '#ffffff', '--p-align': 'center',
-    '--p-shadow': '0 2px 20px rgba(0,0,0,.9)', '--p-ref-color': '#ffd400', '--p-ref-transform': 'uppercase'
+    '--p-shadow': '0 2px 18px rgba(0,0,0,.7)', '--p-ref-color': '#c7edf7', '--p-ref-transform': 'uppercase'
   },
   // Brume : clair sobre, gris-bleu doux — alternative reposante au Daylight plus tranché.
   Brume: {

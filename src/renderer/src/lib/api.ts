@@ -20,6 +20,7 @@ import type {
   DerouleItem,
   AppSettingsView
 } from '@shared/types'
+import { BIBLE_VERSION_CATALOG } from '@shared/bibleCatalog'
 import { buildMockVisual } from './visuals'
 
 /** Canal de diffusion mock (navigateur) opérateur ↔ projection — factorise control/fond/thème. */
@@ -44,15 +45,12 @@ type Api = Window['api']
  * avec un petit jeu de versets de démo — aucune dépendance native.
  */
 
-const VERSIONS: BibleVersion[] = [
-  { id: 1, code: 'LSG', name: 'Louis Segond 1910', language: 'fr' },
-  { id: 2, code: 'DRB', name: 'Darby', language: 'fr' },
-  { id: 3, code: 'OST', name: 'Ostervald', language: 'fr' },
-  { id: 4, code: 'FMAR', name: 'Martin 1744', language: 'fr' },
-  { id: 5, code: 'KJV', name: 'King James Version', language: 'en' },
-  { id: 6, code: 'WEB', name: 'World English Bible', language: 'en' },
-  { id: 7, code: 'ASV', name: 'American Standard Version', language: 'en' }
-]
+const VERSIONS: BibleVersion[] = BIBLE_VERSION_CATALOG.map((v, i) => ({
+  id: i + 1,
+  code: v.code,
+  name: v.name,
+  language: v.language
+}))
 
 interface V { book: string; chapter: number; verse: number; text: string; norm: string }
 const DEMO: V[] = [
@@ -137,6 +135,7 @@ const SETTINGS: AppSettingsView = {
   defaultProjectionScrim: 0.45,
   defaultReturnBackgroundId: null,
   defaultReturnScrim: 0.45,
+  verseLineBreak: false,
   mediaFolder: '…/ImpactParoleLive/medias'
 }
 
@@ -197,9 +196,11 @@ function mockSearchReference(query: string): VerseResult[] {
     const b = norm(ref[1])
     const ch = Number(ref[2])
     const verses = ref[3] ? parseVerseSpec(ref[3]) : null
-    const hits = DEMO.filter(
-      (v) => norm(v.book).startsWith(b) && v.chapter === ch && (!verses || !verses.length || verses.includes(v.verse))
-    )
+    const book = BOOKS.find((bk) => norm(bk.name).startsWith(b))
+    const source = book
+      ? mockChapterVerses(book.id, ch).map((v) => ({ book: v.book, chapter: v.chapter, verse: v.verse, text: v.text, norm: norm(v.text) }))
+      : DEMO.filter((v) => norm(v.book).startsWith(b) && v.chapter === ch)
+    const hits = source.filter((v) => !verses || !verses.length || verses.includes(v.verse))
     if (hits.length) return hits.map((v) => mk(v, 100))
   }
   return []
@@ -236,14 +237,11 @@ function mockChapterVerses(bookId: number, chapter: number): VerseResult[] {
   const book = BOOKS.find((b) => b.id === bookId)
   if (!book) return []
   const real = DEMO.filter((v) => v.book === book.name && v.chapter === chapter)
-  if (real.length) {
-    return real.map((v) => ({ reference: `${v.book} ${v.chapter}:${v.verse}`, versionCode: 'LSG', text: v.text, book: v.book, chapter: v.chapter, verse: v.verse }))
-  }
-  const count = 12 + ((chapter * 7) % 18) // démo : nombre de versets simulé
+  const count = Math.max(12 + ((chapter * 7) % 18), ...real.map((v) => v.verse)) // démo : nombre de versets simulé
   return Array.from({ length: count }, (_, i) => ({
     reference: `${book.name} ${chapter}:${i + 1}`,
     versionCode: 'LSG',
-    text: `${book.name} ${chapter}:${i + 1} — texte complet affiché dans l'application (mode navigateur : démonstration).`,
+    text: real.find((v) => v.verse === i + 1)?.text ?? `${book.name} ${chapter}:${i + 1} — texte complet affiché dans l'application (mode navigateur : démonstration).`,
     book: book.name,
     chapter,
     verse: i + 1

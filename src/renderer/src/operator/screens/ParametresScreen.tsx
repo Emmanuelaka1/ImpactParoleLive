@@ -3,8 +3,9 @@ import type { AppSettingsView, BibleVersion, DisplayInfo, MediaItem } from '@sha
 import { api } from '@/lib/api'
 import { useT, toLang } from '@/lib/i18n'
 import { orderBibleVersions, versionCode } from '@/lib/bibleVersions'
+import { THEMES as THEME_MAP } from '@/lib/theme'
 
-const THEMES = ['Studio', 'Aurora', 'Daylight', 'Sanctuary']
+const THEMES = Object.keys(THEME_MAP)
 
 export default function ParametresScreen({ onSaved, onThemeChange }: { onSaved?: (s: AppSettingsView) => void; onThemeChange?: (theme: string) => void }): JSX.Element {
   const t = useT()
@@ -31,6 +32,31 @@ export default function ParametresScreen({ onSaved, onThemeChange }: { onSaved?:
   const projectionScreenValue = s.projectionScreen || suggestedProjectionScreen
   const returnScreenValue = s.returnScreen ?? ''
   const defaultVersionValue = versionCode(s.defaultVersion)
+  const allVersionCodes = versions.map((v) => v.code)
+  const configuredVisibleCodes = s.visibleBibleVersionCodes?.length ? s.visibleBibleVersionCodes : allVersionCodes
+  const visibleVersionCodes = defaultVersionValue && !configuredVisibleCodes.includes(defaultVersionValue)
+    ? [...configuredVisibleCodes, defaultVersionValue]
+    : configuredVisibleCodes
+  const visibleVersionSet = new Set(visibleVersionCodes)
+  const selectedVisibleCount = versions.filter((v) => visibleVersionSet.has(v.code)).length
+  const orderedVisibleCodes = (codes: Set<string>): string[] => versions.filter((v) => codes.has(v.code)).map((v) => v.code)
+  const setDefaultVersion = (code: string): void => {
+    const next = new Set(visibleVersionCodes)
+    next.add(code)
+    set({ defaultVersion: code, visibleBibleVersionCodes: orderedVisibleCodes(next) })
+  }
+  const toggleVisibleVersion = (code: string): void => {
+    const next = new Set(visibleVersionCodes)
+    if (next.has(code)) {
+      if (next.size <= 1 || code === defaultVersionValue) return
+      next.delete(code)
+    } else {
+      next.add(code)
+    }
+    if (defaultVersionValue) next.add(defaultVersionValue)
+    set({ visibleBibleVersionCodes: orderedVisibleCodes(next) })
+  }
+  const showAllVersions = (): void => set({ visibleBibleVersionCodes: allVersionCodes })
   const applyScreens = (settings: AppSettingsView): void => {
     const projectionId = Number(settings.projectionScreen || suggestedProjectionScreen)
     if (Number.isFinite(projectionId)) void api.screens.setProjection(projectionId)
@@ -64,9 +90,36 @@ export default function ParametresScreen({ onSaved, onThemeChange }: { onSaved?:
         </select>
       </div>
       <div className="frow"><div className="lb">{t('set.defaultVersion')}</div>
-        <select className="fselect" value={defaultVersionValue} onChange={(e) => set({ defaultVersion: e.target.value })}>
+        <select className="fselect" value={defaultVersionValue} onChange={(e) => setDefaultVersion(e.target.value)}>
           {versions.map((v) => <option key={v.id} value={v.code}>{v.name} ({v.code})</option>)}
         </select>
+      </div>
+      <div className="frow"><div className="lb">{t('set.visibleVersions')}<small>{t('set.visibleVersionsHint')}</small></div>
+        <div className="version-picker">
+          <div className="version-picker-actions">
+            <span className="badge">{selectedVisibleCount}/{versions.length}</span>
+            <button className="btn mini" onClick={showAllVersions} type="button"><i className="ti ti-eye" /> {t('set.showAllVersions')}</button>
+          </div>
+          <div className="version-chip-grid" role="group" aria-label={t('set.visibleVersions')}>
+            {versions.map((v) => {
+              const selected = visibleVersionSet.has(v.code)
+              const isDefault = v.code === defaultVersionValue
+              return (
+                <button
+                  key={v.id}
+                  type="button"
+                  className={`version-choice${selected ? ' on' : ''}${isDefault ? ' def' : ''}`}
+                  aria-pressed={selected}
+                  title={`${v.name}${isDefault ? ` · ${t('set.defaultVersion')}` : ''}`}
+                  onClick={() => toggleVisibleVersion(v.code)}
+                >
+                  <span>{v.code}</span>
+                  {isDefault && <i className="ti ti-star-filled" aria-hidden="true" />}
+                </button>
+              )
+            })}
+          </div>
+        </div>
       </div>
       <div className="frow"><div className="lb">{t('set.importBible')}<small>{t('set.importBibleHint')}</small></div>
         <button className="btn" onClick={() => void run(api.bible.import)}><i className="ti ti-book-upload" /> {t('set.importBible')}</button>
@@ -77,6 +130,17 @@ export default function ParametresScreen({ onSaved, onThemeChange }: { onSaved?:
         <select className="fselect" value={s.theme} onChange={(e) => { set({ theme: e.target.value }); onThemeChange?.(e.target.value) }}>
           {THEMES.map((th) => <option key={th}>{th}</option>)}
         </select>
+      </div>
+      <div className="frow"><div className="lb">{t('set.verseLineBreak')}<small>{t('set.verseLineBreakHint')}</small></div>
+        <button
+          type="button"
+          className={`tog ${s.verseLineBreak ? '' : 'off'}`}
+          role="switch"
+          aria-checked={s.verseLineBreak}
+          title={s.verseLineBreak ? t('set.verseLineBreakOn') : t('set.verseLineBreakOff')}
+          onClick={() => set({ verseLineBreak: !s.verseLineBreak })}
+        />
+        <span className="sel setting-state">{s.verseLineBreak ? t('set.verseLineBreakOn') : t('set.verseLineBreakOff')}</span>
       </div>
       <div className="sectitle">{t('set.defaultBackgrounds')}</div>
       <div className="frow"><div className="lb">{t('set.defaultProjectionBg')}<small>{t('set.defaultBgHint')}</small></div>

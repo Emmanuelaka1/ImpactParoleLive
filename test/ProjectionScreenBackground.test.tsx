@@ -30,7 +30,8 @@ vi.mock('@/lib/api', () => ({
         defaultProjectionBackgroundId: null,
         defaultProjectionScrim: 0.45,
         defaultReturnBackgroundId: null,
-        defaultReturnScrim: 0.45
+        defaultReturnScrim: 0.45,
+        verseLineBreak: false
       }))
     },
     projection: { setBackground: h.setProjectionBackground },

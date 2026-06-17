@@ -2,9 +2,10 @@ import { Fragment, useEffect, useState } from 'react'
 import type { DerouleItem, MediaItem } from '@shared/types'
 import { api } from '@/lib/api'
 import { useT } from '@/lib/i18n'
-import { projectDerouleItem, type Stage } from '../stage'
+import { previewDerouleItem, projectDerouleItem, type Stage } from '../stage'
 
 type DType = DerouleItem['type']
+type PerPage = number | 'auto'
 const ICON: Record<DType, string> = {
   verse: 'ti-book', song: 'ti-music', image: 'ti-photo', video: 'ti-video',
   announcement: 'ti-speakerphone', timer: 'ti-hourglass', black: 'ti-square-x'
@@ -18,8 +19,19 @@ const ADD: { type: DType; label: string }[] = [
   { type: 'timer', label: 'Compte à rebours' },
   { type: 'black', label: 'Écran noir' }
 ]
+const PER_PAGE_OPTIONS: PerPage[] = ['auto', 1, 2, 3, 4, 5, 6]
 
-export default function DerouleScreen({ stage, refreshKey }: { stage: Stage; refreshKey?: number }): JSX.Element {
+export default function DerouleScreen({
+  stage,
+  refreshKey,
+  perPage,
+  onPerPageChange
+}: {
+  stage: Stage
+  refreshKey?: number
+  perPage: PerPage
+  onPerPageChange: (value: PerPage) => void
+}): JSX.Element {
   const t = useT()
   const [items, setItems] = useState<DerouleItem[]>([])
   const [active, setActive] = useState<number | null>(null)
@@ -28,12 +40,30 @@ export default function DerouleScreen({ stage, refreshKey }: { stage: Stage; ref
   const [overIdx, setOverIdx] = useState<number | null>(null)
   const [fonds, setFonds] = useState<MediaItem[]>([])
   const [bgPickFor, setBgPickFor] = useState<number | null>(null)
+  const [contextMenu, setContextMenu] = useState<{ id: number; x: number; y: number } | null>(null)
 
   // Recharge à l'ouverture et à chaque mutation externe (ex. « Mettre à jour » depuis l'aperçu).
   useEffect(() => {
     api.deroule.current().then(setItems)
   }, [refreshKey])
   useEffect(() => { api.media.list('Tous').then((m) => setFonds(m.filter((x) => x.type === 'image' || x.type === 'video'))) }, [])
+  useEffect(() => {
+    if (!contextMenu) return undefined
+    const close = (): void => setContextMenu(null)
+    const closeOnEscape = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') close()
+    }
+    window.addEventListener('click', close)
+    window.addEventListener('resize', close)
+    window.addEventListener('scroll', close, true)
+    window.addEventListener('keydown', closeOnEscape)
+    return () => {
+      window.removeEventListener('click', close)
+      window.removeEventListener('resize', close)
+      window.removeEventListener('scroll', close, true)
+      window.removeEventListener('keydown', closeOnEscape)
+    }
+  }, [contextMenu])
 
   /** Affecte (ou retire) un fond propre à un élément du déroulé. */
   const setItemBg = (d: DerouleItem, m: MediaItem | null): void => {
@@ -72,6 +102,29 @@ export default function DerouleScreen({ stage, refreshKey }: { stage: Stage; ref
     setActive(d.id)
     projectDerouleItem(d, stage)
   }
+  const previewItem = (d: DerouleItem): void => {
+    setActive(d.id)
+    previewDerouleItem(d, stage)
+  }
+  const editEmphasis = (d: DerouleItem): void => {
+    if (d.payload?.kind === 'verse' || d.payload?.kind === 'song') stage.loadForEdit(d.payload, d.id)
+  }
+  const openContextMenu = (d: DerouleItem) => (e: React.MouseEvent): void => {
+    e.preventDefault()
+    setActive(d.id)
+    setBgPickFor(null)
+    const width = 230
+    const height = 376
+    setContextMenu({
+      id: d.id,
+      x: Math.max(8, Math.min(e.clientX, window.innerWidth - width - 8)),
+      y: Math.max(8, Math.min(e.clientY, window.innerHeight - height - 8))
+    })
+  }
+  const runContextAction = (action: () => void): void => {
+    action()
+    setContextMenu(null)
+  }
 
   // --- réordonnancement par glisser-déposer (poignée) ---
   const onDragStart = (i: number) => (e: React.DragEvent): void => {
@@ -98,6 +151,9 @@ export default function DerouleScreen({ stage, refreshKey }: { stage: Stage; ref
     commit(next)
   }
   const onDragEnd = (): void => { setDragIdx(null); setOverIdx(null) }
+  const menuItem = contextMenu ? items.find((it) => it.id === contextMenu.id) : null
+  const menuIndex = menuItem ? items.findIndex((it) => it.id === menuItem.id) : -1
+  const menuCanEdit = menuItem?.payload?.kind === 'verse' || menuItem?.payload?.kind === 'song'
 
   return (
     <div className="card deroule-card">
@@ -119,6 +175,7 @@ export default function DerouleScreen({ stage, refreshKey }: { stage: Stage; ref
                 className={`drow${active === d.id ? ' on' : ''}${overIdx === i && dragIdx !== i ? ' over' : ''}${dragIdx === i ? ' dragging' : ''}`}
                 onDragOver={onDragOver(i)}
                 onDrop={onDrop(i)}
+                onContextMenu={openContextMenu(d)}
               >
                 <i className="ti ti-grip-vertical grip" draggable onDragStart={onDragStart(i)} onDragEnd={onDragEnd} title="Glisser pour réordonner" />
                 <span className="n">{d.order}</span>
@@ -156,6 +213,41 @@ export default function DerouleScreen({ stage, refreshKey }: { stage: Stage; ref
         </select>
         <button className="btn" onClick={add}><i className="ti ti-plus" /> {t('deroule.addItem')}</button>
       </div>
+      {contextMenu && menuItem && (
+        <div
+          className="deroule-context-menu"
+          style={{ left: contextMenu.x, top: contextMenu.y }}
+          role="menu"
+          aria-label={`Actions pour ${menuItem.label}`}
+          onClick={(e) => e.stopPropagation()}
+          onContextMenu={(e) => e.preventDefault()}
+        >
+          <div className="ctx-title" title={menuItem.label}>{menuItem.label}</div>
+          <button role="menuitem" onClick={() => runContextAction(() => previewItem(menuItem))}><i className="ti ti-eye" /> Aperçu</button>
+          <button role="menuitem" className="primary" onClick={() => runContextAction(() => projectItem(menuItem))}><i className="ti ti-device-tv" /> Projeter</button>
+          <div className="ctx-select-row">
+            <label htmlFor={`deroule-per-page-${menuItem.id}`}><i className="ti ti-layout-rows" /> Versets/page</label>
+            <select
+              id={`deroule-per-page-${menuItem.id}`}
+              value={String(perPage)}
+              onChange={(e) => onPerPageChange(e.target.value === 'auto' ? 'auto' : Number(e.target.value))}
+              aria-label="Versets par page"
+            >
+              {PER_PAGE_OPTIONS.map((value) => (
+                <option key={String(value)} value={value}>{value === 'auto' ? 'Auto' : `${value}/page`}</option>
+              ))}
+            </select>
+          </div>
+          <button role="menuitem" disabled={!menuCanEdit} onClick={() => runContextAction(() => editEmphasis(menuItem))}><i className="ti ti-highlight" /> Éditer l'emphase</button>
+          <button role="menuitem" onClick={() => runContextAction(() => setBgPickFor(bgPickFor === menuItem.id ? null : menuItem.id))}><i className="ti ti-photo" /> Fond propre</button>
+          <div className="ctx-sep" />
+          <button role="menuitem" onClick={() => runContextAction(() => duplicate(menuItem))}><i className="ti ti-copy" /> Dupliquer</button>
+          <button role="menuitem" disabled={menuIndex <= 0} onClick={() => runContextAction(() => move(menuIndex, -1))}><i className="ti ti-chevron-up" /> Monter</button>
+          <button role="menuitem" disabled={menuIndex < 0 || menuIndex >= items.length - 1} onClick={() => runContextAction(() => move(menuIndex, 1))}><i className="ti ti-chevron-down" /> Descendre</button>
+          <div className="ctx-sep" />
+          <button role="menuitem" className="danger" onClick={() => runContextAction(() => remove(menuItem.id))}><i className="ti ti-trash" /> Supprimer</button>
+        </div>
+      )}
     </div>
   )
 }

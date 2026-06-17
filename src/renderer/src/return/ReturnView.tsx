@@ -5,6 +5,7 @@ import { applyTheme } from '@/lib/theme'
 import { returnContentOf } from '@/lib/returncontent'
 import { renderEmphasis } from '@/lib/emphasis'
 import { backgroundFromSettings } from '@/lib/backgrounds'
+import { stageReference } from '@/lib/format'
 
 /**
  * Écran de retour pasteur (§4.3) — fenêtre dédiée sur le moniteur de retour : horloge,
@@ -25,6 +26,7 @@ export default function ReturnView(): JSX.Element {
   const [payload, setPayload] = useState<ProjectionPayload | null>(null)
   const [timer, setTimer] = useState<ReturnTimer | null>(null)
   const [bg, setBg] = useState<ProjectionBackground>({ scrim: 0.45 })
+  const [verseLineBreak, setVerseLineBreak] = useState(false)
   const clock = useClock()
 
   useEffect(() => api.projection.onUpdate(setPayload), [])
@@ -34,6 +36,7 @@ export default function ReturnView(): JSX.Element {
   useEffect(() => {
     void Promise.all([api.settings.get(), api.media.list('Tous')]).then(([s, media]) => {
       applyTheme(s.theme)
+      setVerseLineBreak(s.verseLineBreak)
       setBg(backgroundFromSettings(s, media, 'return'))
     })
   }, [])
@@ -41,8 +44,11 @@ export default function ReturnView(): JSX.Element {
 
   const content = returnContentOf(payload)
   const emph = content?.emphasis && content.emphasis.length ? new Set(content.emphasis) : undefined
+  const isVerse = payload?.kind === 'verse'
+  const effectiveVerseLineBreak = isVerse ? payload.verseLineBreak ?? verseLineBreak : verseLineBreak
+  const verseLayoutClass = isVerse ? (effectiveVerseLineBreak ? ' verse-lines' : ' verse-inline') : ''
   return (
-    <div className="rscreen" style={{ '--emph': content?.emphasisColor ?? '#f1c875' } as React.CSSProperties}>
+    <div className={`rscreen${isVerse ? ' verse-mode' : ''}${verseLayoutClass}`} style={{ '--emph': content?.emphasisColor ?? '#f1c875' } as React.CSSProperties}>
       {bg.src ? (
         bg.mediaType === 'video'
           ? <video className="rbg" src={bg.src} autoPlay loop muted playsInline />
@@ -63,10 +69,16 @@ export default function ReturnView(): JSX.Element {
           <>
             <div className="rtext">
               {content.verses && content.verses.length
-                ? content.verses.map((v) => <span key={v.n}>{renderEmphasis(v.text, v.n, emph)}{' '}</span>)
+                ? (
+                    <div className="vlines">
+                      {content.verses.map((v) => (
+                        <div className="vrow" key={v.n}><span className="vbadge">{v.n}</span><span>{renderEmphasis(v.text, v.n, emph)}</span></div>
+                      ))}
+                    </div>
+                  )
                 : renderEmphasis(content.text, 0, emph)}
             </div>
-            {content.ref && <div className="rref">{content.ref}</div>}
+            {content.ref && <div className={`rref${isVerse ? ' verse-ref' : ''}`}>{isVerse ? stageReference(content.ref) : content.ref}</div>}
           </>
         ) : (
           <div className="ridle">En attente…</div>
