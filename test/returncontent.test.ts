@@ -16,8 +16,9 @@ describe('returnContentOf — contenu de l’écran de retour pasteur', () => {
   it('texte simple → sans référence', () => {
     expect(returnContentOf({ kind: 'text', text: 'Bienvenue' })).toEqual({ ref: '', text: 'Bienvenue' })
   })
-  it('null / média / sondage / écran noir → rien (En attente…)', () => {
+  it('null / média / sondage / écran noir → rien', () => {
     expect(returnContentOf(null)).toBeNull()
+    expect(returnContentOf({ kind: 'home' })).toBeNull()
     expect(returnContentOf({ kind: 'black' })).toBeNull()
     expect(returnContentOf({ kind: 'image', label: 'Fond', src: 'x.jpg' })).toBeNull()
   })

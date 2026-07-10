@@ -17,6 +17,10 @@ extraResources:
     to: bibles
     filter:
       - "**/*.json.gz"
+  - from: src/renderer/public/default-backgrounds
+    to: default-backgrounds
+    filter:
+      - "**/*.png"
 asarUnpack:
   - "**/*.node"
 win:

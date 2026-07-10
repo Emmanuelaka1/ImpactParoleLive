@@ -1,5 +1,6 @@
-import { Fragment, useEffect, useRef, useState, type MouseEvent } from 'react'
-import type { BibleVersion, VerseResult, VerseComparison, DerouleItem, ProjectionPayload, MediaItem } from '@shared/types'
+import { Fragment, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
+import type { BibleVersion, BibleBook, VerseResult, VerseComparison, DerouleItem, ProjectionPayload, MediaItem } from '@shared/types'
+import { bibleBookMatchesReference, normalizeBibleBookLookup } from '@shared/bibleReferences'
 import { api } from '@/lib/api'
 import { refRange } from '@/lib/verses'
 import { addToDeroule } from '@/lib/deroule'
@@ -15,8 +16,34 @@ const MIN_KEYWORD_WORDS = 3
 const MIN_KEYWORD_SCORE = 20
 const MAX_RENDERED_RESULTS = 40
 const searchableLength = (q: string): number => q.replace(/[^\p{L}\p{N}]/gu, '').length
+const stripBookAccents = (value: string): string =>
+  value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/œ/g, 'oe')
+    .replace(/Œ/g, 'Oe')
+    .replace(/æ/g, 'ae')
+    .replace(/Æ/g, 'Ae')
+const referenceParts = (reference: string): { book: string; chapter: number; verse: number } => {
+  const match = reference.trim().match(/^(.+?)\s+(\d+):(\d+)/u)
+  return {
+    book: match?.[1] ?? reference.replace(/\s+\d+:\d+.*$/u, '').trim(),
+    chapter: Number(match?.[2] ?? 1),
+    verse: Number(match?.[3] ?? 1)
+  }
+}
 const keywordWordCount = (q: string): number => q.split(/\s+/).map((w) => w.replace(/[^\p{L}\p{N}'’-]/gu, '')).filter((w) => w.length > 1).length
-const hasReferenceSignal = (q: string): boolean => /\d/.test(q) && searchableLength(q) >= MIN_SEARCH_CHARS
+const hasReferenceSignal = (q: string): boolean => {
+  const trimmed = q.trim()
+  if (searchableLength(trimmed) < MIN_SEARCH_CHARS) return false
+  const numbers = [...trimmed.matchAll(/\d+/g)]
+  if (!numbers.length) return false
+  const onlyLeadingBookNumber =
+    numbers.length === 1 &&
+    numbers[0].index === 0 &&
+    /^[1-3]\s+[\p{L}][\p{L}\s.'’-]*$/u.test(trimmed)
+  return !onlyLeadingBookNumber
+}
 type SearchKind = 'reference' | 'keywords'
 type PerPage = number | 'auto'
 const DEROULE_ICON: Record<DerouleItem['type'], string> = {
@@ -47,6 +74,7 @@ export default function BibleScreen({
   const [query, setQuery] = useState('Jean 3:16')
   const [results, setResults] = useState<VerseResult[]>([])
   const [comparison, setComparison] = useState<VerseComparison[]>([])
+  const [referenceBooks, setReferenceBooks] = useState<BibleBook[]>([])
   const [deroule, setDeroule] = useState<DerouleItem[]>([])
   const [activeDerouleId, setActiveDerouleId] = useState<number | null>(null)
   const [fonds, setFonds] = useState<MediaItem[]>([])
@@ -153,6 +181,22 @@ export default function BibleScreen({
       setFonds(media.filter((item) => item.type === 'image' || item.type === 'video'))
     }).catch(() => setFonds([]))
   }, [])
+
+  useEffect(() => {
+    if (active == null) {
+      setReferenceBooks([])
+      return undefined
+    }
+    let cancelled = false
+    void api.bible.books(active).then((books) => {
+      if (!cancelled) setReferenceBooks(books)
+    }).catch(() => {
+      if (!cancelled) setReferenceBooks([])
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [active])
 
   useEffect(() => {
     if (!contextMenu && !keywordContextMenu) return undefined
@@ -300,6 +344,29 @@ export default function BibleScreen({
   const hasRenderableResults = searchKind === 'keywords' ? keywordResults.length > 0 : results.length > 0
   const words = keywordWordCount(query.trim())
   const searchReady = searchKind === 'reference' ? hasReferenceSignal(query.trim()) : words >= MIN_KEYWORD_WORDS
+  const referenceBookOptions = useMemo(() => {
+    const seen = new Set<string>()
+    const options: { value: string; label: string }[] = []
+    const add = (value: string, label = value): void => {
+      const key = value.trim()
+      if (!key || seen.has(key)) return
+      seen.add(key)
+      options.push({ value, label })
+    }
+    for (const book of referenceBooks) {
+      add(book.name)
+      const withoutAccents = stripBookAccents(book.name)
+      if (withoutAccents !== book.name) add(withoutAccents, book.name)
+    }
+    return options
+  }, [referenceBooks])
+  const matchedReferenceBook = useMemo(() => {
+    if (searchKind !== 'reference' || searchReady) return null
+    const trimmed = query.trim()
+    if (!trimmed) return null
+    const normalized = normalizeBibleBookLookup(trimmed)
+    return referenceBooks.find((book) => bibleBookMatchesReference({ name: book.name }, normalized)) ?? null
+  }, [query, referenceBooks, searchKind, searchReady])
   const searchPlaceholder = searchKind === 'reference'
     ? 'Jean 3:16 · Jean 3v16 · Jean 3:17-19 · Psaumes 23'
     : 'Recherche par mots-clés : au moins 3 mots…'
@@ -309,7 +376,18 @@ export default function BibleScreen({
   const searchModeTitle = searchKind === 'reference'
     ? 'Mode référence actif. Cliquer pour passer aux mots-clés.'
     : 'Mode mots-clés actif. Cliquer pour revenir aux références.'
-  const toggleSearchKind = (): void => setSearchKind((kind) => (kind === 'reference' ? 'keywords' : 'reference'))
+  const toggleSearchKind = (): void => {
+    clearKeywordPreviewTimer()
+    setQuery('')
+    setResults([])
+    setSearchError('')
+    setSearching(false)
+    setRefSelection(new Set())
+    setRefAnchor(null)
+    setKeywordContextMenu(null)
+    setContextMenu(null)
+    setSearchKind((kind) => (kind === 'reference' ? 'keywords' : 'reference'))
+  }
   const chooseReferenceVerse = (verse: number, shift: boolean): void => {
     if (!multiReference) return
     setRefSelection((current) => {
@@ -331,7 +409,17 @@ export default function BibleScreen({
   const menuItem = contextMenu ? deroule.find((item) => item.id === contextMenu.id) : null
   const menuIndex = menuItem ? deroule.findIndex((item) => item.id === menuItem.id) : -1
   const menuCanEdit = menuItem?.payload?.kind === 'verse' || menuItem?.payload?.kind === 'song'
-  const keywordMenuItem = keywordContextMenu ? visibleResults.find((item) => keywordResultKey(item) === keywordContextMenu.id) : null
+  const contextResultItems = multiReference ? groupResults : visibleResults
+  const comparisonResultItems = comparison.flatMap((c) =>
+    c.rows.map((row) => ({
+      reference: c.reference,
+      versionCode: row.versionCode,
+      text: row.text,
+      ...referenceParts(c.reference)
+    }))
+  )
+  const keywordMenuItems = mode === 'compare' ? comparisonResultItems : contextResultItems
+  const keywordMenuItem = keywordContextMenu ? keywordMenuItems.find((item) => keywordResultKey(item) === keywordContextMenu.id) : null
 
   return (
     <div className="bible-screen">
@@ -364,7 +452,7 @@ export default function BibleScreen({
               <div className="cmp" key={c.reference}>
                 <div className="cmp-h">{c.reference} <span className="badge">{c.rows.length} versions</span></div>
                 {c.rows.map((row) => (
-                  <div className="cmp-row" key={row.versionCode}>
+                  <div className="cmp-row" key={row.versionCode} onContextMenu={openKeywordContextMenu({ reference: c.reference, versionCode: row.versionCode, text: row.text, ...referenceParts(c.reference) })}>
                     <span className="cmp-v" data-lang={row.language} title={row.language === 'en' ? 'Anglais' : 'Français'}>{row.versionCode}</span>
                     <span className="cmp-t">{row.text}</span>
                     <button className="btn icon-only" title="Projeter cette version" aria-label="Projeter cette version" onClick={() => projectOne(c.reference, row.versionCode, row.text)}><i className="ti ti-device-tv" /></button>
@@ -376,7 +464,7 @@ export default function BibleScreen({
         </div>
       ) : (
         <div className="grid2">
-          <div className="card">
+          <div className="card bible-search-card">
             <div className="ch"><i className="ti ti-search" /> {t('bible.searchTitle')}</div>
             <div className="search bible-search-field">
               <button type="button" className={`search-mode-toggle ${searchKind}`} aria-label={searchModeTitle} aria-pressed={searchKind === 'keywords'} title={searchModeTitle} onClick={toggleSearchKind}>
@@ -385,12 +473,9 @@ export default function BibleScreen({
               </button>
               <input autoFocus value={query} list={searchKind === 'reference' ? 'bible-reference-suggestions' : undefined} placeholder={searchPlaceholder} onChange={(e) => setQuery(e.target.value)} />
               <datalist id="bible-reference-suggestions">
-                <option value="Jean 3v16" />
-                <option value="Jean 14v6" />
-                <option value="Psaumes 23" />
-                <option value="Romains 8v28" />
-                <option value="Matthieu 11v28" />
-                <option value="Philippiens 4v13" />
+                {referenceBookOptions.map((option) => (
+                  <option key={option.value} value={option.value} label={option.label} />
+                ))}
               </datalist>
             </div>
             {flash ? (
@@ -400,7 +485,11 @@ export default function BibleScreen({
             ) : searching ? (
               <div className="hintline"><i className="ti ti-loader-2 spin" /> Recherche en cours…</div>
             ) : searchKind === 'reference' && !searchReady ? (
-              <div className="hintline">Mode référence par défaut : saisis une référence avec chapitre ou verset, ex. <code>Jean 3v16</code>.</div>
+              <div className="hintline">
+                {matchedReferenceBook
+                  ? <>Livre reconnu : <code>{matchedReferenceBook.name}</code>. Ajoute un chapitre ou un verset, ex. <code>{stripBookAccents(matchedReferenceBook.name)} 1</code>.</>
+                  : <>Mode référence par défaut : saisis une référence avec chapitre ou verset, ex. <code>Jean 3v16</code>.</>}
+              </div>
             ) : searchKind === 'keywords' && !searchReady ? (
               <div className="hintline">Mode mots-clés activé : saisis au moins {MIN_KEYWORD_WORDS} mots avant la recherche ({words}/{MIN_KEYWORD_WORDS}).</div>
             ) : searchKind === 'keywords' ? (
@@ -446,6 +535,7 @@ export default function BibleScreen({
                         title="Clic pour sélectionner/désélectionner · double-clic pour projeter ce verset"
                         aria-selected={refSelection.has(r.verse)}
                         onClick={(e) => chooseReferenceVerse(r.verse, e.shiftKey)}
+                        onContextMenu={openKeywordContextMenu(r)}
                         onDoubleClick={() => stage.go({ kind: 'verse', text: r.text, reference: title }, { title, text: r.text })}
                       >
                         <span className="vn">{r.verse}</span> {r.text}
@@ -497,7 +587,7 @@ export default function BibleScreen({
               visibleResults.map((r, i) => {
                 const title = `${r.reference} · ${r.versionCode}`
                 return (
-                  <div className="res" key={`${r.reference}-${i}`}>
+                  <div className="res" key={`${r.reference}-${i}`} onContextMenu={openKeywordContextMenu(r)}>
                     <div className="r">
                       {r.reference} — {r.versionCode}
                       {r.score != null && <span className="badge">Score {Math.round(r.score)}</span>}
@@ -619,6 +709,23 @@ export default function BibleScreen({
               </div>
             )}
           </div>
+        </div>
+      )}
+      {mode === 'compare' && keywordContextMenu && keywordMenuItem && (
+        <div
+          className="deroule-context-menu keyword-context-menu"
+          style={{ left: keywordContextMenu.x, top: keywordContextMenu.y }}
+          role="menu"
+          aria-label={`Actions pour ${keywordResultTitle(keywordMenuItem)}`}
+          onClick={(event) => event.stopPropagation()}
+          onContextMenu={(event) => event.preventDefault()}
+        >
+          <div className="ctx-title" title={keywordResultTitle(keywordMenuItem)}>{keywordResultTitle(keywordMenuItem)}</div>
+          <button role="menuitem" onClick={() => runContextAction(() => previewKeywordResult(keywordMenuItem))}><i className="ti ti-eye" /> Aperçu</button>
+          <button role="menuitem" className="primary" onClick={() => runContextAction(() => projectKeywordResult(keywordMenuItem))}><i className="ti ti-device-tv" /> Projeter</button>
+          <button role="menuitem" onClick={() => runContextAction(() => browseKeywordChapter(keywordMenuItem))}><i className="ti ti-book-2" /> Parcourir le chapitre</button>
+          <button role="menuitem" onClick={() => runContextAction(() => compareKeywordResult(keywordMenuItem))}><i className="ti ti-columns" /> Comparer</button>
+          <button role="menuitem" onClick={() => runContextAction(() => addDer(`${keywordMenuItem.reference} (${keywordMenuItem.versionCode})`, { kind: 'verse', text: keywordMenuItem.text, reference: keywordResultTitle(keywordMenuItem) }))}><i className="ti ti-list-check" /> Ajouter au déroulé</button>
         </div>
       )}
     </div>

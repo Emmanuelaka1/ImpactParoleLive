@@ -165,8 +165,12 @@ export interface AppSettingsView {
   mediaFolder: string
   defaultProjectionBackgroundId: number | null
   defaultProjectionScrim: number
+  defaultHomeBackgroundId?: number | null
+  defaultHomeScrim?: number
   defaultReturnBackgroundId: number | null
   defaultReturnScrim: number
+  defaultReturnHomeBackgroundId?: number | null
+  defaultReturnHomeScrim?: number
   verseLineBreak: boolean
 }
 
@@ -199,6 +203,7 @@ export type ProjectionPayload =
   | { kind: 'timer'; text: string; label?: string }
   | { kind: 'poll'; question: string; options: { label: string; pct: number; votes: number }[]; total: number }
   | { kind: 'text'; text: string }
+  | { kind: 'home'; background?: ProjectionBackground }
   | { kind: 'black' }
   | { kind: 'blank' }
   | { kind: 'clear' }

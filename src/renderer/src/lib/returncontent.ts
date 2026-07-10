@@ -14,7 +14,7 @@ export interface ReturnContent {
 
 /**
  * Contenu lisible (référence + texte + emphase) mis en miroir sur l'écran de retour pasteur (§4.3).
- * Renvoie `null` pour les types non lisibles (média, sondage, écran noir/vide…) → « En attente… ».
+ * Renvoie `null` pour les types non lisibles (média, sondage, écran noir/vide…).
  * Partagé par la fenêtre de retour et l'aperçu opérateur pour rester strictement identiques.
  */
 export function returnContentOf(p: ProjectionPayload | null): ReturnContent | null {

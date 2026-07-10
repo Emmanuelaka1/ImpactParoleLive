@@ -44,6 +44,12 @@ vi.mock('@/lib/api', () => ({
 import ReturnView from '@/return/ReturnView'
 
 describe('ReturnView', () => {
+  it('n’affiche pas de message d’attente quand aucun contenu pasteur n’est actif', () => {
+    const { container } = render(<ReturnView />)
+    expect(container.querySelector('.ridle')).toBeNull()
+    expect(container.textContent).not.toContain('En attente')
+  })
+
   it('affiche les passages multi-versets avec les memes badges que la projection', () => {
     const { container } = render(<ReturnView />)
 
@@ -66,5 +72,16 @@ describe('ReturnView', () => {
     expect(container.querySelector('.rscreen .rref')?.textContent).toBe('Jean 3:12-13')
     expect(container.querySelector('.rscreen .vlines')?.textContent).toContain('Si vous ne croyez pas')
     expect(container.querySelector('.rscreen .vlines')?.textContent).toContain("Personne n'est monte au ciel")
+  })
+
+  it('garde l’accueil pasteur sans texte ni message d’attente', () => {
+    const { container } = render(<ReturnView />)
+
+    act(() => {
+      h.returnContent?.({ kind: 'home' })
+    })
+
+    expect(container.querySelector('.ridle')).toBeNull()
+    expect(container.textContent).not.toContain('En attente')
   })
 })

@@ -2,6 +2,7 @@
 
 Application desktop de projection biblique, chants et médias pour église.
 **Stack V1 :** Electron + React + TypeScript (electron-vite) · SQLite via **`node:sqlite`** (module intégré à Node/Electron — **aucune compilation native**) · thème « Studio ».
+Les icônes de l'interface sont embarquées dans l'application et restent disponibles hors ligne.
 Cadrage complet : [docs/cahier_des_charges_ImpactParoleLive.md](docs/cahier_des_charges_ImpactParoleLive.md).
 
 > 📘 Guide détaillé (installation, packaging, import des Bibles) : [docs/guide-mise-en-route.md](docs/guide-mise-en-route.md).
@@ -48,6 +49,11 @@ Sans clé, la projection manuelle reste disponible et l'écran IA Visuels repass
 |---|---|
 | `npm run dev` | Développement (HMR renderer + reload main) |
 | `npm run typecheck` | Vérifie les types (main + renderer) |
+| `npm test` | Exécute les tests unitaires et composants |
+| `npm run test:coverage` | Exécute les tests avec le seuil de couverture métier |
+| `npm run test:golden` | Compare les vues essentielles aux captures de référence |
+| `npm run test:e2e` | Construit puis teste le vrai processus Electron et son IPC |
+| `npm run test:all` | Enchaîne typage, couverture, goldens et E2E Electron |
 | `npm run build` | Build de production (`out/`) |
 | `npm run dist` | Build + packaging electron-builder (`dist/`) |
 

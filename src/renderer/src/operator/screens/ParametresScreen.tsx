@@ -156,6 +156,19 @@ export default function ParametresScreen({ onSaved, onThemeChange }: { onSaved?:
           </span>
         </div>
       </div>
+      <div className="frow"><div className="lb">{t('set.defaultHomeBg')}<small>{t('set.defaultBgHint')}</small></div>
+        <div className="fcontrols">
+          <select className="fselect" value={s.defaultHomeBackgroundId?.toString() ?? ''} onChange={(e) => set({ defaultHomeBackgroundId: selectId(e.target.value) })} aria-label={`${t('set.defaultBgSelect')} ${t('set.defaultHomeBg')}`}>
+            <option value="">{t('proj.noBg')}</option>
+            {backgrounds.map((m) => <option key={m.id} value={m.id.toString()}>{m.title} ({m.type === 'video' ? 'video' : 'image'})</option>)}
+          </select>
+          <span className="frange">
+            <span>{t('set.defaultBgScrim')}</span>
+            <input className="vvol" type="range" min={0} max={100} step={5} value={pct(s.defaultHomeScrim ?? 0.45)} onChange={(e) => set({ defaultHomeScrim: Number(e.target.value) / 100 })} />
+            <span className="vttime">{pct(s.defaultHomeScrim ?? 0.45)} %</span>
+          </span>
+        </div>
+      </div>
       <div className="frow"><div className="lb">{t('set.defaultReturnBg')}<small>{t('set.defaultBgHint')}</small></div>
         <div className="fcontrols">
           <select className="fselect" value={s.defaultReturnBackgroundId?.toString() ?? ''} onChange={(e) => set({ defaultReturnBackgroundId: selectId(e.target.value) })} aria-label={`${t('set.defaultBgSelect')} ${t('set.defaultReturnBg')}`}>
@@ -166,6 +179,19 @@ export default function ParametresScreen({ onSaved, onThemeChange }: { onSaved?:
             <span>{t('set.defaultBgScrim')}</span>
             <input className="vvol" type="range" min={0} max={100} step={5} value={pct(s.defaultReturnScrim)} onChange={(e) => set({ defaultReturnScrim: Number(e.target.value) / 100 })} />
             <span className="vttime">{pct(s.defaultReturnScrim)} %</span>
+          </span>
+        </div>
+      </div>
+      <div className="frow"><div className="lb">{t('set.defaultReturnHomeBg')}<small>{t('set.defaultBgHint')}</small></div>
+        <div className="fcontrols">
+          <select className="fselect" value={s.defaultReturnHomeBackgroundId?.toString() ?? ''} onChange={(e) => set({ defaultReturnHomeBackgroundId: selectId(e.target.value) })} aria-label={`${t('set.defaultBgSelect')} ${t('set.defaultReturnHomeBg')}`}>
+            <option value="">{t('proj.noBg')}</option>
+            {backgrounds.map((m) => <option key={m.id} value={m.id.toString()}>{m.title} ({m.type === 'video' ? 'video' : 'image'})</option>)}
+          </select>
+          <span className="frange">
+            <span>{t('set.defaultBgScrim')}</span>
+            <input className="vvol" type="range" min={0} max={100} step={5} value={pct(s.defaultReturnHomeScrim ?? 0.45)} onChange={(e) => set({ defaultReturnHomeScrim: Number(e.target.value) / 100 })} />
+            <span className="vttime">{pct(s.defaultReturnHomeScrim ?? 0.45)} %</span>
           </span>
         </div>
       </div>

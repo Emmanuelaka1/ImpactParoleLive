@@ -38,7 +38,9 @@ const versions = [
   { id: 1, code: 'LSG', name: 'Louis Segond 1910', language: 'fr' }
 ]
 const books: BibleBook[] = [
-  { id: 43, osis: 'John', name: 'Jean', chapters: 21, group: 'evangiles' }
+  { id: 43, osis: 'John', name: 'Jean', chapters: 21, group: 'evangiles' },
+  { id: 49, osis: 'Eph', name: 'Éphésiens', chapters: 6, group: 'epitres' },
+  { id: 62, osis: '1John', name: '1 Jean', chapters: 5, group: 'epitres' }
 ]
 const bibleVersions = api.bible.versions as ReturnType<typeof vi.fn>
 const bibleSearchReference = api.bible.searchReference as ReturnType<typeof vi.fn>
@@ -138,6 +140,41 @@ describe('BibleScreen — recherche mots-clés', () => {
     expect(bibleSearch).not.toHaveBeenCalled()
   })
 
+  it('ouvre le menu clic droit sur les lignes de comparaison', async () => {
+    bibleCompare.mockResolvedValueOnce([
+      {
+        reference: 'Jean 3:16',
+        rows: [
+          { versionCode: 'LSG', language: 'fr', text: 'Car Dieu a tant aime le monde' },
+          { versionCode: 'DRB', language: 'fr', text: 'Car Dieu a tant aime le monde' }
+        ]
+      }
+    ])
+    const stage = fakeStage()
+    const { container } = render(<BibleScreen stage={stage} />)
+    await flush()
+
+    fireEvent.click(screen.getByRole('button', { name: /^comparer$/i }))
+    act(() => vi.advanceTimersByTime(250))
+    await flush()
+
+    const row = container.querySelector('.cmp-row')
+    expect(row).not.toBeNull()
+    fireEvent.contextMenu(row!, { clientX: 320, clientY: 260 })
+
+    expect(screen.getByRole('menu', { name: /actions pour jean 3:16/i })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: /aper/i })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: /projeter/i })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: /parcourir le chapitre/i })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: /comparer/i })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('menuitem', { name: /projeter/i }))
+    expect(stage.go).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'verse', text: 'Car Dieu a tant aime le monde' }),
+      expect.objectContaining({ title: expect.stringContaining('Jean 3:16') })
+    )
+  })
+
   it('filtre les versions affichées selon les paramètres', async () => {
     settingsGet.mockResolvedValueOnce({ ...settings, defaultVersion: 'DRB', visibleBibleVersionCodes: ['DRB'] })
     const { container } = render(<BibleScreen stage={fakeStage()} />)
@@ -170,6 +207,19 @@ describe('BibleScreen — recherche mots-clés', () => {
     expect(container.querySelectorAll('.res')).toHaveLength(0)
 
     const lines = [...container.querySelectorAll('.ref-results .vline')]
+    fireEvent.contextMenu(lines[0], { clientX: 320, clientY: 260 })
+    expect(screen.getByRole('menu', { name: /actions pour jean 3:1/i })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: /aperçu/i })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: /projeter/i })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: /parcourir le chapitre/i })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: /comparer/i })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('menuitem', { name: /aperçu/i }))
+    expect(stage.preview).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'Jean 3:1 · LSG' }),
+      expect.objectContaining({ reference: 'Jean 3:1 · LSG' })
+    )
+    vi.mocked(stage.preview).mockClear()
+
     expect(container.querySelectorAll('.ref-results .vline.on')).toHaveLength(2)
     fireEvent.click(lines[0])
     expect(container.querySelector('.ref-results .selcount')?.textContent).toContain('1 verset')
@@ -235,6 +285,56 @@ describe('BibleScreen — recherche mots-clés', () => {
     expect(bibleSearchReference).not.toHaveBeenCalled()
     expect(bibleSearch).not.toHaveBeenCalled()
     expect(screen.getByText(/mode référence/i)).toBeInTheDocument()
+  })
+
+  it('autocomplete les noms de livres sans imposer une référence complète', async () => {
+    const { container } = render(<BibleScreen stage={fakeStage()} />)
+    await flush()
+    await flush()
+    vi.clearAllTimers()
+    bibleSearchReference.mockClear()
+
+    const options = [...container.querySelectorAll('#bible-reference-suggestions option')].map((option) => option.getAttribute('value'))
+    expect(options).toContain('Jean')
+    expect(options).toContain('1 Jean')
+    expect(options).toContain('Éphésiens')
+    expect(options).toContain('Ephesiens')
+    expect(options).not.toContain('Jean 3v16')
+
+    const input = searchInput()
+    fireEvent.change(input, { target: { value: 'Ephesiens' } })
+    act(() => vi.advanceTimersByTime(250))
+    expect(bibleSearchReference).not.toHaveBeenCalled()
+    expect(screen.getByText(/livre reconnu/i)).toBeInTheDocument()
+    expect(screen.getByText('Éphésiens')).toBeInTheDocument()
+
+    fireEvent.change(input, { target: { value: '1 Jean' } })
+    act(() => vi.advanceTimersByTime(250))
+    expect(bibleSearchReference).not.toHaveBeenCalled()
+
+    fireEvent.change(input, { target: { value: '1 Jean 4' } })
+    act(() => vi.advanceTimersByTime(250))
+    expect(bibleSearchReference).toHaveBeenCalledWith('1 Jean 4', 1)
+  })
+
+  it('vide le texte existant quand on change de mode de recherche', async () => {
+    render(<BibleScreen stage={fakeStage()} />)
+    await flush()
+    vi.clearAllTimers()
+
+    const input = searchInput() as HTMLInputElement
+    expect(input.value).toBe('Jean 3:16')
+
+    fireEvent.click(screen.getByRole('button', { name: /mots-clés/i }))
+    expect(input.value).toBe('')
+    expect(screen.getByText(/0\/3/i)).toBeInTheDocument()
+
+    fireEvent.change(input, { target: { value: 'car Dieu tant' } })
+    expect(input.value).toBe('car Dieu tant')
+
+    fireEvent.click(screen.getByRole('button', { name: /références/i }))
+    expect(input.value).toBe('')
+    expect(screen.getByText(/mode référence par défaut/i)).toBeInTheDocument()
   })
 
   it("attend l'activation du mode mots-clés et au moins 3 mots", async () => {

@@ -43,18 +43,20 @@ export default function ReturnView(): JSX.Element {
   useEffect(() => api.projection.onTheme(applyTheme), [])
 
   const content = returnContentOf(payload)
+  const isHome = payload?.kind === 'home'
+  const effectiveBg = isHome && payload.background ? payload.background : bg
   const emph = content?.emphasis && content.emphasis.length ? new Set(content.emphasis) : undefined
   const isVerse = payload?.kind === 'verse'
   const effectiveVerseLineBreak = isVerse ? payload.verseLineBreak ?? verseLineBreak : verseLineBreak
   const verseLayoutClass = isVerse ? (effectiveVerseLineBreak ? ' verse-lines' : ' verse-inline') : ''
   return (
     <div className={`rscreen${isVerse ? ' verse-mode' : ''}${verseLayoutClass}`} style={{ '--emph': content?.emphasisColor ?? '#f1c875' } as React.CSSProperties}>
-      {bg.src ? (
-        bg.mediaType === 'video'
-          ? <video className="rbg" src={bg.src} autoPlay loop muted playsInline />
-          : <img className="rbg" src={bg.src} alt="" />
+      {effectiveBg.src ? (
+        effectiveBg.mediaType === 'video'
+          ? <video className="rbg" src={effectiveBg.src} autoPlay loop muted playsInline />
+          : <img className="rbg" src={effectiveBg.src} alt="" />
       ) : null}
-      {bg.src && <div className="rscrim" style={{ opacity: bg.scrim }} />}
+      {effectiveBg.src && <div className="rscrim" style={{ opacity: effectiveBg.scrim }} />}
       {/* En haut à droite : le décompteur s'il est actif, sinon l'horloge (§4.3). */}
       {timer && timer.text ? (
         <div className={`rclock rclock-timer${timer.alert ? ` ${timer.alert}` : ''}`}>
@@ -80,9 +82,7 @@ export default function ReturnView(): JSX.Element {
             </div>
             {content.ref && <div className={`rref${isVerse ? ' verse-ref' : ''}`}>{isVerse ? stageReference(content.ref) : content.ref}</div>}
           </>
-        ) : (
-          <div className="ridle">En attente…</div>
-        )}
+        ) : null}
       </div>
     </div>
   )

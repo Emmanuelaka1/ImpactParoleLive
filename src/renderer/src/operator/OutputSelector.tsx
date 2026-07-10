@@ -6,6 +6,7 @@ export default function OutputSelector(): JSX.Element {
   const [open, setOpen] = useState(false)
   const [monitors, setMonitors] = useState<DisplayInfo[]>([])
   const [projectionId, setProjectionId] = useState<number | null>(null)
+  const [returnId, setReturnId] = useState<number | null>(null)
   const [mirror, setMirror] = useState<Set<number>>(new Set())
   const ref = useRef<HTMLDivElement>(null)
 
@@ -13,7 +14,9 @@ export default function OutputSelector(): JSX.Element {
     Promise.all([api.screens.list(), api.settings.get()]).then(([m, settings]) => {
       setMonitors(m)
       const saved = Number(settings.projectionScreen)
+      const savedReturn = settings.returnScreen ? Number(settings.returnScreen) : null
       setProjectionId(m.some((x) => x.id === saved) ? saved : (m.find((x) => !x.primary) ?? m[0])?.id ?? null)
+      setReturnId(savedReturn && m.some((x) => x.id === savedReturn) ? savedReturn : null)
     })
   }, [])
 
@@ -25,14 +28,48 @@ export default function OutputSelector(): JSX.Element {
     return () => document.removeEventListener('click', onDoc)
   }, [])
 
-  const projLabel = monitors.find((m) => m.id === projectionId)?.label ?? '—'
+  const projLabel = monitors.find((m) => m.id === projectionId)?.label ?? '-'
+  const returnLabel = monitors.find((m) => m.id === returnId)?.label ?? '-'
+  const returnOptions = monitors.filter((m) => !m.primary && m.id !== projectionId)
+
   const chooseProjection = (id: number): void => {
     setProjectionId(id)
+    const nextMirror = new Set(mirror)
+    nextMirror.delete(id)
+    if (nextMirror.size !== mirror.size) {
+      setMirror(nextMirror)
+      void api.screens.setMirror([...nextMirror])
+    }
+    const patch: { projectionScreen: string; returnScreen?: string | null } = { projectionScreen: id.toString() }
+    if (returnId === id) {
+      setReturnId(null)
+      patch.returnScreen = null
+      void api.screens.setReturn(null)
+    }
     void api.screens.setProjection(id)
-    void api.settings.save({ projectionScreen: id.toString() })
+    void api.settings.save(patch)
   }
+
+  const chooseReturn = (value: string): void => {
+    const id = value ? Number(value) : null
+    const nextReturn = Number.isFinite(id) ? id : null
+    setReturnId(nextReturn)
+    if (nextReturn !== null) {
+      setMirror((s) => {
+        if (!s.has(nextReturn)) return s
+        const next = new Set(s)
+        next.delete(nextReturn)
+        void api.screens.setMirror([...next])
+        return next
+      })
+    }
+    void api.screens.setReturn(nextReturn)
+    void api.settings.save({ returnScreen: nextReturn === null ? null : nextReturn.toString() })
+  }
+
   const toggleMirror = (id: number): void =>
     setMirror((s) => {
+      if (id === projectionId || id === returnId) return s
       const next = new Set(s)
       next.has(id) ? next.delete(id) : next.add(id)
       void api.screens.setMirror([...next])
@@ -43,34 +80,66 @@ export default function OutputSelector(): JSX.Element {
     <div className="outsel" ref={ref}>
       <div className="seg btn-out" onClick={() => setOpen((o) => !o)}>
         <span className="on"><span className="dot" /> Projection · {projLabel} <i className="ti ti-chevron-down ca" /></span>
-        <span>Retour · —</span>
+        <span>Retour · {returnLabel}</span>
       </div>
       {open && (
         <div className="scrpop">
           <div className="poph">Sorties d'affichage</div>
           {monitors.map((m) => {
             const isProj = m.id === projectionId
+            const isReturn = m.id === returnId
+            const isMirror = mirror.has(m.id)
+            const canMirror = !m.primary && !isProj && !isReturn
             return (
-              <button key={m.id} className={`popr${isProj ? ' on' : ''}`} onClick={() => !m.primary && !isProj && chooseProjection(m.id)}>
+              <button
+                key={m.id}
+                type="button"
+                className={`popr${isProj ? ' on' : ''}${isReturn ? ' pastor' : ''}`}
+                title={!m.primary && !isProj ? 'Définir comme écran de projection' : undefined}
+                onClick={() => !m.primary && !isProj && chooseProjection(m.id)}
+              >
                 <div><i className={`ti ${m.primary ? 'ti-device-desktop' : 'ti-device-tv'}`} /> {m.label} <small>{m.width}×{m.height}</small></div>
                 {m.primary ? (
                   <span className="ptag">Opérateur</span>
                 ) : isProj ? (
                   <span className="ptag acc">Projection</span>
+                ) : isReturn ? (
+                  <span className="ptag pastor">Pasteur</span>
                 ) : (
                   <span
-                    className={`tog${mirror.has(m.id) ? '' : ' off'}`}
+                    className="mirrorctl"
                     role="switch"
-                    aria-checked={mirror.has(m.id)}
-                    onClick={(e) => { e.stopPropagation(); toggleMirror(m.id) }}
-                  />
+                    aria-checked={isMirror}
+                    aria-label={`Miroir ${m.label}`}
+                    title={isMirror ? 'Retirer du miroir' : 'Dupliquer la projection sur cet écran'}
+                    onClick={(e) => { e.stopPropagation(); if (canMirror) toggleMirror(m.id) }}
+                  >
+                    <span className={`tog${isMirror ? '' : ' off'}`} />
+                    <span className="mirror-label">{isMirror ? 'Miroir actif' : 'Miroir'}</span>
+                  </span>
                 )}
               </button>
             )
           })}
-          <div className={`poprow2${mirror.size ? '' : ' off'}`}><i className="ti ti-copy" /> Dupliquer la projection (miroir) sur les écrans cochés</div>
-          <button className="popr"><div><i className="ti ti-user-screen" /> Écran de retour pasteur</div><span className="ptag">— aucun</span></button>
-          <div className="popnote">Miroir = même contenu sur plusieurs écrans. Contenu indépendant par écran : à venir (V2+).</div>
+          <div className={`poprow2${mirror.size ? '' : ' off'}`}>
+            <i className="ti ti-copy" />
+            {mirror.size ? `Projection dupliquée sur ${mirror.size} écran${mirror.size > 1 ? 's' : ''}` : 'Aucun écran miroir activé'}
+          </div>
+          <div className="popreturn">
+            <label className="popreturn-label" htmlFor="return-screen-select"><i className="ti ti-user-screen" /> Écran de retour pasteur</label>
+            <select
+              id="return-screen-select"
+              className="popselect"
+              value={returnId?.toString() ?? ''}
+              aria-label="Écran de retour pasteur"
+              onClick={(e) => e.stopPropagation()}
+              onChange={(e) => chooseReturn(e.target.value)}
+            >
+              <option value="">Aucun</option>
+              {returnOptions.map((m) => <option key={m.id} value={m.id.toString()}>{m.label}</option>)}
+            </select>
+          </div>
+          <div className="popnote">Les écrans miroir reprennent la projection principale. L'écran pasteur reste séparé et reçoit son propre contenu.</div>
         </div>
       )}
     </div>

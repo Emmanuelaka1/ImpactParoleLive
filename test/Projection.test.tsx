@@ -77,4 +77,14 @@ describe('Projection — rendu', () => {
     send({ kind: 'black' })
     expect(container.querySelector('.pscreen.black')).not.toBeNull()
   })
+
+  it('rend l’accueil sans texte', () => {
+    const { container } = render(<Projection />)
+    send({ kind: 'home', background: { src: 'media://home-bg', mediaType: 'image', scrim: 0.35 } })
+    expect(container.querySelector('.pscreen.home')).not.toBeNull()
+    expect(container.querySelector('img.pmedia')?.getAttribute('src')).toBe('media://home-bg')
+    expect(screen.queryByText('Bienvenue')).not.toBeInTheDocument()
+    expect(screen.queryByText(/Que la grâce/)).not.toBeInTheDocument()
+    expect(screen.queryByText('Église')).not.toBeInTheDocument()
+  })
 })

@@ -37,7 +37,7 @@ describe('MinuteursScreen — écran de retour pasteur', () => {
     const { container } = renderScreen()
     const input = container.querySelector('input[type="number"]') as HTMLInputElement
     fireEvent.change(input, { target: { value: '90' } })
-    expect(container.querySelector('.big-timer')?.textContent).toBe('90:00')
+    expect(container.querySelector('.big-timer')?.textContent).toBe('1:30:00')
   })
 
   it('signale le seuil atteint (jaune = « warn ») quand la durée est sous le seuil (1 min < seuil 2 min)', () => {

@@ -21,6 +21,12 @@ import type {
   AppSettingsView
 } from '@shared/types'
 import { BIBLE_VERSION_CATALOG } from '@shared/bibleCatalog'
+import { normalizeBibleBookLookup } from '@shared/bibleReferences'
+import {
+  DEFAULT_BACKGROUND_ASSETS,
+  DEFAULT_BACKGROUND_LICENSE,
+  defaultBackgroundPublicUrl
+} from '@shared/defaultBackgrounds'
 import { buildMockVisual } from './visuals'
 
 /** Canal de diffusion mock (navigateur) opérateur ↔ projection — factorise control/fond/thème. */
@@ -102,6 +108,16 @@ const svgThumb = (color: string, label: string): string =>
 
 const MEDIA: MediaItem[] = (
   [
+    ...DEFAULT_BACKGROUND_ASSETS.map((bg, index) => ({
+      id: 1000 + index,
+      type: 'image' as const,
+      title: bg.title,
+      category: 'Fonds',
+      color: '#14324a',
+      src: defaultBackgroundPublicUrl(bg.fileName),
+      usageRights: DEFAULT_BACKGROUND_LICENSE,
+      tags: bg.tags
+    })),
     { id: 1, type: 'image', title: 'Fond bleu nuit', category: 'Fonds', color: '#1c2e4a', usageRights: 'Domaine public', tags: ['nuit', 'fond'] },
     { id: 2, type: 'video', title: 'Boucle louange', category: 'Fonds', color: '#3a2a44', usageRights: 'Libre de droits', tags: ['louange'] },
     { id: 3, type: 'image', title: 'Bienvenue', category: 'Annonces', color: '#2a3b2e' },
@@ -111,7 +127,7 @@ const MEDIA: MediaItem[] = (
     { id: 7, type: 'image', title: 'Soirée prière', category: 'Événements', color: '#34253a' },
     { id: 8, type: 'image', title: 'Fond sobre', category: 'Fonds', color: '#22323a' }
   ] as MediaItem[]
-).map((m) => ({ ...m, src: svgThumb(m.color, m.title), ...(m.type === 'video' ? { poster: svgThumb(m.color, m.title) } : {}) }))
+).map((m) => ({ ...m, src: m.src ?? svgThumb(m.color, m.title), ...(m.type === 'video' ? { poster: m.poster ?? svgThumb(m.color, m.title) } : {}) }))
 
 let DEROULE: DerouleItem[] = [
   { id: 1, order: 1, type: 'image', label: "Image d'accueil" },
@@ -133,8 +149,12 @@ const SETTINGS: AppSettingsView = {
   returnScreen: null,
   defaultProjectionBackgroundId: null,
   defaultProjectionScrim: 0.45,
+  defaultHomeBackgroundId: null,
+  defaultHomeScrim: 0.45,
   defaultReturnBackgroundId: null,
   defaultReturnScrim: 0.45,
+  defaultReturnHomeBackgroundId: null,
+  defaultReturnHomeScrim: 0.45,
   verseLineBreak: false,
   mediaFolder: '…/ImpactParoleLive/medias'
 }
@@ -162,8 +182,7 @@ const BOOKS: BibleBook[] = BOOK_DATA.map(([name, chapters], i) => ({
   id: i + 1, osis: String(i + 1), name, chapters, group: bookGroup(i + 1)
 }))
 
-const norm = (s: string): string =>
-  s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim()
+const norm = normalizeBibleBookLookup
 
 function parseVerseSpec(spec: string): number[] {
   const out: number[] = []

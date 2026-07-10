@@ -15,11 +15,24 @@ export interface Slide {
   media?: { src: string; type: 'image' | 'video'; poster?: string }
 }
 
+/** Liste ordonnée des sections d'un chant utilisée par les boutons précédent/suivant. */
+export interface SongNavItem {
+  title: string
+  text: string
+  emphasis?: string[]
+  emphasisColor?: string
+}
+
+export interface SongNavigator {
+  items: SongNavItem[]
+  idx: number
+}
+
 /** Passé à chaque écran de module pour piloter aperçu et projection. */
 export interface Stage {
   /** `payload` (optionnel) = contenu projetable, conservé pour projeter l'aperçu (avec emphase). */
-  preview: (s: Slide, payload?: ProjectionPayload) => void
-  go: (payload: ProjectionPayload, slide: Slide) => void
+  preview: (s: Slide, payload?: ProjectionPayload, songNav?: SongNavigator) => void
+  go: (payload: ProjectionPayload, slide: Slide, songNav?: SongNavigator) => void
   /** Charge un élément du déroulé dans l'aperçu pour éditer son emphase puis le ré-enregistrer. */
   loadForEdit: (payload: ProjectionPayload, derouleId: number) => void
 }

@@ -12,7 +12,7 @@ import { TimerProvider } from '@/lib/timer'
 import { backgroundFromSettings } from '@/lib/backgrounds'
 import { stageReference } from '@/lib/format'
 import type { AppSettingsView, ProjectionBackground, VerseLine, ProjectionPayload, ReturnTimer } from '@shared/types'
-import type { Slide, Stage } from './stage'
+import type { Slide, Stage, SongNavigator } from './stage'
 import BibleScreen from './screens/BibleScreen'
 import ChantsScreen from './screens/ChantsScreen'
 import MediasScreen from './screens/MediasScreen'
@@ -55,8 +55,10 @@ const NAV_WIDTH_DEFAULT = 236
 const NAV_WIDTH_EXPANDED_MIN = 188
 const NAV_WIDTH_MAX = 360
 const NAV_COLLAPSE_AT = 110
+const PREVIEW_LAYOUT_TABS = new Set<string>(NAV_SECTIONS.flatMap((section) => section.items.map((item) => item.id)))
 type PerPage = number | 'auto'
 type VersePager = { verses: VerseLine[]; pages: VerseLine[][]; reference: string; emphasis?: string[]; emphasisColor?: string; idx: number }
+type SongPager = SongNavigator
 
 function slideForVersePage(p: Omit<VersePager, 'idx'>, idx: number): Slide {
   const pageVerses = p.pages[idx] ?? []
@@ -112,7 +114,61 @@ function Words({ text, vid, emphasis, onToggle }: { text: string; vid: number; e
 }
 
 /** Contenu d'un moniteur : média (image/vidéo), versets avec badge, ou texte simple. */
-function SlideBox({ slide, emphasis, onToggle }: { slide: Slide; emphasis?: Set<string>; onToggle?: (vid: number, i: number, shift: boolean) => void }): JSX.Element {
+function useAutoFitFont<T extends HTMLElement>(active: boolean, watchKey: string, max = 12.5, min = 7): { ref: React.RefObject<T>; style: React.CSSProperties | undefined } {
+  const ref = useRef<T>(null)
+  const [fontSize, setFontSize] = useState(max)
+
+  useEffect(() => {
+    if (!active) {
+      setFontSize(max)
+      return
+    }
+
+    let frame = 0
+    const fit = (): void => {
+      const el = ref.current
+      if (!el) return
+      const box = el.closest<HTMLElement>('.slidebox-main, .rprev-main') ?? el.parentElement
+      const availableHeight = Math.max(0, (box?.clientHeight ?? el.clientHeight) - 2)
+      const availableWidth = Math.max(0, (box?.clientWidth ?? el.clientWidth) - 2)
+      if (!availableHeight || !availableWidth) return
+
+      const previousFontSize = el.style.fontSize
+      let next = min
+      for (let size = max; size >= min; size -= 0.5) {
+        el.style.fontSize = `${size}px`
+        if (el.scrollHeight <= availableHeight + 1 && el.scrollWidth <= availableWidth + 1) {
+          next = size
+          break
+        }
+      }
+      el.style.fontSize = previousFontSize
+      setFontSize(next)
+    }
+    const schedule = (): void => {
+      if (frame) cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(fit)
+    }
+
+    schedule()
+    const el = ref.current
+    const box = el?.closest<HTMLElement>('.slidebox-main, .rprev-main') ?? el?.parentElement ?? null
+    const observer = typeof ResizeObserver !== 'undefined' && box ? new ResizeObserver(schedule) : null
+    if (observer && box) observer.observe(box)
+    window.addEventListener('resize', schedule)
+    return () => {
+      if (frame) cancelAnimationFrame(frame)
+      observer?.disconnect()
+      window.removeEventListener('resize', schedule)
+    }
+  }, [active, max, min, watchKey])
+
+  return { ref, style: active ? { fontSize } : undefined }
+}
+
+function SlideBox({ slide, emphasis, onToggle, compact = false, showReference = true }: { slide: Slide; emphasis?: Set<string>; onToggle?: (vid: number, i: number, shift: boolean) => void; compact?: boolean; showReference?: boolean }): JSX.Element {
+  const fitKey = `${slide.title}|${slide.text}|${slide.verses?.map((v) => `${v.n}:${v.text}`).join('|') ?? ''}`
+  const fit = useAutoFitFont<HTMLDivElement>(compact && !slide.media, fitKey)
   if (slide.media) {
     return (
       <>
@@ -128,15 +184,15 @@ function SlideBox({ slide, emphasis, onToggle }: { slide: Slide; emphasis?: Set<
   return (
     <>
       {slide.verses ? (
-        <div className="big vlines">
+        <div ref={fit.ref} className={`big vlines${compact ? ' autofit' : ''}`} style={fit.style}>
           {slide.verses.map((v) => (
             <div className="vrow" key={v.n}><span className="vbadge">{v.n}</span><span><Words text={v.text} vid={v.n} emphasis={emphasis} onToggle={onToggle} /></span></div>
           ))}
         </div>
       ) : (
-        <div className="big" style={{ whiteSpace: 'pre-line' }}><Words text={slide.text} vid={0} emphasis={emphasis} onToggle={onToggle} /></div>
+        <div ref={fit.ref} className={`big${compact ? ' autofit' : ''}`} style={{ whiteSpace: 'pre-line', ...fit.style }}><Words text={slide.text} vid={0} emphasis={emphasis} onToggle={onToggle} /></div>
       )}
-      <div className={`sm${slide.verses ? ' verse-ref' : ''}`}>{slide.verses ? stageReference(slide.title) : slide.title}</div>
+      {showReference && <div className={`sm${slide.verses ? ' verse-ref' : ''}`}>{slide.verses ? stageReference(slide.title) : slide.title}</div>}
     </>
   )
 }
@@ -175,9 +231,11 @@ function slideContent(slide: Slide | null): ReturnContent | null {
  * Miniature fidèle de l'écran de retour pasteur (§4.3) : horloge en haut, contenu projeté au centre
  * (surlignage des mots compris), décompteur de parole en bas — la mise en page de la fenêtre de retour.
  */
-function ReturnPreview({ content, timer, clock, idle, background, verseLineBreak = false }: { content: ReturnContent | null; timer: ReturnTimer | null; clock: string; idle: string; background?: ProjectionBackground; verseLineBreak?: boolean }): JSX.Element {
+function ReturnPreview({ content, timer, clock, idle, background, verseLineBreak = false, compact = false, showReference = true }: { content: ReturnContent | null; timer: ReturnTimer | null; clock: string; idle: string | null; background?: ProjectionBackground; verseLineBreak?: boolean; compact?: boolean; showReference?: boolean }): JSX.Element {
   const emph = content?.emphasis && content.emphasis.length ? new Set(content.emphasis) : undefined
   const verseLayoutClass = content?.verses?.length ? (verseLineBreak ? ' verse-lines' : ' verse-inline') : ''
+  const fitKey = content ? `${content.ref ?? ''}|${content.text}|${content.verses?.map((v) => `${v.n}:${v.text}`).join('|') ?? ''}` : ''
+  const fit = useAutoFitFont<HTMLDivElement>(compact && !!content, fitKey)
   return (
     <div className={`rprev${verseLayoutClass}`} style={{ '--emph': content?.emphasisColor ?? EMPH_COLORS[0] } as React.CSSProperties}>
       {background?.src ? (
@@ -198,7 +256,7 @@ function ReturnPreview({ content, timer, clock, idle, background, verseLineBreak
       <div className="rprev-main">
         {content ? (
           <>
-            <div className="rprev-text">
+            <div ref={fit.ref} className={`rprev-text${compact ? ' autofit' : ''}`} style={fit.style}>
               {content.verses && content.verses.length
                 ? (
                     <div className="vlines">
@@ -209,11 +267,11 @@ function ReturnPreview({ content, timer, clock, idle, background, verseLineBreak
                   )
                 : renderEmphasis(content.text, 0, emph)}
             </div>
-            {content.ref && <div className={`rprev-ref${content.verses?.length ? ' verse-ref' : ''}`}>{content.verses?.length ? stageReference(content.ref) : content.ref}</div>}
+            {showReference && content.ref && <div className={`rprev-ref${content.verses?.length ? ' verse-ref' : ''}`}>{content.verses?.length ? stageReference(content.ref) : content.ref}</div>}
           </>
-        ) : (
+        ) : idle ? (
           <div className="rprev-idle">{idle}</div>
-        )}
+        ) : null}
       </div>
     </div>
   )
@@ -224,6 +282,7 @@ export default function App(): JSX.Element {
   const [preview, setPreview] = useState<Slide | null>(null)
   const [live, setLive] = useState<Slide | null>(null)
   const [paged, setPaged] = useState<VersePager | null>(null)
+  const [songPager, setSongPager] = useState<SongPager | null>(null)
   const [perPage, setPerPage] = useState<PerPage>('auto')
   const [previewPageIdx, setPreviewPageIdx] = useState(0)
   const [previewPayload, setPreviewPayload] = useState<ProjectionPayload | null>(null)
@@ -256,6 +315,7 @@ export default function App(): JSX.Element {
   const lang = uiLang.toUpperCase()
   const clock = useClock()
   const displayedNavWidth = navCollapsed ? NAV_WIDTH_COLLAPSED : navWidth
+  const usesPreviewLayout = PREVIEW_LAYOUT_TABS.has(tab)
   const applyDefaultBackgrounds = useCallback(async (settings: AppSettingsView): Promise<void> => {
     const media = await api.media.list('Tous')
     const projectionBg = backgroundFromSettings(settings, media, 'projection')
@@ -293,8 +353,35 @@ export default function App(): JSX.Element {
     setPastorContent(null) // la projection assemblée reprend la main sur l'écran pasteur
   }
 
+  const normalizeSongPager = (songNav?: SongNavigator): SongPager | null => {
+    if (!songNav?.items.length) return null
+    return {
+      items: songNav.items,
+      idx: Math.min(songNav.items.length - 1, Math.max(0, songNav.idx))
+    }
+  }
+
+  const showSongSection = (p: SongPager, idx: number): void => {
+    const item = p.items[idx]
+    if (!item) return
+    const payload: ProjectionPayload = { kind: 'song', title: item.title, text: item.text, emphasis: item.emphasis, emphasisColor: item.emphasisColor }
+    const slide: Slide = { title: item.title, text: item.text, emphasis: item.emphasis, emphasisColor: item.emphasisColor }
+    setPreview(slide)
+    setPreviewPayload(payload)
+    setPreviewPageIdx(0)
+    setEmphasis(new Set(item.emphasis ?? []))
+    setEmphColor(item.emphasisColor ?? EMPH_COLORS[0])
+    setEmphAnchor(null)
+    setEditingDerouleId(null)
+    setPaged(null)
+    setSongPager({ ...p, idx })
+    void api.projection.show(payload)
+    setLive(slide)
+    setPastorContent(null)
+  }
+
   const stage: Stage = {
-    preview: (slide, payload) => {
+    preview: (slide, payload, songNav) => {
       setPreview(slide)
       setPreviewPayload(payload ?? null)
       setPreviewPageIdx(0)
@@ -302,6 +389,7 @@ export default function App(): JSX.Element {
       setEmphColor(slide.emphasisColor ?? EMPH_COLORS[0])
       setEmphAnchor(null)
       setEditingDerouleId(null)
+      setSongPager(normalizeSongPager(songNav))
     },
     loadForEdit: (payload, derouleId) => {
       const slide: Slide =
@@ -319,8 +407,20 @@ export default function App(): JSX.Element {
       setEmphAnchor(null)
       setEmphMode(true)
       setEditingDerouleId(derouleId)
+      setSongPager(null)
     },
-    go: (payload, slide) => {
+    go: (payload, slide, songNav) => {
+      const nextSongPager = normalizeSongPager(songNav)
+      setSongPager(nextSongPager)
+      if (nextSongPager && payload.kind === 'song') {
+        setPreview(slide)
+        setPreviewPayload(payload)
+        setPreviewPageIdx(0)
+        setEmphasis(new Set(slide.emphasis ?? []))
+        setEmphColor(slide.emphasisColor ?? EMPH_COLORS[0])
+        setEmphAnchor(null)
+        setEditingDerouleId(null)
+      }
       // Vidéo projetée : repart en lecture, puis applique les réglages courants (volume/muet/boucle).
       if (payload.kind === 'image' && payload.mediaType === 'video') {
         setVidPlaying(true)
@@ -352,6 +452,15 @@ export default function App(): JSX.Element {
     if (idx === paged.idx) return
     setPaged({ ...paged, idx })
     showPage(paged, idx)
+  }
+
+  const flipSong = (dir: -1 | 1): void => {
+    if (!songPager) return
+    const idx = Math.min(songPager.items.length - 1, Math.max(0, songPager.idx + dir))
+    if (idx === songPager.idx) return
+    const next = { ...songPager, idx }
+    setSongPager(next)
+    showSongSection(next, idx)
   }
 
   /** Page prÃ©cÃ©dente / suivante dans les aperÃ§us, sans envoyer en direct. */
@@ -459,7 +568,9 @@ export default function App(): JSX.Element {
   /** Projette l'aperçu courant sur l'écran de l'assemblée (en conservant l'emphase et la pagination). */
   const projectPreview = (): void => {
     const b = buildPreview()
-    if (b) stage.go(b.payload, b.slide)
+    if (!b) return
+    const nav = b.payload.kind === 'song' && songPager?.items[songPager.idx]?.title === b.payload.title ? songPager : undefined
+    stage.go(b.payload, b.slide, nav)
   }
 
   /** Envoie l'aperçu courant uniquement sur l'écran de retour pasteur (sans le projeter à l'assemblée). */
@@ -508,26 +619,32 @@ export default function App(): JSX.Element {
 
   // Défilement des pages au clavier (PageUp / PageDown), hors saisie de texte.
   useEffect(() => {
-    if (!paged) return
+    if (!paged && !songPager) return
     const onKey = (e: KeyboardEvent): void => {
       const t = e.target as HTMLElement | null
       if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return
       if (e.key === 'PageDown') {
         e.preventDefault()
-        flipPage(1)
+        songPager ? flipSong(1) : flipPage(1)
       } else if (e.key === 'PageUp') {
         e.preventDefault()
-        flipPage(-1)
+        songPager ? flipSong(-1) : flipPage(-1)
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [paged])
+  }, [paged, songPager])
 
-  const project = (payload: Parameters<typeof api.projection.show>[0]): void => {
+  const project = (payload: Parameters<typeof api.projection.show>[0], slide?: Slide | null): void => {
     setPaged(null)
+    setSongPager(null)
     setPastorContent(null) // écran noir/vide/masquer : l'écran pasteur suit la projection
     void api.projection.show(withVerseLayout(payload))
+    if (slide !== undefined) setLive(slide)
+  }
+
+  const showHome = (): void => {
+    project({ kind: 'home', background: projectionBg }, null)
   }
 
   /** Change le thème de l'interface depuis l'entête (appliqué + persisté + envoyé à la projection). */
@@ -587,8 +704,8 @@ export default function App(): JSX.Element {
   }
 
   // Raccourcis clavier globaux pour les actions rapides (hors saisie de texte) : B/V/H + ⏎ = Projeter.
-  const actionsRef = useRef({ projectPreview, project, setLive })
-  actionsRef.current = { projectPreview, project, setLive }
+  const actionsRef = useRef({ projectPreview, project, setLive, showHome })
+  actionsRef.current = { projectPreview, project, setLive, showHome }
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       const el = e.target as HTMLElement | null
@@ -598,7 +715,7 @@ export default function App(): JSX.Element {
       const k = e.key.toLowerCase()
       if (k === 'b') { e.preventDefault(); a.project({ kind: 'black' }); a.setLive(null) }
       else if (k === 'v') { e.preventDefault(); a.project({ kind: 'blank' }); a.setLive(null) }
-      else if (k === 'h') { e.preventDefault(); a.project({ kind: 'clear' }) }
+      else if (k === 'h') { e.preventDefault(); a.showHome() }
       else if (e.key === 'Enter' && !(el && /^(BUTTON|A)$/.test(el.tagName))) { e.preventDefault(); a.projectPreview() }
     }
     window.addEventListener('keydown', onKey)
@@ -627,13 +744,25 @@ export default function App(): JSX.Element {
       : null
   const verseLayoutClassFor = (slide: Slide | null | undefined): string =>
     slide?.verses?.length ? (verseLineBreak ? ' verse-lines' : ' verse-inline') : ''
+  const hasSongPager = !!songPager && songPager.items.length > 1
+  const canGoPrevious = songPager ? songPager.idx > 0 : !!paged && paged.idx > 0
+  const canGoNext = songPager ? songPager.idx < songPager.items.length - 1 : !!paged && paged.idx < paged.pages.length - 1
+  const pagerLabel = songPager
+    ? `${songPager.idx + 1}/${songPager.items.length}`
+    : paged
+      ? `${paged.idx + 1}/${paged.pages.length}`
+      : ''
+  const moveProjection = (dir: -1 | 1): void => {
+    if (songPager) flipSong(dir)
+    else flipPage(dir)
+  }
 
   const projectionPager = (
     <div className="headproj" role="group" aria-label="Projection et pagination">
-      <button className="tb" onClick={() => flipPage(-1)} disabled={!paged || paged.idx === 0} title="Page précédente (PageUp)"><i className="ti ti-player-skip-back" /></button>
-      <button className="tb go" onClick={projectPreview} title="Projeter l'aperçu (Entrée)"><i className="ti ti-device-tv" /> <span>Projeter</span></button>
-      <button className="tb" onClick={() => flipPage(1)} disabled={!paged || paged.idx >= paged.pages.length - 1} title="Page suivante (PageDown)"><i className="ti ti-player-skip-forward" /></button>
-      {paged && <span className="pageind">{paged.idx + 1}/{paged.pages.length}</span>}
+      <button type="button" className="tb" onClick={() => moveProjection(-1)} disabled={!canGoPrevious} title={songPager ? 'Section précédente (PageUp)' : 'Page précédente (PageUp)'} aria-label={songPager ? 'Section précédente' : 'Page précédente'} aria-keyshortcuts="PageUp"><i className="ti ti-player-skip-back" /></button>
+      <button type="button" className="tb go" onClick={projectPreview} title="Projeter l'aperçu (Entrée)" aria-label="Projeter l'aperçu" aria-keyshortcuts="Enter"><i className="ti ti-device-tv" /> <span>Projeter</span></button>
+      <button type="button" className="tb" onClick={() => moveProjection(1)} disabled={!canGoNext} title={songPager ? 'Section suivante (PageDown)' : 'Page suivante (PageDown)'} aria-label={songPager ? 'Section suivante' : 'Page suivante'} aria-keyshortcuts="PageDown"><i className="ti ti-player-skip-forward" /></button>
+      {(paged || hasSongPager) && <span className="pageind">{pagerLabel}</span>}
       <span className="perpage" title="Versets par page à la projection">
         <i className="ti ti-layout-rows" />
         <select className="fselect mini" value={String(perPage)} onChange={(e) => changePerPage(e.target.value === 'auto' ? 'auto' : Number(e.target.value))} aria-label="Versets par page">
@@ -668,7 +797,7 @@ export default function App(): JSX.Element {
             <div className="navsec" key={sec.titleKey}>
               <div className="navsec-t">{t(sec.titleKey)}</div>
               {sec.items.map((n) => (
-                <button key={n.id} data-tab={n.id} className={`nitem${tab === n.id ? ' on' : ''}`} title={navCollapsed ? t(`nav.${n.id}`) : undefined} onClick={() => setTab(n.id)}>
+                <button key={n.id} type="button" data-tab={n.id} className={`nitem${tab === n.id ? ' on' : ''}`} title={navCollapsed ? t(`nav.${n.id}`) : undefined} aria-label={t(`nav.${n.id}`)} aria-current={tab === n.id ? 'page' : undefined} onClick={() => setTab(n.id)}>
                   <i className={`ti ${n.icon}`} /> <span className="nav-label">{t(`nav.${n.id}`)}</span>
                 </button>
               ))}
@@ -697,9 +826,9 @@ export default function App(): JSX.Element {
           <div className="quickbar" role="toolbar" aria-label="Actions rapides">
             {projectionPager}
             <span className="qsep" />
-            <button className="qbtn" onClick={() => { project({ kind: 'black' }); setLive(null) }} title="Écran noir (B)"><i className="ti ti-square-x" /> <kbd>B</kbd></button>
-            <button className="qbtn" onClick={() => { project({ kind: 'blank' }); setLive(null) }} title="Écran vide (V)"><i className="ti ti-square" /> <kbd>V</kbd></button>
-            <button className="qbtn" onClick={() => project({ kind: 'clear' })} title="Masquer (H)"><i className="ti ti-eye-off" /> <kbd>H</kbd></button>
+            <button type="button" className="qbtn" onClick={showHome} title="Accueil (H)" aria-label="Afficher l'accueil" aria-keyshortcuts="H"><i className="ti ti-home" /> <kbd aria-hidden="true">H</kbd></button>
+            <button type="button" className="qbtn" onClick={() => { project({ kind: 'black' }); setLive(null) }} title="Écran noir (B)" aria-label="Afficher un écran noir" aria-keyshortcuts="B"><i className="ti ti-square-x" /> <kbd aria-hidden="true">B</kbd></button>
+            <button type="button" className="qbtn" onClick={() => { project({ kind: 'blank' }); setLive(null) }} title="Écran vide (V)" aria-label="Afficher un écran vide" aria-keyshortcuts="V"><i className="ti ti-square" /> <kbd aria-hidden="true">V</kbd></button>
           </div>
 
           <div className="top-right">
@@ -711,11 +840,10 @@ export default function App(): JSX.Element {
               </select>
             </label>
             <div className="chip">{lang}</div>
-            <div className="clock">{clock}</div>
           </div>
         </header>
 
-        <div className="content">
+        <div className={`content content-${tab}${usesPreviewLayout ? ' content-preview-grid' : ''}`}>
           {tab === 'bible' && <BibleScreen stage={stage} perPage={perPage} onPerPageChange={changePerPage} />}
           {tab === 'chants' && <ChantsScreen stage={stage} />}
           {tab === 'medias' && (
@@ -733,7 +861,7 @@ export default function App(): JSX.Element {
           {tab === 'visuels' && <IAImagesScreen stage={stage} />}
           {tab === 'captation' && <CaptationScreen />}
           {tab === 'sondages' && <SondagesScreen stage={stage} />}
-          {tab === 'projection' && <ProjectionScreen stage={stage} live={live} onProjectionBackgroundChange={setProjectionBg} onReturnBackgroundChange={setReturnBg} />}
+          {tab === 'projection' && <ProjectionScreen stage={stage} live={live} onProjectionBackgroundChange={setProjectionBg} onReturnBackgroundChange={setReturnBg} onReturnContentChange={setPastorContent} />}
           {tab === 'parametres' && <ParametresScreen onSaved={(st) => { setUiLang(toLang(st.appLanguage)); setTheme(st.theme); setVerseLineBreak(st.verseLineBreak); void applyDefaultBackgrounds(st) }} onThemeChange={setTheme} />}
 
           <div className="mon">
@@ -762,7 +890,7 @@ export default function App(): JSX.Element {
                 )}
               </div>
               <ProjectionMonitorFrame background={previewDisplay?.media ? undefined : projectionBg} className={`${verseLayoutClassFor(previewDisplay)}${emphMode ? ' emph' : ''}`} style={{ '--emph': emphColor } as React.CSSProperties}>
-                {previewDisplay ? <SlideBox slide={previewDisplay} emphasis={emphasis} onToggle={emphMode ? toggleToken : undefined} /> : (<div className="sm">{t('mon.previewEmpty')}</div>)}
+                {previewDisplay ? <SlideBox slide={previewDisplay} emphasis={emphasis} onToggle={emphMode ? toggleToken : undefined} compact={usesPreviewLayout} showReference={!usesPreviewLayout} /> : (<div className="sm">{t('mon.previewEmpty')}</div>)}
               </ProjectionMonitorFrame>
             </div>
             <div>
@@ -785,7 +913,7 @@ export default function App(): JSX.Element {
                 )}
               </div>
               <ProjectionMonitorFrame background={live?.media ? undefined : projectionBg} className={verseLayoutClassFor(live)} style={{ '--emph': live?.emphasisColor ?? EMPH_COLORS[0] } as React.CSSProperties}>
-                {live ? <SlideBox slide={live} emphasis={live.emphasis ? new Set(live.emphasis) : undefined} /> : (<div className="sm">{t('mon.nothing')}</div>)}
+                {live ? <SlideBox slide={live} emphasis={live.emphasis ? new Set(live.emphasis) : undefined} compact={usesPreviewLayout} showReference={!usesPreviewLayout} /> : (<div className="sm">{t('mon.nothing')}</div>)}
               </ProjectionMonitorFrame>
             </div>
           </div>
@@ -827,12 +955,21 @@ export default function App(): JSX.Element {
               </div>
               <ReturnPreview
                 content={slideContent(previewDisplay)}
-                timer={returnTimer} clock={clock} idle={t('mon.returnIdle')} background={returnBg} verseLineBreak={verseLineBreak}
+                timer={returnTimer} clock={clock} idle={null} background={returnBg} verseLineBreak={verseLineBreak}
+                compact={usesPreviewLayout} showReference={!usesPreviewLayout}
               />
             </div>
             <div>
               <div className="mh"><span className="dot" /> {t('mon.livePastor')}</div>
-              <ReturnPreview content={pastorContent ? returnContentOf(pastorContent) : slideContent(live)} timer={returnTimer} clock={clock} idle={t('mon.returnIdle')} background={returnBg} verseLineBreak={verseLineBreak} />
+              <ReturnPreview
+                content={pastorContent ? returnContentOf(pastorContent) : slideContent(live)}
+                timer={returnTimer}
+                clock={clock}
+                idle={null}
+                background={pastorContent?.kind === 'home' ? pastorContent.background ?? returnBg : returnBg}
+                verseLineBreak={verseLineBreak}
+                compact={usesPreviewLayout} showReference={!usesPreviewLayout}
+              />
             </div>
           </div>
         </div>

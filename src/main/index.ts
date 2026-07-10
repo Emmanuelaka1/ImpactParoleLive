@@ -1,6 +1,6 @@
 import { app, BrowserWindow, screen, ipcMain, dialog, protocol } from 'electron'
-import { basename, join } from 'path'
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'fs'
+import { basename, join, resolve } from 'path'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs'
 import { serveFile } from './media'
 import { parseOpenLyrics, toOpenLyrics } from './openlyrics'
 import { generateOpenAIImage, getOpenAIStatus, transcribeOpenAIAudio } from './openai'
@@ -59,7 +59,9 @@ import type {
 
 let operatorWin: BrowserWindow | null = null
 let projectionWin: BrowserWindow | null = null
+let projectionDisplayId: number | null = null
 let returnWin: BrowserWindow | null = null
+let returnDisplayId: number | null = null
 let mirrorWins = new Map<number, BrowserWindow>()
 let lastProjectionPayload: ProjectionPayload | null = null
 let lastProjectionBackground: ProjectionBackground | null = null
@@ -95,6 +97,21 @@ function makeProjectionWindow(display: Electron.Display, fullscreen: boolean): B
   return win
 }
 
+/** Déplace une sortie existante sans recréer son BrowserWindow ni recharger son renderer. */
+function moveOutputWindow(win: BrowserWindow, display: Electron.Display, fullscreen: boolean): void {
+  if (win.isDestroyed()) return
+  if (win.isFullScreen()) win.setFullScreen(false)
+  win.setBounds(fullscreen
+    ? display.bounds
+    : {
+        x: display.bounds.x + 40,
+        y: display.bounds.y + 40,
+        width: Math.min(960, display.bounds.width),
+        height: Math.min(540, display.bounds.height)
+      })
+  win.setFullScreen(fullscreen)
+}
+
 function createOperatorWindow(): void {
   operatorWin = new BrowserWindow({
     width: 1320,
@@ -115,12 +132,20 @@ function createOperatorWindow(): void {
   })
 }
 
-function createProjectionWindow(): void {
+function createProjectionWindow(preferredDisplayId?: number | null): void {
   const displays = screen.getAllDisplays()
   const primaryId = screen.getPrimaryDisplay().id
-  const target = displays.find((d) => d.id !== primaryId) ?? displays[0]
-  projectionWin = makeProjectionWindow(target, target.id !== primaryId)
-  projectionWin.on('closed', () => (projectionWin = null))
+  const target = displays.find((d) => d.id === preferredDisplayId)
+    ?? displays.find((d) => d.id !== primaryId)
+    ?? displays[0]
+  const win = makeProjectionWindow(target, target.id !== primaryId)
+  projectionWin = win
+  projectionDisplayId = target.id
+  win.on('closed', () => {
+    if (projectionWin !== win) return
+    projectionWin = null
+    projectionDisplayId = null
+  })
 }
 
 function projectionWindows(): BrowserWindow[] {
@@ -134,7 +159,7 @@ function outputWindows(): BrowserWindow[] {
 
 /** Écran de retour pasteur (§4.3) : fenêtre plein écran sur le moniteur de retour, miroir du contenu. */
 function createReturnWindow(display: Electron.Display): void {
-  returnWin = new BrowserWindow({
+  const win = new BrowserWindow({
     x: display.bounds.x,
     y: display.bounds.y,
     width: display.bounds.width,
@@ -144,8 +169,14 @@ function createReturnWindow(display: Electron.Display): void {
     autoHideMenuBar: true,
     webPreferences: { preload, sandbox: false }
   })
-  loadPage(returnWin, 'return')
-  returnWin.on('closed', () => (returnWin = null))
+  returnWin = win
+  returnDisplayId = display.id
+  loadPage(win, 'return')
+  win.on('closed', () => {
+    if (returnWin !== win) return
+    returnWin = null
+    returnDisplayId = null
+  })
   // Pousse le contenu + le décompteur courants dès que la page est prête (replay).
   returnWin.webContents.once('did-finish-load', () => {
     // Envoi pasteur dédié prioritaire ; sinon miroir de la dernière projection assemblée.
@@ -165,6 +196,38 @@ function listDisplays(): DisplayInfo[] {
     height: d.size.height,
     primary: d.id === primaryId
   }))
+}
+
+function storedDisplayId(value: string | null): number | null {
+  if (!value) return null
+  const id = Number(value)
+  return Number.isFinite(id) ? id : null
+}
+
+/** Restaure les sorties persistées ; un identifiant de moniteur absent retombe sur le choix sûr par défaut. */
+function restoreConfiguredOutputWindows(): void {
+  const settings = getSettingsView()
+  const displays = screen.getAllDisplays()
+  const primaryId = screen.getPrimaryDisplay().id
+  const savedProjectionId = storedDisplayId(settings.projectionScreen)
+  const savedProjection = displays.find((display) => display.id === savedProjectionId)
+
+  if (!projectionWin || projectionWin.isDestroyed()) {
+    createProjectionWindow(savedProjectionId)
+  } else if (savedProjection && projectionDisplayId !== savedProjection.id) {
+    moveOutputWindow(projectionWin, savedProjection, savedProjection.id !== primaryId)
+    projectionDisplayId = savedProjection.id
+  }
+
+  const savedReturnId = storedDisplayId(settings.returnScreen)
+  const savedReturn = displays.find((display) => display.id === savedReturnId)
+  if (!savedReturn) return
+  if (!returnWin || returnWin.isDestroyed()) {
+    createReturnWindow(savedReturn)
+  } else if (returnDisplayId !== savedReturn.id) {
+    moveOutputWindow(returnWin, savedReturn, true)
+    returnDisplayId = savedReturn.id
+  }
 }
 
 function safeFilePart(text: string): string {
@@ -329,16 +392,38 @@ function registerIpc(): void {
   ipcMain.handle('screens:list', () => listDisplays())
   ipcMain.handle('screens:setProjection', (_e, displayId: number) => {
     const d = screen.getAllDisplays().find((x) => x.id === displayId)
-    if (!d || !projectionWin) return
-    projectionWin.setFullScreen(false)
-    projectionWin.setBounds(d.bounds)
-    projectionWin.setFullScreen(true)
+    if (!d) return
+    if (!projectionWin || projectionWin.isDestroyed()) {
+      const win = makeProjectionWindow(d, d.id !== screen.getPrimaryDisplay().id)
+      projectionWin = win
+      projectionDisplayId = d.id
+      win.on('closed', () => {
+        if (projectionWin !== win) return
+        projectionWin = null
+        projectionDisplayId = null
+      })
+      return
+    }
+    if (projectionDisplayId === d.id) return
+    moveOutputWindow(projectionWin, d, d.id !== screen.getPrimaryDisplay().id)
+    projectionDisplayId = d.id
   })
   ipcMain.handle('screens:setReturn', (_e, displayId: number | null) => {
-    if (returnWin && !returnWin.isDestroyed()) { returnWin.close(); returnWin = null }
-    if (displayId == null) return
+    if (displayId == null) {
+      if (returnWin && !returnWin.isDestroyed()) returnWin.close()
+      returnWin = null
+      returnDisplayId = null
+      return
+    }
     const d = screen.getAllDisplays().find((x) => x.id === displayId)
-    if (d) createReturnWindow(d)
+    if (!d) return
+    if (!returnWin || returnWin.isDestroyed()) {
+      createReturnWindow(d)
+      return
+    }
+    if (returnDisplayId === d.id) return
+    moveOutputWindow(returnWin, d, true)
+    returnDisplayId = d.id
   })
   ipcMain.handle('screens:setMirror', (_e, displayIds: number[]) => {
     const wanted = new Set(displayIds)
@@ -362,6 +447,11 @@ protocol.registerSchemesAsPrivileged([
   { scheme: 'media', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }
 ])
 
+// Profil isolé pour les tests E2E. Sans cette variable, le chemin Electron
+// standard reste strictement inchangé.
+const userDataOverride = process.env['IMPACTPAROLELIVE_USER_DATA_DIR']
+if (userDataOverride) app.setPath('userData', resolve(userDataOverride))
+
 app.whenReady().then(() => {
   initDb()
   registerIpc()
@@ -371,23 +461,23 @@ app.whenReady().then(() => {
     try {
       const id = Number(new URL(request.url).pathname.replace(/^\/+/, ''))
       const p = getMediaPath(id)
-      if (!p) return new Response('Not found', { status: 404 })
+      if (!p || !existsSync(p)) return new Response('Not found', { status: 404 })
       return serveFile(p, request.headers.get('Range'))
     } catch {
       return new Response('Error', { status: 500 })
     }
   })
   createOperatorWindow()
-  createProjectionWindow()
+  restoreConfiguredOutputWindows()
 
   screen.on('display-added', () => {
-    if (!projectionWin) createProjectionWindow()
+    restoreConfiguredOutputWindows()
   })
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
       createOperatorWindow()
-      createProjectionWindow()
+      restoreConfiguredOutputWindows()
     }
   })
 })

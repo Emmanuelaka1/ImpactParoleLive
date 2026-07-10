@@ -3,9 +3,22 @@ import type { Song, SongDetail, SongSection, SongCollection } from '@shared/type
 import { api } from '@/lib/api'
 import { addToDeroule } from '@/lib/deroule'
 import { useT } from '@/lib/i18n'
-import type { Stage } from '../stage'
+import { parseStructuredSongText, sectionsToStructuredSongText } from '@/lib/songText'
+import type { Stage, SongNavigator } from '../stage'
 
 const clone = (s: SongDetail): SongDetail => ({ ...s, sections: s.sections.map((x) => ({ ...x })) })
+const withOrders = (sections: SongSection[]): SongSection[] => sections.map((section, i) => ({ ...section, order: i + 1 }))
+const starterSong = (song: SongDetail): SongDetail => {
+  const next = clone(song)
+  if (next.sections.length === 1 && !next.sections[0].lyrics.trim()) next.sections[0] = { ...next.sections[0], type: 'Strophe 1' }
+  return next
+}
+const sectionKindClass = (type: string): string => {
+  const normalized = type.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  if (normalized.includes('refrain')) return ' refrain'
+  if (normalized.includes('pont')) return ' bridge'
+  return ''
+}
 
 export default function ChantsScreen({ stage }: { stage: Stage }): JSX.Element {
   const t = useT()
@@ -14,6 +27,8 @@ export default function ChantsScreen({ stage }: { stage: Stage }): JSX.Element {
   const [query, setQuery] = useState('')
   const [song, setSong] = useState<SongDetail | null>(null)
   const [draft, setDraft] = useState<SongDetail | null>(null)
+  const [editMode, setEditMode] = useState<'structured' | 'sections'>('structured')
+  const [structuredText, setStructuredText] = useState('')
   const [flash, setFlash] = useState('')
   // recueils
   const [collections, setCollections] = useState<SongCollection[]>([])
@@ -30,6 +45,15 @@ export default function ChantsScreen({ stage }: { stage: Stage }): JSX.Element {
   const addDer = (title: string, lyrics: string): void => {
     void addToDeroule(title, 'song', { kind: 'song', text: lyrics, title }).then(() => notify(`Ajouté au déroulé : ${title}`))
   }
+  const sectionTitle = (source: SongDetail, section: SongSection, index: number): string =>
+    `${source.title} — ${section.type || `Strophe ${index + 1}`}`
+  const songNavigator = (source: SongDetail, idx: number): SongNavigator => ({
+    idx,
+    items: source.sections.map((section, index) => ({
+      title: sectionTitle(source, section, index),
+      text: section.lyrics
+    }))
+  })
 
   const loadCollections = async (): Promise<void> => setCollections(await api.collections.list())
   useEffect(() => { void loadCollections() }, [])
@@ -54,17 +78,29 @@ export default function ChantsScreen({ stage }: { stage: Stage }): JSX.Element {
     else setSongCols([])
   }, [song?.id])
 
-  const select = async (id: number): Promise<void> => { setDraft(null); setSong(await api.songs.get(id)) }
+  const beginDraft = (source: SongDetail, nextMode: 'structured' | 'sections' = 'structured'): void => {
+    const next = starterSong(source)
+    setDraft(next)
+    setEditMode(nextMode)
+    setStructuredText(sectionsToStructuredSongText(next.sections))
+  }
+
+  const select = async (id: number): Promise<void> => {
+    setDraft(null)
+    setStructuredText('')
+    setSong(await api.songs.get(id))
+  }
   const create = async (): Promise<void> => {
     const s = await api.songs.create('Nouveau chant')
     await refresh()
-    setSong(s); setDraft(clone(s))
+    const next = starterSong(s)
+    setSong(next); beginDraft(next)
   }
-  const startEdit = (): void => { if (song) setDraft(clone(song)) }
-  const cancel = (): void => setDraft(null)
+  const startEdit = (): void => { if (song) beginDraft(song) }
+  const cancel = (): void => { setDraft(null); setStructuredText('') }
   const saveEdit = async (): Promise<void> => {
     if (!draft) return
-    const saved = await api.songs.save(draft)
+    const saved = await api.songs.save({ ...draft, sections: withOrders(draft.sections) })
     setDraft(null); setSong(saved); await refresh()
   }
   const del = async (): Promise<void> => {
@@ -88,14 +124,28 @@ export default function ChantsScreen({ stage }: { stage: Stage }): JSX.Element {
     notify(r.message)
   }
 
+  const syncSections = (sections: SongSection[]): void => {
+    if (!draft) return
+    const nextSections = withOrders(sections)
+    setDraft({ ...draft, sections: nextSections })
+    if (editMode === 'sections') setStructuredText(sectionsToStructuredSongText(nextSections))
+  }
+  const updStructuredText = (value: string): void => {
+    setStructuredText(value)
+    if (draft) setDraft({ ...draft, sections: parseStructuredSongText(value) })
+  }
+  const switchEditMode = (nextMode: 'structured' | 'sections'): void => {
+    if (nextMode === 'structured' && draft) setStructuredText(sectionsToStructuredSongText(draft.sections))
+    setEditMode(nextMode)
+  }
   const upd = (patch: Partial<SongDetail>): void => { if (draft) setDraft({ ...draft, ...patch }) }
   const updSec = (i: number, patch: Partial<SongSection>): void => {
-    if (draft) setDraft({ ...draft, sections: draft.sections.map((s, k) => (k === i ? { ...s, ...patch } : s)) })
+    if (draft) syncSections(draft.sections.map((s, k) => (k === i ? { ...s, ...patch } : s)))
   }
   const addSec = (): void => {
-    if (draft) setDraft({ ...draft, sections: [...draft.sections, { type: 'Couplet', order: draft.sections.length + 1, lyrics: '' }] })
+    if (draft) syncSections([...draft.sections, { type: `Strophe ${draft.sections.length + 1}`, order: draft.sections.length + 1, lyrics: '' }])
   }
-  const rmSec = (i: number): void => { if (draft) setDraft({ ...draft, sections: draft.sections.filter((_, k) => k !== i) }) }
+  const rmSec = (i: number): void => { if (draft) syncSections(draft.sections.filter((_, k) => k !== i)) }
 
   // --- recueils ---
   const toggleExpand = (id: number): void => {
@@ -259,7 +309,37 @@ export default function ChantsScreen({ stage }: { stage: Stage }): JSX.Element {
               <input className="finput" style={{ maxWidth: 220, fontFamily: 'var(--font)' }} value={draft.author ?? ''} placeholder="Auteur" onChange={(e) => upd({ author: e.target.value || null })} />
               <input className="finput" style={{ maxWidth: 120 }} value={draft.ccli ?? ''} placeholder="CCLI" onChange={(e) => upd({ ccli: e.target.value || null })} />
             </div>
-            {draft.sections.map((sec, i) => (
+            <div className="song-editbar">
+              <div className="seg">
+                <button className={editMode === 'structured' ? 'on' : ''} onClick={() => switchEditMode('structured')}><i className="ti ti-file-text" /> Texte complet</button>
+                <button className={editMode === 'sections' ? 'on' : ''} onClick={() => switchEditMode('sections')}><i className="ti ti-list-details" /> Sections</button>
+              </div>
+              <span className="song-section-count">{draft.sections.length} section{draft.sections.length > 1 ? 's' : ''}</span>
+            </div>
+            {editMode === 'structured' ? (
+              <div className="song-structured-grid">
+                <textarea
+                  className="ftext song-bulk-text"
+                  value={structuredText}
+                  placeholder={'Strophe 1\nÔ mon Dieu, mon Sauveur!\nTa céleste faveur\n\nStrophe 2\nToujours quand j’ai prié,\nToujours quand j’ai crié,'}
+                  onChange={(e) => updStructuredText(e.target.value)}
+                />
+                <div className="song-parse-preview" aria-label="Sections détectées">
+                  <div className="song-preview-title"><i className="ti ti-list-check" /> Sections détectées</div>
+                  {draft.sections.length === 0 ? (
+                    <div className="empty">Aucune section.</div>
+                  ) : (
+                    draft.sections.map((sec, i) => (
+                      <div className="song-preview-section" key={`${sec.type}-${i}`}>
+                        <div className="song-preview-label">{sec.type || `Strophe ${i + 1}`}</div>
+                        <div className="song-preview-lines">{sec.lyrics || <span>(vide)</span>}</div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            ) : (
+              draft.sections.map((sec, i) => (
               <div className="res" key={i}>
                 <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
                   <input className="finput" style={{ maxWidth: 160, fontFamily: 'var(--font)' }} value={sec.type} onChange={(e) => updSec(i, { type: e.target.value })} />
@@ -267,7 +347,8 @@ export default function ChantsScreen({ stage }: { stage: Stage }): JSX.Element {
                 </div>
                 <textarea className="ftext" value={sec.lyrics} placeholder="Paroles…" onChange={(e) => updSec(i, { lyrics: e.target.value })} />
               </div>
-            ))}
+              ))
+            )}
             <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 10 }}>
               <button className="btn" onClick={addSec}><i className="ti ti-plus" /> Ajouter une section</button>
               <button className="btn" onClick={() => void del()} style={{ color: 'var(--danger, #e24b4a)' }}><i className="ti ti-trash" /> Supprimer le chant</button>
@@ -298,20 +379,25 @@ export default function ChantsScreen({ stage }: { stage: Stage }): JSX.Element {
             {song.sections.length === 0 ? (
               <div className="empty">Aucune section. Clique « Modifier » pour en ajouter.</div>
             ) : (
-              song.sections.map((sec, i) => {
-                const title = `${song.title} — ${sec.type}`
+              <div className="song-reader">
+                {song.sections.map((sec, i) => {
+                const title = sectionTitle(song, sec, i)
+                const nav = songNavigator(song, i)
                 return (
-                  <div className="res" key={i}>
-                    <div className="r">{sec.type}</div>
-                    <div className="t" style={{ whiteSpace: 'pre-line' }}>{sec.lyrics || <span style={{ color: 'var(--hint)' }}>(vide)</span>}</div>
-                    <div className="acts">
-                      <button className="btn icon-only" title="Aperçu" aria-label="Aperçu" onClick={() => stage.preview({ title, text: sec.lyrics }, { kind: 'song', text: sec.lyrics, title })}><i className="ti ti-eye" /></button>
+                  <section className={`song-display-section${sectionKindClass(sec.type)}`} key={i}>
+                    <div className="song-display-heading">
+                      <span className="song-display-label">{sec.type || `Strophe ${i + 1}`}</span>
+                      <div className="song-display-actions">
+                      <button className="btn icon-only" title="Aperçu" aria-label="Aperçu" onClick={() => stage.preview({ title, text: sec.lyrics }, { kind: 'song', text: sec.lyrics, title }, nav)}><i className="ti ti-eye" /></button>
                       <button className="btn icon-only" title="Ajouter au déroulé" aria-label="Ajouter au déroulé" onClick={() => addDer(title, sec.lyrics)}><i className="ti ti-list-check" /></button>
-                      <button className="btn primary icon-only" title="Projeter" aria-label="Projeter" onClick={() => stage.go({ kind: 'song', text: sec.lyrics, title }, { title, text: sec.lyrics })}><i className="ti ti-device-tv" /></button>
+                      <button className="btn primary icon-only" title="Projeter" aria-label="Projeter" onClick={() => stage.go({ kind: 'song', text: sec.lyrics, title }, { title, text: sec.lyrics }, nav)}><i className="ti ti-device-tv" /></button>
+                      </div>
                     </div>
-                  </div>
+                    <div className="song-display-lines">{sec.lyrics || <span>(vide)</span>}</div>
+                  </section>
                 )
-              })
+                })}
+              </div>
             )}
           </>
         )}

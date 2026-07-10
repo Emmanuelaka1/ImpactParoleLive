@@ -77,9 +77,10 @@ export default function Projection(): JSX.Element {
 
   const kind = payload?.kind ?? 'welcome'
   const verseLayoutClass = isVersePayload ? (effectiveVerseLineBreak ? ' verse-lines' : ' verse-inline') : ''
-  const cls = `${kind === 'black' ? 'pscreen black' : kind === 'blank' ? 'pscreen blank' : 'pscreen'}${verseLayoutClass}`
+  const cls = `${kind === 'black' ? 'pscreen black' : kind === 'blank' ? 'pscreen blank' : kind === 'home' ? 'pscreen home' : 'pscreen'}${verseLayoutClass}`
   const showScrim = kind !== 'black' && kind !== 'blank' && kind !== 'image'
-  const hasTextBg = !!bg.src && showScrim // fond d'image derrière le texte (§15.1)
+  const effectiveBg = payload?.kind === 'home' && payload.background ? payload.background : bg
+  const hasTextBg = !!effectiveBg.src && showScrim // fond d'image derrière le texte / accueil (§15.1)
 
   return (
     <div className={cls}>
@@ -93,16 +94,16 @@ export default function Projection(): JSX.Element {
         <div className="pbg" style={{ background: payload.color ?? '#0e1019' }} />
       ) : kind !== 'black' ? (
         hasTextBg ? (
-          bg.mediaType === 'video' ? (
-            <video className="pbg pmedia" src={bg.src} autoPlay loop muted playsInline />
+          effectiveBg.mediaType === 'video' ? (
+            <video className="pbg pmedia" src={effectiveBg.src} autoPlay loop muted playsInline />
           ) : (
-            <img className="pbg pmedia" src={bg.src} alt="" />
+            <img className="pbg pmedia" src={effectiveBg.src} alt="" />
           )
         ) : (
           <div className="pbg" />
         )
       ) : null}
-      {showScrim && <div className="pscrim" style={hasTextBg ? { opacity: bg.scrim } : undefined} />}
+      {showScrim && <div className="pscrim" style={hasTextBg ? { opacity: effectiveBg.scrim } : undefined} />}
 
       {(kind === 'welcome' || kind === 'clear' || payload == null) && (
         <div className="pc"><div className="pwelcome">Bienvenue<small>Que la grâce et la paix vous soient données</small></div></div>
@@ -160,7 +161,7 @@ export default function Projection(): JSX.Element {
         </div>
       )}
 
-      {kind !== 'black' && kind !== 'blank' && <div className="plogo">Église</div>}
+      {kind !== 'black' && kind !== 'blank' && kind !== 'home' && <div className="plogo">Église</div>}
     </div>
   )
 }

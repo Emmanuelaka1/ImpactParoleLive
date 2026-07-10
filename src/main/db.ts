@@ -4,6 +4,7 @@ import { join } from 'path'
 import { existsSync, mkdirSync, readFileSync } from 'fs'
 import { gunzipSync } from 'zlib'
 import { parseVerseSpec } from './refs'
+import { bibleBookMatchesReference, normalizeBibleBookLookup } from '../shared/bibleReferences'
 import type {
   BibleVersion,
   BibleBook,
@@ -21,6 +22,13 @@ import type {
   CurrentService
 } from '../shared/types'
 import { BIBLE_VERSION_CATALOG, BUNDLED_BIBLE_CODES } from '../shared/bibleCatalog'
+import {
+  DEFAULT_BACKGROUND_ASSETS,
+  DEFAULT_BACKGROUND_DEV_RESOURCE_DIR,
+  DEFAULT_BACKGROUND_LICENSE,
+  DEFAULT_BACKGROUND_PACKAGED_RESOURCE_DIR,
+  defaultBackgroundSource
+} from '../shared/defaultBackgrounds'
 
 /** Verset au format d'import : { osis: "JHN", chapter, verse, text }. */
 export interface ImportVerse {
@@ -86,6 +94,7 @@ export function initDb(): DatabaseSync {
   }
   migrate()
   ensureBibleVersionCatalog()
+  seedDefaultBackgrounds()
   seedBundledBibles()
   return db
 }
@@ -99,8 +108,12 @@ function migrate(): void {
   if (!aset.some((c) => c.name === 'active_theme')) db.exec("ALTER TABLE app_settings ADD COLUMN active_theme TEXT DEFAULT 'Studio'")
   if (!aset.some((c) => c.name === 'default_projection_background_id')) db.exec('ALTER TABLE app_settings ADD COLUMN default_projection_background_id INTEGER REFERENCES media_files(id) ON DELETE SET NULL')
   if (!aset.some((c) => c.name === 'default_projection_scrim')) db.exec('ALTER TABLE app_settings ADD COLUMN default_projection_scrim REAL NOT NULL DEFAULT 0.45')
+  if (!aset.some((c) => c.name === 'default_home_background_id')) db.exec('ALTER TABLE app_settings ADD COLUMN default_home_background_id INTEGER REFERENCES media_files(id) ON DELETE SET NULL')
+  if (!aset.some((c) => c.name === 'default_home_scrim')) db.exec('ALTER TABLE app_settings ADD COLUMN default_home_scrim REAL NOT NULL DEFAULT 0.45')
   if (!aset.some((c) => c.name === 'default_return_background_id')) db.exec('ALTER TABLE app_settings ADD COLUMN default_return_background_id INTEGER REFERENCES media_files(id) ON DELETE SET NULL')
   if (!aset.some((c) => c.name === 'default_return_scrim')) db.exec('ALTER TABLE app_settings ADD COLUMN default_return_scrim REAL NOT NULL DEFAULT 0.45')
+  if (!aset.some((c) => c.name === 'default_return_home_background_id')) db.exec('ALTER TABLE app_settings ADD COLUMN default_return_home_background_id INTEGER REFERENCES media_files(id) ON DELETE SET NULL')
+  if (!aset.some((c) => c.name === 'default_return_home_scrim')) db.exec('ALTER TABLE app_settings ADD COLUMN default_return_home_scrim REAL NOT NULL DEFAULT 0.45')
   if (!aset.some((c) => c.name === 'projection_display_id')) db.exec('ALTER TABLE app_settings ADD COLUMN projection_display_id TEXT')
   if (!aset.some((c) => c.name === 'return_display_id')) db.exec('ALTER TABLE app_settings ADD COLUMN return_display_id TEXT')
   if (!aset.some((c) => c.name === 'visible_bible_version_codes')) db.exec('ALTER TABLE app_settings ADD COLUMN visible_bible_version_codes TEXT')
@@ -166,7 +179,13 @@ function ensureBibleVersionCatalog(): void {
  * un fichier manquant/corrompu n'empêche pas le démarrage.
  */
 function seedBundledBibles(): void {
-  for (const code of BUNDLED_BIBLES) {
+  const requested = process.env['IMPACTPAROLELIVE_BUNDLED_BIBLES']
+    ?.split(',')
+    .map((code) => code.trim())
+    .filter((code) => BUNDLED_BIBLES.includes(code))
+  const bundledBibles = requested?.length ? requested : BUNDLED_BIBLES
+
+  for (const code of bundledBibles) {
     try {
       const ver = db.prepare('SELECT id FROM bible_versions WHERE code = ?').get(code) as { id: number } | undefined
       if (!ver) continue
@@ -185,6 +204,92 @@ function seedBundledBibles(): void {
       console.error(`[bibles] échec de l'import ${code} :`, e)
     }
   }
+}
+
+function defaultBackgroundDiskPath(fileName: string): string {
+  const dir = app.isPackaged ? DEFAULT_BACKGROUND_PACKAGED_RESOURCE_DIR : DEFAULT_BACKGROUND_DEV_RESOURCE_DIR
+  return resourcePath(`${dir}/${fileName}`)
+}
+
+function seedDefaultBackgrounds(): void {
+  const findBySource = db.prepare(
+    `SELECT mf.id AS mediaId, ia.id AS assetId
+       FROM image_assets ia
+       JOIN media_files mf ON mf.id = ia.media_file_id
+      WHERE ia.source = ?
+      LIMIT 1`
+  )
+  const findByPath = db.prepare('SELECT id AS mediaId FROM media_files WHERE file_path = ? LIMIT 1')
+  const findAsset = db.prepare('SELECT id AS assetId FROM image_assets WHERE media_file_id = ? LIMIT 1')
+  const insertMediaRow = db.prepare('INSERT INTO media_files (type, title, file_path) VALUES (?, ?, ?)')
+  const updateMediaRow = db.prepare(
+    `UPDATE media_files
+        SET type = 'image',
+            title = ?,
+            file_path = ?,
+            thumbnail_path = NULL,
+            duration = NULL
+      WHERE id = ?`
+  )
+  const insertAssetRow = db.prepare(
+    `INSERT INTO image_assets
+       (media_file_id, title, description, category, theme, orientation, license_status, source, author, asset_origin)
+     VALUES (?, ?, ?, 'Fonds', 'Fond d''ecran', 'landscape', ?, ?, 'ICC Brest', 'imported')`
+  )
+  const updateAssetRow = db.prepare(
+    `UPDATE image_assets
+        SET title = ?,
+            description = ?,
+            category = 'Fonds',
+            theme = 'Fond d''ecran',
+            orientation = 'landscape',
+            license_status = ?,
+            source = ?,
+            author = 'ICC Brest',
+            asset_origin = 'imported',
+            is_active = 1,
+            updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+      WHERE id = ?`
+  )
+  const deleteTags = db.prepare('DELETE FROM image_tags WHERE image_asset_id = ?')
+  const insertTag = db.prepare("INSERT INTO image_tags (image_asset_id, tag, language) VALUES (?, ?, 'fr')")
+
+  txn(() => {
+    for (const bg of DEFAULT_BACKGROUND_ASSETS) {
+      const filePath = defaultBackgroundDiskPath(bg.fileName)
+      if (!existsSync(filePath)) {
+        console.warn(`[backgrounds] fond introuvable : ${filePath}`)
+        continue
+      }
+
+      const source = defaultBackgroundSource(bg.fileName)
+      const description = `Fond d'ecran integre : ${bg.title}`
+      let mediaId: number
+      let assetId: number
+
+      const seeded = findBySource.get(source) as { mediaId: number; assetId: number } | undefined
+      if (seeded) {
+        mediaId = seeded.mediaId
+        assetId = seeded.assetId
+        updateMediaRow.run(bg.title, filePath, mediaId)
+      } else {
+        const existingMedia = findByPath.get(filePath) as { mediaId: number } | undefined
+        if (existingMedia) {
+          mediaId = existingMedia.mediaId
+          updateMediaRow.run(bg.title, filePath, mediaId)
+          const asset = findAsset.get(mediaId) as { assetId: number } | undefined
+          assetId = asset?.assetId ?? ensureAssetRow(mediaId, 'image')
+        } else {
+          mediaId = Number(insertMediaRow.run('image', bg.title, filePath).lastInsertRowid)
+          assetId = Number(insertAssetRow.run(mediaId, bg.title, description, DEFAULT_BACKGROUND_LICENSE, source).lastInsertRowid)
+        }
+      }
+
+      updateAssetRow.run(bg.title, description, DEFAULT_BACKGROUND_LICENSE, source, assetId)
+      deleteTags.run(assetId)
+      for (const tag of bg.tags) insertTag.run(assetId, tag)
+    }
+  })
 }
 
 export function listVersions(): BibleVersion[] {
@@ -244,13 +349,7 @@ function encodeVisibleBibleVersionCodes(codes: string[] | undefined, defaultCode
 }
 
 function normalize(s: string): string {
-  return s
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .replace(/[^a-z0-9\s]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
+  return normalizeBibleBookLookup(s)
 }
 
 function searchTokens(query: string): string[] {
@@ -277,6 +376,14 @@ interface Row {
 interface VerseRowidBounds {
   minId: number
   maxId: number
+}
+
+interface ReferenceBookRow {
+  id: number
+  canon: number
+  name: string
+  shortName: string | null
+  aliases: string | null
 }
 
 const toResult = (r: Row): VerseResult => ({
@@ -337,6 +444,18 @@ function searchByFragment(query: string, tokens: string[], versionId: number): V
     })
 }
 
+function findReferenceBook(versionId: number, normalizedBookQuery: string): ReferenceBookRow | undefined {
+  const rows = db
+    .prepare(
+      `SELECT id, canonical_book_id AS canon, name, short_name AS shortName, aliases
+       FROM bible_books
+       WHERE version_id = ?
+       ORDER BY length(name)`
+    )
+    .all(versionId) as unknown as ReferenceBookRow[]
+  return rows.find((row) => bibleBookMatchesReference(row, normalizedBookQuery))
+}
+
 /** Détecte une référence : "Jean 3:16", "Jean 3", "1 Jean 2:5", "Jean 3:17-19", "Jean 3:16;18;20". */
 function parseReference(query: string, versionId: number): VerseResult[] | null {
   const trimmed = query.trim()
@@ -347,13 +466,7 @@ function parseReference(query: string, versionId: number): VerseResult[] | null 
   const chapter = Number(m[2])
   const verses = m[3] ? parseVerseSpec(m[3]) : null
 
-  const book = db
-    .prepare(
-      `SELECT id, name FROM bible_books
-       WHERE version_id = ? AND (lower(name) LIKE ? OR lower(short_name) LIKE ?)
-       ORDER BY length(name) LIMIT 1`
-    )
-    .get(versionId, bookTok + '%', bookTok + '%') as { id: number; name: string } | undefined
+  const book = findReferenceBook(versionId, bookTok)
   if (!book) return null
 
   let sql =
@@ -435,13 +548,7 @@ export function compareVerses(query: string): VerseComparison[] {
   const parsed = m[3] ? parseVerseSpec(m[3]) : []
   const verses = parsed.length ? parsed : [1] // chapitre sans verset → 1er verset par défaut
 
-  const book = db
-    .prepare(
-      `SELECT canonical_book_id AS canon, name FROM bible_books
-       WHERE version_id = ? AND (lower(name) LIKE ? OR lower(short_name) LIKE ?)
-       ORDER BY length(name) LIMIT 1`
-    )
-    .get(vId, bookTok + '%', bookTok + '%') as { canon: number; name: string } | undefined
+  const book = findReferenceBook(vId, bookTok)
   if (!book) return []
 
   const rows = db
@@ -554,6 +661,7 @@ interface MediaRow {
   id: number
   type: 'image' | 'video'
   title: string | null
+  filePath: string
   category: string | null
   rights: string | null
   tags: string | null
@@ -563,7 +671,7 @@ export function listMedia(category?: string): MediaItem[] {
   const where = category && category !== 'Tous' ? 'WHERE COALESCE(ia.category, mf.type) = ?' : ''
   const rows = db
     .prepare(
-      `SELECT mf.id, mf.type, COALESCE(ia.title, mf.title) AS title, ia.category,
+      `SELECT mf.id, mf.type, COALESCE(ia.title, mf.title) AS title, mf.file_path AS filePath, ia.category,
               ia.license_status AS rights,
               (SELECT GROUP_CONCAT(t.tag, ',') FROM image_tags t WHERE t.image_asset_id = ia.id) AS tags
        FROM media_files mf LEFT JOIN image_assets ia ON ia.media_file_id = mf.id ${where}
@@ -576,7 +684,10 @@ export function listMedia(category?: string): MediaItem[] {
     title: r.title ?? 'Sans titre',
     category: r.category ?? (r.type === 'video' ? 'Vidéos' : '—'),
     color: MEDIA_COLORS[r.type] ?? '#1c2e4a',
-    src: `media://m/${r.id}`,
+    // Un fichier importé peut avoir été déplacé ou supprimé hors de l'application.
+    // Dans ce cas, le renderer affiche sa couleur/icône de repli sans déclencher
+    // une requête media:// vouée à échouer.
+    src: existsSync(r.filePath) ? `media://m/${r.id}` : undefined,
     tags: r.tags ? r.tags.split(',').filter(Boolean) : [],
     usageRights: r.rights ?? undefined
   }))
@@ -617,10 +728,12 @@ export function removeMedia(id: number): boolean {
     db.prepare(
       `UPDATE app_settings
           SET default_projection_background_id = CASE WHEN default_projection_background_id = ? THEN NULL ELSE default_projection_background_id END,
+              default_home_background_id = CASE WHEN default_home_background_id = ? THEN NULL ELSE default_home_background_id END,
               default_return_background_id = CASE WHEN default_return_background_id = ? THEN NULL ELSE default_return_background_id END,
+              default_return_home_background_id = CASE WHEN default_return_home_background_id = ? THEN NULL ELSE default_return_home_background_id END,
               updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
         WHERE id = 1`
-    ).run(id, id)
+    ).run(id, id, id, id)
     db.prepare('DELETE FROM media_files WHERE id = ?').run(id)
   })
   return true
@@ -651,7 +764,9 @@ export function getSettingsView(): AppSettingsView {
     .prepare(
        `SELECT a.app_language, a.default_bible_language, a.media_folder_path, a.active_theme,
                a.default_projection_background_id, a.default_projection_scrim,
+               a.default_home_background_id, a.default_home_scrim,
                a.default_return_background_id, a.default_return_scrim,
+               a.default_return_home_background_id, a.default_return_home_scrim,
                a.projection_display_id, a.return_display_id, a.visible_bible_version_codes,
                a.verse_line_break,
                v.code AS version
@@ -666,8 +781,12 @@ export function getSettingsView(): AppSettingsView {
         active_theme: string | null
         default_projection_background_id: number | null
         default_projection_scrim: number | null
+        default_home_background_id: number | null
+        default_home_scrim: number | null
         default_return_background_id: number | null
         default_return_scrim: number | null
+        default_return_home_background_id: number | null
+        default_return_home_scrim: number | null
         projection_display_id: string | null
         return_display_id: string | null
         visible_bible_version_codes: string | null
@@ -685,8 +804,12 @@ export function getSettingsView(): AppSettingsView {
     returnScreen: s?.return_display_id ?? null,
     defaultProjectionBackgroundId: s?.default_projection_background_id ?? null,
     defaultProjectionScrim: s?.default_projection_scrim ?? 0.45,
+    defaultHomeBackgroundId: s?.default_home_background_id ?? null,
+    defaultHomeScrim: s?.default_home_scrim ?? 0.45,
     defaultReturnBackgroundId: s?.default_return_background_id ?? null,
     defaultReturnScrim: s?.default_return_scrim ?? 0.45,
+    defaultReturnHomeBackgroundId: s?.default_return_home_background_id ?? null,
+    defaultReturnHomeScrim: s?.default_return_home_scrim ?? 0.45,
     verseLineBreak: Boolean(s?.verse_line_break),
     mediaFolder: s?.media_folder_path ?? '…/ImpactParoleLive/medias'
   }
@@ -827,7 +950,7 @@ export function saveSettings(patch: Partial<AppSettingsView>): AppSettingsView {
   const displayId = (v: string | null | undefined): string | null => (v && v.trim() ? v.trim() : null)
   const defaultCode = versionCode(next.defaultVersion)
   db.prepare(
-    "UPDATE app_settings SET app_language=?, default_bible_language=?, default_bible_version_id=COALESCE(?, default_bible_version_id), media_folder_path=?, active_theme=?, default_projection_background_id=?, default_projection_scrim=?, default_return_background_id=?, default_return_scrim=?, projection_display_id=?, return_display_id=?, visible_bible_version_codes=?, verse_line_break=?, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=1"
+    "UPDATE app_settings SET app_language=?, default_bible_language=?, default_bible_version_id=COALESCE(?, default_bible_version_id), media_folder_path=?, active_theme=?, default_projection_background_id=?, default_projection_scrim=?, default_home_background_id=?, default_home_scrim=?, default_return_background_id=?, default_return_scrim=?, default_return_home_background_id=?, default_return_home_scrim=?, projection_display_id=?, return_display_id=?, visible_bible_version_codes=?, verse_line_break=?, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=1"
   ).run(
     lang(next.appLanguage),
     lang(next.bibleLanguage),
@@ -836,8 +959,12 @@ export function saveSettings(patch: Partial<AppSettingsView>): AppSettingsView {
     next.theme,
     bgId(next.defaultProjectionBackgroundId),
     clampScrim(next.defaultProjectionScrim),
+    bgId(next.defaultHomeBackgroundId),
+    clampScrim(next.defaultHomeScrim),
     bgId(next.defaultReturnBackgroundId),
     clampScrim(next.defaultReturnScrim),
+    bgId(next.defaultReturnHomeBackgroundId),
+    clampScrim(next.defaultReturnHomeScrim),
     displayId(next.projectionScreen),
     displayId(next.returnScreen),
     encodeVisibleBibleVersionCodes(next.visibleBibleVersionCodes, defaultCode),

@@ -361,8 +361,12 @@ CREATE TABLE app_settings (
     active_theme_id          INTEGER REFERENCES themes(id) ON DELETE SET NULL,
     default_projection_background_id INTEGER REFERENCES media_files(id) ON DELETE SET NULL,
     default_projection_scrim REAL NOT NULL DEFAULT 0.45 CHECK (default_projection_scrim >= 0 AND default_projection_scrim <= 1),
+    default_home_background_id INTEGER REFERENCES media_files(id) ON DELETE SET NULL,
+    default_home_scrim REAL NOT NULL DEFAULT 0.45 CHECK (default_home_scrim >= 0 AND default_home_scrim <= 1),
     default_return_background_id INTEGER REFERENCES media_files(id) ON DELETE SET NULL,
     default_return_scrim REAL NOT NULL DEFAULT 0.45 CHECK (default_return_scrim >= 0 AND default_return_scrim <= 1),
+    default_return_home_background_id INTEGER REFERENCES media_files(id) ON DELETE SET NULL,
+    default_return_home_scrim REAL NOT NULL DEFAULT 0.45 CHECK (default_return_home_scrim >= 0 AND default_return_home_scrim <= 1),
   verse_line_break        INTEGER NOT NULL DEFAULT 0 CHECK (verse_line_break IN (0,1)),
   projection_display_id    TEXT,                 -- moniteur affecté à la projection (§4.4)
   mirror_display_ids       TEXT,                 -- JSON : moniteurs supplémentaires en miroir
