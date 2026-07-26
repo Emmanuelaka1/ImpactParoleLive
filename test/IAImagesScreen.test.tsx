@@ -27,7 +27,7 @@ const stage = (): Stage => ({ preview: vi.fn(), go: vi.fn(), loadForEdit: vi.fn(
 describe('IAImagesScreen', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    h.status.mockResolvedValue({ configured: false, imageModel: 'mock-svg', transcriptionModel: 'browser-only' })
+    h.status.mockResolvedValue({ configured: false, textModel: 'browser-only', imageModel: 'mock-svg', transcriptionModel: 'browser-only' })
     h.addToDeroule.mockResolvedValue(undefined)
   })
 

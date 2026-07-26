@@ -154,6 +154,7 @@ export default function DerouleScreen({
   const menuItem = contextMenu ? items.find((it) => it.id === contextMenu.id) : null
   const menuIndex = menuItem ? items.findIndex((it) => it.id === menuItem.id) : -1
   const menuCanEdit = menuItem?.payload?.kind === 'verse' || menuItem?.payload?.kind === 'song'
+  const activeIndex = active == null ? -1 : items.findIndex((item) => item.id === active)
 
   return (
     <div className="card deroule-card">
@@ -181,6 +182,8 @@ export default function DerouleScreen({
                 <span className="n">{d.order}</span>
                 <span className="lab" style={{ cursor: 'pointer' }} onClick={() => projectItem(d)} title={d.label}>
                   <i className={`ti ${ICON[d.type]}`} /> <span>{d.label}</span>
+                  {active === d.id && <span className="dstate live"><i className="ti ti-broadcast" /> {t('deroule.live')}</span>}
+                  {(activeIndex < 0 ? i === 0 : i === activeIndex + 1) && <span className="dstate next">{t('deroule.next')}</span>}
                 </span>
                 {d.duration && <span className="dur">{d.duration}</span>}
                 <span className="ord">

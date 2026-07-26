@@ -1,5 +1,7 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
+import '@fontsource-variable/archivo'
+import '@fontsource-variable/jetbrains-mono'
 import '@tabler/icons-webfont/dist/tabler-icons.min.css'
 import App from './operator/App'
 import './styles/studio.css'

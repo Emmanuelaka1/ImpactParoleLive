@@ -1,7 +1,7 @@
 {
   "name": "impactparolelive",
-  "version": "0.1.0",
-  "description": "Application desktop de projection biblique, chants et médias pour église (V1).",
+  "version": "2.0.0-alpha.5",
+  "description": "Application desktop V2 de projection biblique, chants, médias et assistance IA pour église.",
   "author": "ImpactParoleLive",
   "license": "UNLICENSED",
   "main": "./out/main/index.js",
@@ -21,6 +21,7 @@
     "test:all": "npm run typecheck && npm run test:coverage && npm run test:golden && npm run test:e2e",
     "preflight": "node --no-warnings scripts/preflight.mjs",
     "bench:core": "node --no-warnings scripts/bench-core.mjs",
+    "tts:local:setup": "powershell -ExecutionPolicy Bypass -File scripts/setup-local-tts.ps1",
     "dist": "electron-vite build && electron-builder",
     "dist:unsigned": "electron-vite build && electron-builder --win nsis --x64 --config.win.signAndEditExecutable=false",
     "prepare": "git config core.hooksPath .githooks || exit 0"
@@ -31,6 +32,7 @@
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.2",
     "@types/node": "^24.0.0",
+    "@types/qrcode": "^1.5.5",
     "@types/react": "^18.3.18",
     "@types/react-dom": "^18.3.5",
     "@vitejs/plugin-react": "^4.3.4",
@@ -46,6 +48,9 @@
     "vitest": "^2.1.9"
   },
   "dependencies": {
-    "@tabler/icons-webfont": "^3.31.0"
+    "@fontsource-variable/archivo": "^5.2.8",
+    "@fontsource-variable/jetbrains-mono": "^5.2.8",
+    "@tabler/icons-webfont": "^3.31.0",
+    "qrcode": "^1.5.4"
   }
 }

@@ -1,0 +1,172 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createRealtimeTranscriptionToken, enhanceTtsText, transcribeOpenAIAudio } from '../src/main/openai'
+
+describe('transcription OpenAI', () => {
+  const previousKey = process.env.OPENAI_API_KEY
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    if (previousKey == null) delete process.env.OPENAI_API_KEY
+    else process.env.OPENAI_API_KEY = previousKey
+  })
+
+  it('envoie explicitement un audio français', async () => {
+    process.env.OPENAI_API_KEY = 'test-key'
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      const form = init?.body as FormData
+      expect(form.get('language')).toBe('fr')
+      expect(form.get('model')).toBe('gpt-4o-transcribe')
+      expect(form.get('prompt')).toContain('français')
+      return new Response(JSON.stringify({ text: 'Jean chapitre trois verset seize.' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' }
+      })
+    })
+
+    await expect(transcribeOpenAIAudio({
+      audioBase64: Buffer.from('audio-test').toString('base64'),
+      mimeType: 'audio/webm'
+    })).resolves.toEqual({ text: 'Jean chapitre trois verset seize.', model: 'gpt-4o-transcribe' })
+    expect(fetchMock).toHaveBeenCalledOnce()
+  })
+
+  it('signale clairement une prise sans parole détectée', async () => {
+    process.env.OPENAI_API_KEY = 'test-key'
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ text: '  ' }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' }
+    }))
+
+    await expect(transcribeOpenAIAudio({
+      audioBase64: Buffer.from('silence-test').toString('base64'),
+      mimeType: 'audio/webm'
+    })).rejects.toThrow("aucune parole")
+  })
+
+  it('crée un secret court pour une session Realtime de transcription', async () => {
+    process.env.OPENAI_API_KEY = 'test-key'
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+      expect(String(url)).toContain('/realtime/client_secrets')
+      expect(init?.headers).toMatchObject({
+        Authorization: 'Bearer test-key',
+        'Content-Type': 'application/json'
+      })
+      const body = JSON.parse(String(init?.body)) as {
+        expires_after: { seconds: number }
+        session: {
+          type: string
+          audio: { input: { transcription: { model: string; language: string; delay: string }; turn_detection: null } }
+        }
+      }
+      expect(body.expires_after.seconds).toBe(600)
+      expect(body.session.type).toBe('transcription')
+      expect(body.session.audio.input.transcription).toEqual({
+        model: 'gpt-realtime-whisper',
+        language: 'fr',
+        delay: 'low'
+      })
+      expect(body.session.audio.input.turn_detection).toBeNull()
+      return new Response(JSON.stringify({ value: 'ek_test', expires_at: 1_800_000_000 }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' }
+      })
+    })
+
+    await expect(createRealtimeTranscriptionToken({ language: 'fr', delay: 'low' })).resolves.toEqual({
+      value: 'ek_test',
+      expiresAt: 1_800_000_000,
+      model: 'gpt-realtime-whisper',
+      callsUrl: 'https://api.openai.com/v1/realtime/calls'
+    })
+    expect(fetchMock).toHaveBeenCalledOnce()
+  })
+
+  it('améliore un texte local avec une ponctuation compatible et sans balises', async () => {
+    process.env.OPENAI_API_KEY = 'test-key'
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+      expect(String(url)).toBe('https://api.openai.com/v1/responses')
+      const body = JSON.parse(String(init?.body)) as {
+        model: string
+        store: boolean
+        reasoning: { effort: string }
+        instructions: string
+        input: string
+        text: { format: { type: string; strict: boolean } }
+      }
+      expect(body.model).toBe('gpt-5.6-terra')
+      expect(body.store).toBe(false)
+      expect(body.reasoning.effort).toBe('low')
+      expect(body.instructions).toContain('Do not add any bracketed')
+      expect(JSON.parse(body.input)).toMatchObject({
+        language: 'fr',
+        targetEngine: expect.stringContaining('Chatterbox'),
+        sourceText: 'Bienvenue à tous. Le culte commence à 10h.'
+      })
+      expect(body.text.format).toMatchObject({ type: 'json_schema', strict: true })
+      return new Response(JSON.stringify({
+        model: 'gpt-5.6-terra-2026-07-15',
+        output: [{
+          type: 'message',
+          content: [{
+            type: 'output_text',
+            text: JSON.stringify({
+              enhancedText: 'Bienvenue à tous !\n\nLe culte commence à 10 h.',
+              summary: 'Rythme et respiration améliorés.',
+              tags: []
+            })
+          }]
+        }]
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    })
+
+    await expect(enhanceTtsText({
+      text: 'Bienvenue à tous. Le culte commence à 10h.',
+      language: 'fr',
+      provider: 'local',
+      modelId: 'chatterbox_multilingual_v3',
+      maxCharacters: 2_000
+    })).resolves.toEqual({
+      text: 'Bienvenue à tous !\n\nLe culte commence à 10 h.',
+      summary: 'Rythme et respiration améliorés.',
+      tags: [],
+      mode: 'natural_punctuation',
+      model: 'gpt-5.6-terra-2026-07-15'
+    })
+    expect(fetchMock).toHaveBeenCalledOnce()
+  })
+
+  it('autorise les balises expressives uniquement pour Eleven v3', async () => {
+    process.env.OPENAI_API_KEY = 'test-key'
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      const body = JSON.parse(String(init?.body)) as { instructions: string }
+      expect(body.instructions).toContain('[excited]')
+      return new Response(JSON.stringify({
+        model: 'gpt-5.6-terra',
+        output: [{
+          type: 'message',
+          content: [{
+            type: 'output_text',
+            text: JSON.stringify({
+              enhancedText: '[excited] ICC Brest !\n\n[whispers] Préparez-vous pour un temps inédit.',
+              summary: 'Énergie et contraste ajoutés.',
+              tags: ['[excited]', '[whispers]']
+            })
+          }]
+        }]
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    })
+
+    await expect(enhanceTtsText({
+      text: 'ICC Brest. Préparez-vous pour un temps inédit.',
+      language: 'fr',
+      provider: 'elevenlabs',
+      modelId: 'eleven_v3',
+      maxCharacters: 5_000
+    })).resolves.toMatchObject({
+      text: expect.stringContaining('[excited]'),
+      tags: ['[excited]', '[whispers]'],
+      mode: 'audio_tags'
+    })
+    expect(fetchMock).toHaveBeenCalledOnce()
+  })
+})

@@ -11,6 +11,8 @@ describe('CaptationScreen', () => {
     })
 
     render(<CaptationScreen />)
+    expect(screen.getByText('Prêt à enregistrer')).toBeInTheDocument()
+    expect(screen.getByText('Aucune prise enregistrée')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Démarrer' }))
 
     await waitFor(() => expect(screen.getByText(/Micro indisponible/)).toBeInTheDocument())

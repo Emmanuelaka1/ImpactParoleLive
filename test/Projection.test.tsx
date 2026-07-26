@@ -72,6 +72,17 @@ describe('Projection — rendu', () => {
     expect(container.querySelector('img.pmedia')).not.toBeNull()
   })
 
+  it('affiche une fenêtre partagée en direct plein écran', async () => {
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia: vi.fn().mockResolvedValue({ getTracks: () => [{ stop: vi.fn() }] }) }
+    })
+    const { container } = render(<Projection />)
+    send({ kind: 'liveCapture', sourceId: 'window:42:0', sourceName: 'Back-office' })
+    expect(container.querySelector('video.live-capture-video')).not.toBeNull()
+    expect(screen.queryByText('Église')).not.toBeInTheDocument()
+  })
+
   it('passe à l’écran noir', () => {
     const { container } = render(<Projection />)
     send({ kind: 'black' })
@@ -86,5 +97,42 @@ describe('Projection — rendu', () => {
     expect(screen.queryByText('Bienvenue')).not.toBeInTheDocument()
     expect(screen.queryByText(/Que la grâce/)).not.toBeInTheDocument()
     expect(screen.queryByText('Église')).not.toBeInTheDocument()
+  })
+
+  it('enchaîne les cinq modes de projection d’un sondage', () => {
+    const { container } = render(<Projection />)
+    const base = {
+      kind: 'poll' as const,
+      question: 'Quel atelier choisir ?',
+      options: [
+        { label: 'Audio', votes: 3, pct: 75 },
+        { label: 'Vidéo', votes: 1, pct: 25 }
+      ],
+      total: 4
+    }
+
+    send({ ...base, mode: 'question' })
+    expect(container.querySelector('.poll-mode-question')).not.toBeNull()
+    expect(screen.getByText('Audio')).toBeInTheDocument()
+    expect(screen.queryByText('75%')).not.toBeInTheDocument()
+
+    send({
+      ...base,
+      mode: 'qr',
+      joinUrl: 'http://192.168.1.42:43120/p/test',
+      qrDataUrl: 'data:image/png;base64,cXI='
+    })
+    expect(screen.getByAltText('QR code de participation')).toHaveAttribute('src', 'data:image/png;base64,cXI=')
+    expect(screen.getByText('Scannez pour voter')).toBeInTheDocument()
+
+    send({ ...base, mode: 'counter' })
+    expect(container.querySelector('.poll-counter')).toHaveTextContent('4votes reçus')
+
+    send({ ...base, mode: 'live' })
+    expect(container.querySelectorAll('.poll-o')).toHaveLength(2)
+    expect(screen.getByText('75%')).toBeInTheDocument()
+
+    send({ ...base, mode: 'final' })
+    expect(screen.getByText('Résultat final · 4 votes')).toBeInTheDocument()
   })
 })

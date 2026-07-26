@@ -1,13 +1,122 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
-import SondagesScreen from '@/operator/screens/SondagesScreen'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import type { PollServerStartRequest, PollServerState } from '@shared/types'
 import type { Stage } from '@/operator/stage'
+
+const mocks = vi.hoisted(() => ({
+  status: vi.fn(),
+  start: vi.fn(),
+  close: vi.fn(),
+  stop: vi.fn(),
+  adjustVote: vi.fn(),
+  reset: vi.fn(),
+  deleteArchive: vi.fn(),
+  export: vi.fn(),
+  toDataURL: vi.fn()
+}))
+
+vi.mock('qrcode', () => ({
+  default: { toDataURL: mocks.toDataURL }
+}))
+
+vi.mock('@/lib/api', () => ({
+  api: {
+    polls: {
+      status: mocks.status,
+      start: mocks.start,
+      close: mocks.close,
+      stop: mocks.stop,
+      adjustVote: mocks.adjustVote,
+      reset: mocks.reset,
+      deleteArchive: mocks.deleteArchive,
+      export: mocks.export
+    }
+  }
+}))
+
+import SondagesScreen from '@/operator/screens/SondagesScreen'
+
+const INACTIVE: PollServerState = {
+  active: false,
+  open: false,
+  url: null,
+  eventsUrl: null,
+  question: '',
+  options: [],
+  total: 0,
+  startedAt: null,
+  localOnly: false
+}
+
+function activeState(overrides: Partial<PollServerState> = {}): PollServerState {
+  return {
+    active: true,
+    open: true,
+    url: 'http://192.168.1.42:43120/p/session-test',
+    eventsUrl: 'http://192.168.1.42:43120/api/events/session-test',
+    question: 'Nouvelle question ?',
+    options: [
+      { id: 1, label: 'Option A', votes: 0 },
+      { id: 2, label: 'Option B', votes: 0 }
+    ],
+    total: 0,
+    startedAt: '2026-07-25T12:00:00.000Z',
+    localOnly: false,
+    ...overrides
+  }
+}
 
 const stage = (): Stage => ({ preview: vi.fn(), go: vi.fn(), loadForEdit: vi.fn() })
 
 describe('SondagesScreen', () => {
-  beforeEach(() => vi.clearAllMocks())
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mocks.status.mockResolvedValue(INACTIVE)
+    mocks.start.mockImplementation(async (request: PollServerStartRequest) => {
+      const next = activeState({
+        question: request.question,
+        options: request.options.map((option) => ({ ...option })),
+        total: request.options.reduce((sum, option) => sum + option.votes, 0)
+      })
+      mocks.status.mockResolvedValue(next)
+      return next
+    })
+    mocks.close.mockImplementation(async () => {
+      const next = activeState({ open: false, archivePath: 'C:\\archives\\sondage.json' })
+      mocks.status.mockResolvedValue(next)
+      return next
+    })
+    mocks.stop.mockResolvedValue(undefined)
+    mocks.adjustVote.mockImplementation(async () => {
+      const next = activeState({
+        options: [
+          { id: 1, label: 'Option A', votes: 1 },
+          { id: 2, label: 'Option B', votes: 0 }
+        ],
+        total: 1
+      })
+      mocks.status.mockResolvedValue(next)
+      return next
+    })
+    mocks.reset.mockImplementation(async () => {
+      const next = activeState()
+      mocks.status.mockResolvedValue(next)
+      return next
+    })
+    mocks.deleteArchive.mockImplementation(async () => {
+      const next = activeState({ open: false, archivePath: undefined })
+      mocks.status.mockResolvedValue(next)
+      return next
+    })
+    mocks.export.mockResolvedValue({ ok: true, message: 'Export enregistré.' })
+    mocks.toDataURL.mockResolvedValue('data:image/png;base64,cXI=')
+    vi.stubGlobal('confirm', vi.fn(() => true))
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: vi.fn().mockResolvedValue(undefined) }
+    })
+  })
 
   it('comptabilise les votes sans jamais passer sous zéro', () => {
     render(<SondagesScreen stage={stage()} />)
@@ -35,6 +144,7 @@ describe('SondagesScreen', () => {
     expect(fakeStage.go).toHaveBeenCalledWith(
       expect.objectContaining({
         kind: 'poll',
+        mode: 'question',
         question: 'Quel thème approfondir ?',
         total: 1,
         options: expect.arrayContaining([expect.objectContaining({ label: 'Option B', pct: 100 })])
@@ -43,12 +153,58 @@ describe('SondagesScreen', () => {
     )
   })
 
-  it('ajoute puis supprime un sondage', () => {
+  it('ajoute puis supprime un sondage', async () => {
     render(<SondagesScreen stage={stage()} />)
 
     fireEvent.click(screen.getByRole('button', { name: /Nouveau sondage/ }))
     expect(screen.getAllByText('Nouvelle question ?')).toHaveLength(2)
     fireEvent.click(screen.getAllByRole('button', { name: 'Supprimer' }).at(-1)!)
-    expect(screen.getAllByText('Nouvelle question ?')).toHaveLength(1)
+    await waitFor(() => expect(screen.getAllByText('Nouvelle question ?')).toHaveLength(1))
+  })
+
+  it('ouvre le vote local, génère le QR et synchronise les résultats live', async () => {
+    const fakeStage = stage()
+    render(<SondagesScreen stage={fakeStage} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Ouvrir' }))
+    await waitFor(() => expect(mocks.start).toHaveBeenCalledWith(expect.objectContaining({
+      question: 'Nouvelle question ?'
+    })))
+    expect(await screen.findByAltText('QR code du lien de vote')).toHaveAttribute('src', 'data:image/png;base64,cXI=')
+    expect(screen.getByText('Collecte en cours')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Résultats live' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Projeter les résultats' }))
+    expect(fakeStage.go).toHaveBeenLastCalledWith(
+      expect.objectContaining({ kind: 'poll', mode: 'live', joinUrl: expect.stringContaining('/p/session-test') }),
+      expect.anything()
+    )
+
+    fireEvent.click(screen.getAllByRole('button', { name: '+1' })[0])
+    await waitFor(() => expect(mocks.adjustVote).toHaveBeenCalledWith(1, 1))
+    await waitFor(() => expect(fakeStage.go).toHaveBeenLastCalledWith(
+      expect.objectContaining({ kind: 'poll', mode: 'live', total: 1 }),
+      expect.anything()
+    ))
+  })
+
+  it('copie le lien, exporte puis ferme et archive le sondage', async () => {
+    render(<SondagesScreen stage={stage()} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Ouvrir' }))
+    await screen.findByAltText('QR code du lien de vote')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Copier le lien' }))
+    await waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalledWith(expect.stringContaining('/p/session-test')))
+
+    fireEvent.click(screen.getByRole('button', { name: 'CSV' }))
+    await waitFor(() => expect(mocks.export).toHaveBeenCalledWith('csv'))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Fermer' }))
+    await waitFor(() => expect(mocks.close).toHaveBeenCalled())
+    expect(await screen.findByText(/Archive créée/)).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Supprimer l’archive' }))
+    await waitFor(() => expect(mocks.deleteArchive).toHaveBeenCalled())
+    expect(await screen.findByText('Archive supprimée.')).toBeInTheDocument()
   })
 })

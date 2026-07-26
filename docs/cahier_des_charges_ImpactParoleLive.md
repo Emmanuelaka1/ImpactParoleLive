@@ -1,9 +1,9 @@
 # Cahier des charges — Application de projection biblique, chants et médias
 
 **Projet :** ImpactParoleLive — application de projection pour église, culte, conférence et événement chrétien  
-**Version :** 1.14
-**Date :** 2026-06-16
-**Statut :** Proposition de cahier des charges fonctionnel et technique  
+**Version :** 2.0-alpha.5
+**Date :** 2026-07-26
+**Statut :** V2 en cours — Text to Speech local et sondages participants P1 livrés, validations terrain en cours
 **Langues prévues :** Français et anglais en priorité  
 
 ---
@@ -12,6 +12,11 @@
 
 | Version | Date | Principales évolutions |
 |---|---|---|
+| 2.0-alpha.5 | 2026-07-26 | **Text to Speech local avec modèles vocaux audio** : Chatterbox Multilingual V3 devient le fournisseur par défaut sans clé API. Les MP3/WAV importés servent directement de références de timbre, restent sur le poste et produisent des WAV filigranés. Ajout du choix Local/ElevenLabs, de la langue, des réglages Chatterbox, d'une installation Python isolée et d'une confirmation obligatoire des droits et du consentement. ElevenLabs reste un fournisseur cloud optionnel. |
+| 2.0-alpha.4 | 2026-07-25 | **Text to Speech ElevenLabs** : catalogue des voix du compte, choix du modèle, réglages vocaux, génération et lecture MP3, historique SQLite, export et suppression contrôlée. Les exports audio fournis peuvent être importés comme aperçus privés, copiés dans les données locales de l'application sans téléversement ni clonage implicite. La clé API reste dans le processus principal. Une validation avec une vraie clé et les voix du compte cible reste requise avant pilote. |
+| 2.0-alpha.3 | 2026-07-25 | **Sondages participants P1** : mini-serveur HTTP/SSE intégré sur le Wi-Fi local, lien à jeton aléatoire et QR code, page mobile responsive, vote anonyme par cookie technique `HttpOnly` anti double-vote, synchronisation des résultats dans la régie, cinq modes projetés (question, QR, compteur, live, final), exports CSV/JSON et archive agrégée supprimable. Le parcours complet est couvert par tests serveur, composant, projection et Electron ; le scan sur téléphone réel et la cible réseau < 500 ms restent à qualifier sur le site pilote. |
+| 2.0-alpha.2 | 2026-07-25 | **IA Audio Realtime/WebRTC** : session de transcription `gpt-realtime-whisper` ouverte avec un secret éphémère généré côté processus principal, VAD local, texte partiel/final et mesure p50/p95 fin de phrase → suggestion. La transcription d'extrait et Web Speech restent disponibles en repli. Décision BL-014 : `whisper.cpp` est retenu comme futur moteur hors ligne optionnel après qualification terrain ; Vosk reste challenger. |
+| 2.0-alpha.1 | 2026-07-25 | **Passage en V2 — IA Audio explicable et historisée** : chaque suggestion biblique porte un niveau de confiance et une preuve (`référence explicite`, `fragment exact`, `mots-clés`). Ajout d’un historique SQLite conservant transcription, verset, preuve, score et statut opérateur (`détecté`, `prévisualisé`, `au déroulé`, `projeté`, `ignoré`), avec relecture et purge confirmée depuis l’interface. Ajout d’un corpus initial FR/EN de 16 cas couvrant références, fragments, ambiguïtés, paraphrases et cas négatifs. Les chantiers V2 suivants restent le streaming audio continu, les sondages participants QR et l’édition IA d’images. |
 | 1.14 | 2026-06-16 | **Modules IA branchés sur OpenAI (`OPENAI_API_KEY`, ACT-087)** : ajout d'un service `src/main/openai.ts` côté processus principal (clé non exposée au renderer). **IA Visuels** : appel Image API (`OPENAI_IMAGE_MODEL`, défaut `gpt-image-1-mini`), génération PNG, sauvegarde dans `userData/generated-images`, inscription dans la médiathèque (`media://`) puis projection / + déroulé avec validation humaine. **IA Audio** : enregistrement d'un extrait micro/console, transcription via Audio Transcriptions (`OPENAI_TRANSCRIBE_MODEL`, défaut `gpt-4o-transcribe`), recherche par références et fragments prononcés dans la Bible embarquée ; le texte projeté reste toujours issu de SQLite. Repli local sans clé conservé pour ne pas bloquer la projection. |
 | 1.0 → 1.3 | — | Définition initiale des modules : projection biblique, IA audio, chants, médias, génération d'images IA, horloge/minuteurs, sondages ; modèle de données ; phasage MVP ; critères d'acceptation. |
 | 1.4 | 2026-06-15 | **Légal & Bibles** : classification des versions par statut de licence (§6.4), section conformité RGPD (§29). **Rigueur technique** : exigences non fonctionnelles chiffrées (§21), complément du modèle de données — utilisateurs/rôles, annonces, historique de projection, store vectoriel, tokenizer FTS5, canons, clés étrangères (§19.15–19.19), architecture de capture audio temps réel (§30), exploitation et signature de code (§31). **Traçabilité** : table des matières, glossaire (§35), convention d'identification des exigences, **annotation complète des sections §5–§14 (256 identifiants fonctionnels `REQ-*` + 13 NFR)**, critères d'acceptation du déroulé (§24.8) et matrice de traçabilité avec plages d'identifiants (§34). **Complétude** : matrice des rôles et permissions (§28), analyse concurrentielle (§33), stratégie de tests et de recette (§32). |
@@ -542,7 +547,7 @@ EN : NIV, ESV, NLT, NKJV
 
 ## 7. Module IA de recherche audio en direct
 
-> ✅ **Module IA audio — OpenAI branché (2026-06-16, ACT-087).** Onglet **IA Audio** : transcription navigateur via Web Speech API + **transcription cloud OpenAI d'un extrait micro/console** (`OPENAI_API_KEY`, modèle configurable `OPENAI_TRANSCRIBE_MODEL`, défaut `gpt-4o-transcribe`) ; **détection de références** ([refdetect.ts](src/renderer/src/lib/refdetect.ts), testé) et **recherche par fragments prononcés** dans la Bible embarquée. Les versets proposés sont **récupérés depuis SQLite** (jamais inventés, §7.6) et exigent une **validation humaine** avant projection (§7.5). **Reste V2/V3** : vraie transcription temps réel par flux Realtime/WebRTC, historique des détections, recherche sémantique/paraphrase avancée, mode offline (Whisper/Vosk).
+> ✅ **Module IA audio — OpenAI Realtime branché (2026-07-25, ACT-087/093/094).** Onglet **IA Audio** : session continue `gpt-realtime-whisper` via WebRTC et secret éphémère, transcription d'extrait OpenAI et Web Speech en replis, VAD local, détection de références/fragments, score explicable et historique SQLite. Les versets proposés sont **récupérés depuis SQLite** (jamais inventés, §7.6) et exigent une **validation humaine** avant projection (§7.5). L'écran mesure la latence fin de phrase → suggestion ; la cible p95 < 2 s reste à confirmer sur corpus audio et poste réels. Le mode offline est décidé mais reporté : `whisper.cpp` optionnel après qualification, Vosk challenger.
 
 ### 7.1. Objectif
 
@@ -681,6 +686,30 @@ Audio : For God so loved
 Recherche : versions anglaises
 Suggestion : John 3:16
 ```
+
+### 7.8. Text to Speech — synthèse vocale
+
+> ✅ **Étendu en V2 `2.0.0-alpha.5` (ACT-097).** Le module propose Chatterbox Multilingual V3 en local et ElevenLabs en option. Les MP3 de référence restent privés mais peuvent désormais servir directement de modèles vocaux locaux, après sélection explicite et confirmation obligatoire des droits et du consentement. Aucun téléversement n'est effectué. Le débit local est réellement appliqué au WAV avec conservation de la hauteur ; l’interface expose quatre préréglages, un réglage fin `0,70×`–`1,20×` et démarre sur le profil posé `0,80×`. Un assistant OpenAI optionnel améliore le texte avec aperçu et annulation : ponctuation/prosodie pour les moteurs sans balises, audio tags uniquement pour Eleven v3. Le texte est le seul contenu transmis à ce service.
+
+**REQ-TTS-001** — L'application devra convertir un texte saisi par l'opérateur en fichier audio au moyen d'un modèle vocal local ou d'une voix disponible dans son compte fournisseur.
+
+**REQ-TTS-002** — Le catalogue cloud et la bibliothèque de modèles vocaux locaux devront être consultables et filtrables depuis la régie.
+
+**REQ-TTS-003** — L'opérateur devra pouvoir choisir un modèle de synthèse pris en charge, avec une indication de son compromis qualité, vitesse ou expressivité.
+
+**REQ-TTS-004** — L'opérateur devra pouvoir régler, dans les limites acceptées par le fournisseur, la stabilité, la similarité, le style, la vitesse et l'amplification du locuteur.
+
+**REQ-TTS-005** — Chaque génération réussie, locale ou cloud, devra être enregistrée localement avec son fournisseur, son texte, sa voix, son modèle, ses réglages, sa date et son chemin de fichier.
+
+**REQ-TTS-006** — L'audio généré devra pouvoir être écouté avant toute utilisation ou export.
+
+**REQ-TTS-007** — L'opérateur devra pouvoir exporter l'audio vers un emplacement choisi et supprimer l'exemplaire géré par l'application.
+
+**REQ-TTS-008** — L'import d'un modèle vocal devra rester local et privé. Son utilisation pour reproduire une voix exigera une sélection explicite ainsi que la confirmation des droits et du consentement applicables à chaque session.
+
+**REQ-TTS-009** — La clé API du fournisseur devra être lue uniquement dans le processus principal et ne jamais être exposée au renderer.
+
+**REQ-TTS-010** — Une panne, une absence de clé cloud ou une absence de moteur local ne devra pas bloquer les fonctions de projection.
 
 ---
 
@@ -1453,7 +1482,7 @@ Fonctions :
 
 **REQ-POLL-002** — Le module devra permettre à l'équipe de poser une question à l'assemblée, de recueillir les réponses depuis les téléphones des participants, puis d'afficher les résultats sous forme visuelle sur l'écran de projection.
 
-> 🟡 **Module Sondages — base fonctionnelle hors-ligne livrée (2026-06-16, ACT-059).** Onglet **Sondages** : créer/éditer un sondage (question + options), ouvrir/fermer, saisir/agréger les votes, **résultats en barres** et **projection** plein écran (`kind:'poll'`). Logique de dépouillement pure et testée ([polls.ts](src/renderer/src/lib/polls.ts)). **Reste pour la V2 complète** : le **vote des fidèles par QR code** (backend de votes temps réel §23.3), l'export CSV/JSON et la modération des réponses libres.
+> ✅ **Module Sondages — parcours participant P1 livré (2026-07-25, ACT-059/095).** Onglet **Sondages** : créer/éditer, ouvrir un mini-serveur sur le Wi-Fi local, afficher/copier un lien et son QR code, recevoir les votes depuis une page mobile, corriger les compteurs en régie, fermer, exporter CSV/JSON et supprimer l’archive agrégée. Le vote est anonyme par défaut : seul un cookie aléatoire `HttpOnly` est conservé en mémoire pendant la session pour limiter le double vote ; les archives ne contiennent aucun identifiant. La projection distingue question seule, QR, compteur, résultats live et résultat final. **Restent** : recette sur plusieurs téléphones et réseau du site (< 500 ms), réponses libres/modération, pause/reprise et backend cloud optionnel.
 
 ### 12.1. Objectifs du module
 
@@ -2876,6 +2905,12 @@ Pour les sondages :
 - les données de sondage doivent pouvoir être supprimées après l'événement ;
 - le mode local doit être privilégié lorsque la confidentialité est prioritaire.
 
+> **Implémentation alpha.3 :** aucun nom, e-mail, téléphone ni adresse IP n’est
+> écrit dans les résultats. Un identifiant aléatoire est placé dans un cookie
+> `HttpOnly` et conservé uniquement en mémoire pendant la session pour limiter
+> le double vote. L’archive JSON ne contient que la question, les totaux, les
+> dates et le marqueur `anonymous`; elle est supprimable depuis la régie.
+
 ### 21.8. Accessibilité et lisibilité de projection
 
 - contraste du texte projeté conforme au ratio **WCAG AA** (≥ 4,5:1 pour le texte courant, ≥ 3:1 pour le grand texte) ;
@@ -2984,7 +3019,8 @@ Ajouter :
 10. export CSV/JSON des réponses ;
 11. enregistrement audio du culte depuis la table de mixage (module §36, volet audio) ;
 12. **création et gestion des sondages** (déplacé depuis la V1, regroupé avec les votes en direct ci-dessus) ;
-13. **module IA de génération, édition et gestion d'images** à partir d'un texte, d'images de référence et d'un logo (module §10, déplacé depuis la V1).
+13. **module IA de génération, édition et gestion d'images** à partir d'un texte, d'images de référence et d'un logo (module §10, déplacé depuis la V1) ;
+14. **Text to Speech** : synthèse locale à partir d'un audio de référence ou cloud via un compte fournisseur, écoute, historique et export (§7.8).
 
 ### 23.3. Version 3 — IA avancée et recherche intelligente
 
@@ -3019,7 +3055,7 @@ La fonctionnalité Bible sera validée si :
 - l'utilisateur peut changer de version ;
 - l'utilisateur peut rechercher dans plusieurs versions.
 
-### 24.2. IA audio
+### 24.2. IA audio et synthèse vocale
 
 La fonctionnalité IA audio sera validée si :
 
@@ -3029,7 +3065,10 @@ La fonctionnalité IA audio sera validée si :
 - une phrase comme Dieu a tant aimé propose Jean 3:16 ;
 - une phrase comme L'Éternel est mon berger propose Psaume 23:1 ;
 - une phrase ambiguë comme ne crains point propose plusieurs résultats ;
-- l'opérateur doit valider avant projection.
+- l'opérateur doit valider avant projection ;
+- le fournisseur local fonctionne sans clé API et ElevenLabs reste optionnel ;
+- un texte peut être synthétisé, écouté, retrouvé dans l'historique et exporté ;
+- un modèle vocal importé reste local et son utilisation exige la confirmation explicite des droits.
 
 ### 24.3. Chants
 
@@ -3199,7 +3238,7 @@ Audio IA : transcription temps réel cloud pour V2
 Audio offline futur : Whisper local ou Vosk
 Recherche biblique intelligente : FTS5 + fuzzy search + embeddings en V3
 Images IA : génération/édition d'images + logos + prompts + bibliothèque locale
-Sondages : SQLite + QR code + mini-serveur Node.js intégré + WebSocket
+Sondages : QR code + mini-serveur Node.js intégré + HTTP/SSE (cloud optionnel futur)
 Médias : HTML5 + FFmpeg optionnel
 Chants : OpenLyrics + CSV + JSON
 Packaging : electron-builder
@@ -3446,6 +3485,7 @@ REQ-<MODULE>-<NNN>
 |---|---|
 | REQ-BIB | Projection biblique (§5, §6, §20) |
 | REQ-AUD | IA audio (§7, §30) |
+| REQ-TTS | Synthèse vocale Text to Speech (§7.8) |
 | REQ-SONG | Chants (§8) |
 | REQ-MED | Médias images/vidéos (§9) |
 | REQ-IMG | Génération d'images IA (§10) |
@@ -3468,6 +3508,7 @@ Relie chaque module à sa plage d'identifiants, sa version MVP cible et son crit
 |---|---|---|---|---|
 | Projection biblique | REQ-BIB | REQ-BIB-001 → 042 (§5, §6) | V1 | §24.1 |
 | IA audio | REQ-AUD | REQ-AUD-001 → 022 (§7) | V2 (offline V3) | §24.2 |
+| Synthèse vocale | REQ-TTS | REQ-TTS-001 → 010 (§7.8) | V2 | §24.2 |
 | Chants | REQ-SONG | REQ-SONG-001 → 022 (§8) | V1 | §24.3 |
 | Médias | REQ-MED | REQ-MED-001 → 019 (§9) | V1 | §24.4 |
 | Images IA | REQ-IMG | REQ-IMG-001 → 047 (§10) | **V2** (édition avancée V3) | §24.4 |
@@ -3481,7 +3522,7 @@ Relie chaque module à sa plage d'identifiants, sa version MVP cible et son crit
 | Performance / NFR | REQ-NFR-PERF | REQ-NFR-PERF-001 → 009 (§21.1) | V1 | §21.1 (cibles chiffrées) |
 | RGPD / confidentialité | REQ-NFR-RGPD | REQ-NFR-RGPD-001 → 004 (§29.3) | V1 | §29.3 |
 
-> **Total :** 327 exigences identifiées (314 de module dont 42 `REQ-BIB`, 43 `REQ-REC`, 6 `REQ-DISP` et 5 `REQ-SCR` + 13 non fonctionnelles transverses). Granularité : un identifiant par exigence atomique vérifiable (un énoncé directeur ou un item de liste « devra/pourra »). Les blocs d'exemples, de formats et de types restent rattachés à l'énoncé directeur qui les introduit.
+> **Total :** 337 exigences identifiées (324 de module dont 42 `REQ-BIB`, 10 `REQ-TTS`, 43 `REQ-REC`, 6 `REQ-DISP` et 5 `REQ-SCR` + 13 non fonctionnelles transverses). Granularité : un identifiant par exigence atomique vérifiable (un énoncé directeur ou un item de liste « devra/pourra »). Les blocs d'exemples, de formats et de types restent rattachés à l'énoncé directeur qui les introduit.
 
 ---
 

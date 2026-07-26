@@ -123,8 +123,10 @@ export type VisualRatio = '16:9' | '9:16' | '1:1'
 
 export interface AiStatus {
   configured: boolean
+  textModel: string
   imageModel: string
   transcriptionModel: string
+  realtimeTranscriptionModel: string
 }
 
 export interface AiImageRequest {
@@ -152,6 +154,197 @@ export interface AiTranscriptionRequest {
 export interface AiTranscriptionResult {
   text: string
   model: string
+}
+
+export type TtsProvider = 'local' | 'elevenlabs'
+
+export type TtsModelId =
+  | 'chatterbox_multilingual_v3'
+  | 'eleven_multilingual_v2'
+  | 'eleven_flash_v2_5'
+  | 'eleven_v3'
+
+export type AiTtsEnhancementMode = 'natural_punctuation' | 'audio_tags'
+
+export interface AiTtsEnhanceRequest {
+  text: string
+  language: 'fr' | 'en'
+  provider: TtsProvider
+  modelId: TtsModelId
+  maxCharacters: number
+}
+
+export interface AiTtsEnhanceResult {
+  text: string
+  summary: string
+  tags: string[]
+  mode: AiTtsEnhancementMode
+  model: string
+}
+
+export interface TtsModelOption {
+  id: TtsModelId
+  provider: TtsProvider
+  name: string
+  description: string
+  maxCharacters: number
+}
+
+export interface TtsLocalStatus {
+  configured: boolean
+  engine: 'chatterbox'
+  model: 'chatterbox_multilingual_v3'
+  device: 'cpu' | 'cuda' | 'mps' | 'unknown'
+  pythonPath?: string
+  message: string
+}
+
+export interface TtsStatus {
+  /** Au moins un fournisseur TTS est utilisable. */
+  configured: boolean
+  elevenLabsConfigured: boolean
+  defaultProvider: TtsProvider
+  defaultModel: TtsModelId
+  outputFormat: string
+  models: TtsModelOption[]
+  local: TtsLocalStatus
+}
+
+export interface TtsVoice {
+  id: string
+  name: string
+  category?: string
+  description?: string
+  previewUrl?: string
+  labels: Record<string, string>
+}
+
+/** Réglages ElevenLabs normalisés entre 0 et 1, sauf la vitesse (0,7–1,2). */
+export interface TtsVoiceSettings {
+  stability: number
+  similarityBoost: number
+  style: number
+  speed: number
+  speakerBoost: boolean
+}
+
+export interface TtsGenerateRequest {
+  provider?: TtsProvider
+  text: string
+  voiceId: string
+  voiceName: string
+  modelId: TtsModelId
+  settings: TtsVoiceSettings
+  /** Référence locale obligatoire pour Chatterbox. */
+  sampleId?: number
+  language?: 'fr' | 'en'
+  /** Confirmation explicite, jamais déduite de l'import du fichier. */
+  consentConfirmed?: boolean
+}
+
+export interface TtsGeneration {
+  id: number
+  provider: TtsProvider
+  text: string
+  voiceId: string
+  voiceName: string
+  modelId: TtsModelId
+  settings: TtsVoiceSettings
+  createdAt: string
+  src: string
+}
+
+/** Fichier local utilisé uniquement comme repère d'écoute, jamais téléversé automatiquement. */
+export interface TtsVoiceSample {
+  id: number
+  name: string
+  fileName: string
+  createdAt: string
+  src: string
+}
+
+export type AiRealtimeTranscriptionDelay = 'minimal' | 'low' | 'medium' | 'high' | 'xhigh'
+
+export interface AiRealtimeTranscriptionTokenRequest {
+  language?: string
+  delay?: AiRealtimeTranscriptionDelay
+}
+
+/** Secret court utilisable uniquement pour ouvrir une session Realtime côté renderer. */
+export interface AiRealtimeTranscriptionToken {
+  value: string
+  expiresAt: number
+  model: string
+  callsUrl: string
+}
+
+export type AudioSuggestionKind = 'explicit_reference' | 'exact_fragment' | 'keyword_match'
+export type AudioSuggestionStatus = 'detected' | 'previewed' | 'queued' | 'projected' | 'ignored'
+
+/** Suggestion IA Audio persistée pour audit et relecture après le culte. */
+export interface AudioSuggestionDraft {
+  transcript: string
+  reference: string
+  versionCode: string
+  text: string
+  confidence: number
+  kind: AudioSuggestionKind
+  matchedQuery: string
+}
+
+export interface AudioSuggestionHistoryItem extends AudioSuggestionDraft {
+  id: number
+  status: AudioSuggestionStatus
+  createdAt: string
+}
+
+export type PollProjectionMode = 'question' | 'qr' | 'counter' | 'live' | 'final'
+
+export interface PollServerOption {
+  id: number
+  label: string
+  votes: number
+}
+
+export interface PollServerStartRequest {
+  question: string
+  options: PollServerOption[]
+}
+
+export interface PollServerState {
+  active: boolean
+  open: boolean
+  url: string | null
+  eventsUrl: string | null
+  question: string
+  options: PollServerOption[]
+  total: number
+  startedAt: string | null
+  localOnly: boolean
+  archivePath?: string
+}
+
+export interface DesktopCaptureSource {
+  id: string
+  name: string
+  kind: 'screen' | 'window'
+  thumbnail: string
+}
+
+export interface BrowserBroadcastSession {
+  url: string
+  token: string
+}
+
+export interface BrowserBroadcastOffer {
+  id: string
+  sdp: string
+  type: 'offer'
+}
+
+export interface BrowserBroadcastAnswer {
+  sdp: string
+  type: 'answer'
 }
 
 export interface AppSettingsView {
@@ -201,8 +394,17 @@ export type ProjectionPayload =
   | { kind: 'song'; text: string; title: string; emphasis?: string[]; emphasisColor?: string }
   | { kind: 'image'; label: string; color?: string; src?: string; mediaType?: 'image' | 'video'; poster?: string }
   | { kind: 'timer'; text: string; label?: string }
-  | { kind: 'poll'; question: string; options: { label: string; pct: number; votes: number }[]; total: number }
+  | {
+      kind: 'poll'
+      question: string
+      options: { label: string; pct: number; votes: number }[]
+      total: number
+      mode?: PollProjectionMode
+      joinUrl?: string
+      qrDataUrl?: string
+    }
   | { kind: 'text'; text: string }
+  | { kind: 'liveCapture'; sourceId: string; sourceName: string }
   | { kind: 'home'; background?: ProjectionBackground }
   | { kind: 'black' }
   | { kind: 'blank' }

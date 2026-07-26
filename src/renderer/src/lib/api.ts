@@ -12,9 +12,25 @@ import type {
   AiStatus,
   AiImageRequest,
   AiImageResult,
+  AiRealtimeTranscriptionToken,
+  AiRealtimeTranscriptionTokenRequest,
+  AiTtsEnhanceRequest,
+  AiTtsEnhanceResult,
   AiTranscriptionRequest,
   AiTranscriptionResult,
+  AudioSuggestionDraft,
+  AudioSuggestionHistoryItem,
+  AudioSuggestionStatus,
+  ActionResult,
+  DesktopCaptureSource,
   ProjectionBackground,
+  PollServerStartRequest,
+  PollServerState,
+  TtsGenerateRequest,
+  TtsGeneration,
+  TtsStatus,
+  TtsVoice,
+  TtsVoiceSample,
   VideoControl,
   ReturnTimer,
   DerouleItem,
@@ -44,6 +60,8 @@ function mkChannel<T>(name: string): { send: (m: T) => Promise<void>; on: (cb: (
 
 // Type de l'API exposée par le preload (déclarée globalement dans src/preload/index.d.ts)
 type Api = Window['api']
+const DEMO_REALTIME = typeof window !== 'undefined'
+  && new URLSearchParams(window.location.search).get('demoRealtime') === '1'
 
 /**
  * Accès unifié à l'API. En Electron, `window.api` (preload) est utilisé.
@@ -139,6 +157,32 @@ let DEROULE: DerouleItem[] = [
   { id: 7, order: 7, type: 'verse', label: 'Prédication', duration: '45:00' },
   { id: 8, order: 8, type: 'song', label: 'Chant final' }
 ]
+let AUDIO_HISTORY: AudioSuggestionHistoryItem[] = []
+let AUDIO_HISTORY_ID = 1
+const MOCK_AUDIO = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA='
+const MOCK_TTS_VOICES: TtsVoice[] = [
+  { id: 'sebastien_demo', name: 'Sébastien', category: 'professional', description: 'Narrative, chaleureuse et calme', labels: { language: 'fr', accent: 'french' } },
+  { id: 'audrey_demo', name: 'Audrey', category: 'professional', description: 'Claire et naturelle', labels: { language: 'fr', accent: 'french' } },
+  { id: 'koraly_demo', name: 'Koraly', category: 'professional', description: 'Expressive et engageante', labels: { language: 'fr', accent: 'french' } }
+]
+let MOCK_TTS_GENERATIONS: TtsGeneration[] = []
+let MOCK_TTS_ID = 1
+let MOCK_TTS_SAMPLES: TtsVoiceSample[] = [
+  { id: 1, name: 'Sébastien - Pro French Voice - Narrative, warm, calm', fileName: 'Sébastien.mp3', createdAt: new Date().toISOString(), src: MOCK_AUDIO },
+  { id: 2, name: 'Audrey', fileName: 'Audrey.mp3', createdAt: new Date().toISOString(), src: MOCK_AUDIO },
+  { id: 3, name: 'Koraly - Expressive and Engaging', fileName: 'Koraly.mp3', createdAt: new Date().toISOString(), src: MOCK_AUDIO }
+]
+let MOCK_POLL_SERVER: PollServerState = {
+  active: false,
+  open: false,
+  url: null,
+  eventsUrl: null,
+  question: '',
+  options: [],
+  total: 0,
+  startedAt: null,
+  localOnly: false
+}
 
 const SETTINGS: AppSettingsView = {
   appLanguage: 'Français',
@@ -415,9 +459,11 @@ function createBrowserMock(): Api {
     },
     ai: {
       status: async (): Promise<AiStatus> => ({
-        configured: false,
+        configured: DEMO_REALTIME,
+        textModel: DEMO_REALTIME ? 'gpt-5.6-terra' : 'browser-only',
         imageModel: 'mock-svg',
-        transcriptionModel: 'browser-only'
+        transcriptionModel: 'browser-only',
+        realtimeTranscriptionModel: DEMO_REALTIME ? 'gpt-realtime-whisper' : 'browser-only'
       }),
       generateImage: async (request: AiImageRequest): Promise<AiImageResult> => {
         const v = buildMockVisual(request)
@@ -426,7 +472,174 @@ function createBrowserMock(): Api {
       transcribeAudio: async (_request: AiTranscriptionRequest): Promise<AiTranscriptionResult> => ({
         text: '',
         model: 'browser-only'
+      }),
+      enhanceTtsText: async (request: AiTtsEnhanceRequest): Promise<AiTtsEnhanceResult> => {
+        const source = request.text.trim()
+        const useTags = request.provider === 'elevenlabs' && request.modelId === 'eleven_v3'
+        return {
+          text: useTags
+            ? `[excited] ${source}\n\n[thoughtful] Ensemble, préparons-nous à vivre ce moment.`
+            : source.replace(/([.!?])\s+/g, '$1\n\n'),
+          summary: useTags
+            ? 'Intentions expressives ajoutées pour Eleven v3.'
+            : 'Respirations et ponctuation adaptées au moteur local.',
+          tags: useTags ? ['[excited]', '[thoughtful]'] : [],
+          mode: useTags ? 'audio_tags' : 'natural_punctuation',
+          model: 'gpt-5.6-terra'
+        }
+      },
+      createRealtimeTranscriptionToken: async (
+        _request?: AiRealtimeTranscriptionTokenRequest
+      ): Promise<AiRealtimeTranscriptionToken> => {
+        throw new Error('OpenAI Realtime indisponible dans le mode navigateur.')
+      }
+    },
+    tts: {
+      status: async (): Promise<TtsStatus> => ({
+        configured: true,
+        elevenLabsConfigured: true,
+        defaultProvider: 'local',
+        defaultModel: 'chatterbox_multilingual_v3',
+        outputFormat: 'wav_24000',
+        local: {
+          configured: true,
+          engine: 'chatterbox',
+          model: 'chatterbox_multilingual_v3',
+          device: 'cpu',
+          message: 'Moteur local prêt sur CPU.'
+        },
+        models: [
+          { id: 'chatterbox_multilingual_v3', provider: 'local', name: 'IA locale multilingue', description: 'Clone la voix sans clé API.', maxCharacters: 2_000 },
+          { id: 'eleven_multilingual_v2', provider: 'elevenlabs', name: 'Qualité multilingue', description: 'Rendu naturel et stable.', maxCharacters: 10_000 },
+          { id: 'eleven_flash_v2_5', provider: 'elevenlabs', name: 'Rapide', description: 'Faible latence.', maxCharacters: 40_000 },
+          { id: 'eleven_v3', provider: 'elevenlabs', name: 'Expressif', description: 'Interprétation riche.', maxCharacters: 5_000 }
+        ]
+      }),
+      voices: async (): Promise<TtsVoice[]> => MOCK_TTS_VOICES,
+      history: async (limit = 100): Promise<TtsGeneration[]> => MOCK_TTS_GENERATIONS.slice(0, limit),
+      generate: async (request: TtsGenerateRequest): Promise<TtsGeneration> => {
+        const item: TtsGeneration = {
+          id: MOCK_TTS_ID++,
+          provider: request.provider === 'local' ? 'local' : 'elevenlabs',
+          text: request.text.trim(),
+          voiceId: request.voiceId,
+          voiceName: request.voiceName,
+          modelId: request.modelId,
+          settings: { ...request.settings },
+          createdAt: new Date().toISOString(),
+          src: MOCK_AUDIO
+        }
+        MOCK_TTS_GENERATIONS = [item, ...MOCK_TTS_GENERATIONS]
+        return item
+      },
+      export: async (): Promise<ActionResult> => ({ ok: true, message: 'Export MP3 simulé.' }),
+      remove: async (id: number): Promise<boolean> => {
+        const before = MOCK_TTS_GENERATIONS.length
+        MOCK_TTS_GENERATIONS = MOCK_TTS_GENERATIONS.filter((item) => item.id !== id)
+        return MOCK_TTS_GENERATIONS.length < before
+      },
+      samples: async (): Promise<TtsVoiceSample[]> => MOCK_TTS_SAMPLES,
+      importSamples: async (): Promise<TtsVoiceSample[]> => {
+        const id = Math.max(0, ...MOCK_TTS_SAMPLES.map((sample) => sample.id)) + 1
+        const sample: TtsVoiceSample = {
+          id,
+          name: 'Nouvel aperçu vocal',
+          fileName: 'apercu.mp3',
+          createdAt: new Date().toISOString(),
+          src: MOCK_AUDIO
+        }
+        MOCK_TTS_SAMPLES = [sample, ...MOCK_TTS_SAMPLES]
+        return [sample]
+      },
+      removeSample: async (id: number): Promise<boolean> => {
+        const before = MOCK_TTS_SAMPLES.length
+        MOCK_TTS_SAMPLES = MOCK_TTS_SAMPLES.filter((sample) => sample.id !== id)
+        return MOCK_TTS_SAMPLES.length < before
+      }
+    },
+    audioHistory: {
+      list: async (limit = 100): Promise<AudioSuggestionHistoryItem[]> =>
+        AUDIO_HISTORY.slice(0, Math.max(1, Math.min(500, limit))),
+      record: async (items: AudioSuggestionDraft[]): Promise<AudioSuggestionHistoryItem[]> => {
+        const createdAt = new Date().toISOString()
+        const added = items.slice(0, 8).map((item) => ({
+          ...item,
+          id: AUDIO_HISTORY_ID++,
+          status: 'detected' as const,
+          createdAt
+        }))
+        AUDIO_HISTORY = [...added.slice().reverse(), ...AUDIO_HISTORY].slice(0, 500)
+        return added
+      },
+      updateStatus: async (id: number, status: AudioSuggestionStatus): Promise<AudioSuggestionHistoryItem | null> => {
+        const item = AUDIO_HISTORY.find((candidate) => candidate.id === id)
+        if (!item) return null
+        item.status = status
+        return item
+      },
+      clear: async (): Promise<void> => { AUDIO_HISTORY = [] }
+    },
+    polls: {
+      start: async (request: PollServerStartRequest): Promise<PollServerState> => {
+        MOCK_POLL_SERVER = {
+          active: true,
+          open: true,
+          url: 'http://192.168.1.42:43120/p/demo-token',
+          eventsUrl: 'http://192.168.1.42:43120/api/events/demo-token',
+          question: request.question,
+          options: request.options.map((option) => ({ ...option })),
+          total: request.options.reduce((sum, option) => sum + option.votes, 0),
+          startedAt: new Date().toISOString(),
+          localOnly: false
+        }
+        return structuredClone(MOCK_POLL_SERVER)
+      },
+      status: async (): Promise<PollServerState> => structuredClone(MOCK_POLL_SERVER),
+      close: async (): Promise<PollServerState> => {
+        MOCK_POLL_SERVER.open = false
+        return structuredClone(MOCK_POLL_SERVER)
+      },
+      stop: async (): Promise<void> => {
+        MOCK_POLL_SERVER = {
+          active: false,
+          open: false,
+          url: null,
+          eventsUrl: null,
+          question: '',
+          options: [],
+          total: 0,
+          startedAt: null,
+          localOnly: false
+        }
+      },
+      adjustVote: async (optionId: number, delta: number): Promise<PollServerState> => {
+        const option = MOCK_POLL_SERVER.options.find((candidate) => candidate.id === optionId)
+        if (option) option.votes = Math.max(0, option.votes + delta)
+        MOCK_POLL_SERVER.total = MOCK_POLL_SERVER.options.reduce((sum, candidate) => sum + candidate.votes, 0)
+        return structuredClone(MOCK_POLL_SERVER)
+      },
+      reset: async (): Promise<PollServerState> => {
+        MOCK_POLL_SERVER.options.forEach((option) => { option.votes = 0 })
+        MOCK_POLL_SERVER.total = 0
+        return structuredClone(MOCK_POLL_SERVER)
+      },
+      deleteArchive: async (): Promise<PollServerState> => {
+        MOCK_POLL_SERVER.archivePath = undefined
+        return structuredClone(MOCK_POLL_SERVER)
+      },
+      export: async (format: 'json' | 'csv'): Promise<ActionResult> => ({
+        ok: true,
+        message: `Export ${format.toUpperCase()} simulé.`
       })
+    },
+    capture: {
+      sources: async (_kind: 'screen' | 'window'): Promise<DesktopCaptureSource[]> => []
+    },
+    broadcast: {
+      start: async () => ({ url: 'http://127.0.0.1:0/demo', token: 'demo' }),
+      stop: async () => undefined,
+      offers: async () => [],
+      answer: async () => false
     },
     deroule: {
       current: async (): Promise<DerouleItem[]> => DEROULE,

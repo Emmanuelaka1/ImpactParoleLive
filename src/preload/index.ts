@@ -21,8 +21,26 @@ import type {
   AiStatus,
   AiImageRequest,
   AiImageResult,
+  AiRealtimeTranscriptionToken,
+  AiRealtimeTranscriptionTokenRequest,
+  AiTtsEnhanceRequest,
+  AiTtsEnhanceResult,
   AiTranscriptionRequest,
-  AiTranscriptionResult
+  AiTranscriptionResult,
+  AudioSuggestionDraft,
+  AudioSuggestionHistoryItem,
+  AudioSuggestionStatus,
+  DesktopCaptureSource,
+  BrowserBroadcastSession,
+  BrowserBroadcastOffer,
+  BrowserBroadcastAnswer,
+  PollServerStartRequest,
+  PollServerState,
+  TtsGenerateRequest,
+  TtsGeneration,
+  TtsStatus,
+  TtsVoice,
+  TtsVoiceSample
 } from '../shared/types'
 
 /** Émetteur opérateur → main pour un canal projection (invoke). */
@@ -84,7 +102,52 @@ const api = {
     status: (): Promise<AiStatus> => ipcRenderer.invoke('ai:status'),
     generateImage: (request: AiImageRequest): Promise<AiImageResult> => ipcRenderer.invoke('ai:generateImage', request),
     transcribeAudio: (request: AiTranscriptionRequest): Promise<AiTranscriptionResult> =>
-      ipcRenderer.invoke('ai:transcribeAudio', request)
+      ipcRenderer.invoke('ai:transcribeAudio', request),
+    enhanceTtsText: (request: AiTtsEnhanceRequest): Promise<AiTtsEnhanceResult> =>
+      ipcRenderer.invoke('ai:enhanceTtsText', request),
+    createRealtimeTranscriptionToken: (
+      request?: AiRealtimeTranscriptionTokenRequest
+    ): Promise<AiRealtimeTranscriptionToken> =>
+      ipcRenderer.invoke('ai:createRealtimeTranscriptionToken', request)
+  },
+  tts: {
+    status: (): Promise<TtsStatus> => ipcRenderer.invoke('tts:status'),
+    voices: (): Promise<TtsVoice[]> => ipcRenderer.invoke('tts:voices'),
+    history: (limit?: number): Promise<TtsGeneration[]> => ipcRenderer.invoke('tts:history', limit),
+    generate: (request: TtsGenerateRequest): Promise<TtsGeneration> => ipcRenderer.invoke('tts:generate', request),
+    export: (id: number): Promise<ActionResult> => ipcRenderer.invoke('tts:export', id),
+    remove: (id: number): Promise<boolean> => ipcRenderer.invoke('tts:remove', id),
+    samples: (): Promise<TtsVoiceSample[]> => ipcRenderer.invoke('tts:samples'),
+    importSamples: (): Promise<TtsVoiceSample[]> => ipcRenderer.invoke('tts:importSamples'),
+    removeSample: (id: number): Promise<boolean> => ipcRenderer.invoke('tts:removeSample', id)
+  },
+  audioHistory: {
+    list: (limit?: number): Promise<AudioSuggestionHistoryItem[]> => ipcRenderer.invoke('audioHistory:list', limit),
+    record: (items: AudioSuggestionDraft[]): Promise<AudioSuggestionHistoryItem[]> =>
+      ipcRenderer.invoke('audioHistory:record', items),
+    updateStatus: (id: number, status: AudioSuggestionStatus): Promise<AudioSuggestionHistoryItem | null> =>
+      ipcRenderer.invoke('audioHistory:updateStatus', id, status),
+    clear: (): Promise<void> => ipcRenderer.invoke('audioHistory:clear')
+  },
+  polls: {
+    start: (request: PollServerStartRequest): Promise<PollServerState> => ipcRenderer.invoke('polls:start', request),
+    status: (): Promise<PollServerState> => ipcRenderer.invoke('polls:status'),
+    close: (): Promise<PollServerState> => ipcRenderer.invoke('polls:close'),
+    stop: (): Promise<void> => ipcRenderer.invoke('polls:stop'),
+    adjustVote: (optionId: number, delta: number): Promise<PollServerState> =>
+      ipcRenderer.invoke('polls:adjustVote', optionId, delta),
+    reset: (): Promise<PollServerState> => ipcRenderer.invoke('polls:reset'),
+    deleteArchive: (): Promise<PollServerState> => ipcRenderer.invoke('polls:deleteArchive'),
+    export: (format: 'json' | 'csv'): Promise<ActionResult> => ipcRenderer.invoke('polls:export', format)
+  },
+  capture: {
+    sources: (kind: 'screen' | 'window'): Promise<DesktopCaptureSource[]> => ipcRenderer.invoke('capture:sources', kind)
+  },
+  broadcast: {
+    start: (): Promise<BrowserBroadcastSession> => ipcRenderer.invoke('broadcast:start'),
+    stop: (): Promise<void> => ipcRenderer.invoke('broadcast:stop'),
+    offers: (): Promise<BrowserBroadcastOffer[]> => ipcRenderer.invoke('broadcast:offers'),
+    answer: (id: string, answer: BrowserBroadcastAnswer): Promise<boolean> => ipcRenderer.invoke('broadcast:answer', id, answer)
   },
   deroule: {
     current: (): Promise<DerouleItem[]> => ipcRenderer.invoke('deroule:current'),

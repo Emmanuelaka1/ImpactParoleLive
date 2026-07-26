@@ -347,9 +347,48 @@ CREATE TABLE projection_history (
 );
 CREATE INDEX idx_projection_history_service ON projection_history(service_id, projected_at);
 
+CREATE TABLE audio_suggestion_history (
+  id            INTEGER PRIMARY KEY,
+  transcript    TEXT NOT NULL,
+  reference     TEXT NOT NULL,
+  version_code  TEXT NOT NULL,
+  verse_text    TEXT NOT NULL,
+  confidence    INTEGER NOT NULL CHECK (confidence BETWEEN 0 AND 100),
+  match_kind    TEXT NOT NULL
+                      CHECK (match_kind IN ('explicit_reference','exact_fragment','keyword_match')),
+  matched_query TEXT NOT NULL,
+  status        TEXT NOT NULL DEFAULT 'detected'
+                      CHECK (status IN ('detected','previewed','queued','projected','ignored')),
+  created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX idx_audio_suggestion_history_created
+  ON audio_suggestion_history(created_at DESC, id DESC);
+
 -- ---------------------------------------------------------------------
 -- 15. Paramètres application (§19.13) — ligne unique id = 1
 -- ---------------------------------------------------------------------
+CREATE TABLE tts_voice_samples (
+  id         INTEGER PRIMARY KEY,
+  name       TEXT NOT NULL,
+  file_name  TEXT NOT NULL,
+  file_path  TEXT NOT NULL UNIQUE,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+
+CREATE TABLE tts_generations (
+  id            INTEGER PRIMARY KEY,
+  provider      TEXT NOT NULL DEFAULT 'elevenlabs' CHECK (provider IN ('local','elevenlabs')),
+  text          TEXT NOT NULL,
+  voice_id      TEXT NOT NULL,
+  voice_name    TEXT NOT NULL,
+  model_id      TEXT NOT NULL,
+  settings_json TEXT NOT NULL,
+  file_path     TEXT NOT NULL UNIQUE,
+  created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX idx_tts_generations_created
+  ON tts_generations(created_at DESC, id DESC);
+
 CREATE TABLE app_settings (
   id                       INTEGER PRIMARY KEY CHECK (id = 1),
   app_language             TEXT NOT NULL DEFAULT 'fr' CHECK (app_language IN ('fr','en')),

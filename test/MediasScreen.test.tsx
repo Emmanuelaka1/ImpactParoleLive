@@ -38,7 +38,11 @@ describe('MediasScreen — pilotage vidéo', () => {
     const { container } = render(
       <MediasScreen stage={fakeStage()} live={null} playing={false} onPlayingChange={vi.fn()} registerPilotVideo={reg} />
     )
-    fireEvent.click(await screen.findByTitle('Clip'))
+    const tile = await screen.findByTitle('Clip')
+    expect(tile).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.click(tile)
+    expect(tile).toHaveAttribute('aria-pressed', 'true')
+    expect(container.querySelector('.media-title')).toHaveTextContent('Clip')
     expect(await screen.findByText(/piloter ici/i)).toBeInTheDocument()
     expect(container.querySelector('.pilot.on')).toBeNull()
     // L'élément n'est jamais enregistré comme pilote.

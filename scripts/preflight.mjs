@@ -70,7 +70,7 @@ try {
 
 const pkg = readJson('package.json')
 if (pkg) {
-  const requiredScripts = ['dev', 'build', 'typecheck', 'test', 'test:coverage', 'dist', 'dist:unsigned', 'preflight', 'bench:core']
+  const requiredScripts = ['dev', 'build', 'typecheck', 'test', 'test:coverage', 'dist', 'dist:unsigned', 'preflight', 'bench:core', 'tts:local:setup']
   for (const script of requiredScripts) {
     if (pkg.scripts?.[script]) pass(`script npm ${script}: ${pkg.scripts[script]}`)
     else fail(`script npm ${script} manquant`)
@@ -90,8 +90,14 @@ for (const rel of [
   'src/main/index.ts',
   'src/main/db.ts',
   'src/main/openai.ts',
+  'src/main/elevenlabs.ts',
+  'src/main/localTts.ts',
+  'scripts/local-tts-worker.py',
+  'scripts/setup-local-tts.ps1',
   'src/preload/index.ts',
+  'src/shared/tts.ts',
   'src/renderer/src/operator/App.tsx',
+  'src/renderer/src/operator/screens/TTSScreen.tsx',
   'src/renderer/src/projection/Projection.tsx',
   'src/renderer/src/return/ReturnView.tsx',
   'docs/livrables/02-recette-objectifs-principaux.md',
@@ -118,6 +124,21 @@ if (process.env.OPENAI_API_KEY) {
   pass(`OPENAI_API_KEY presente (${key.slice(0, 3)}...${key.slice(-4)}, ${key.length} caracteres)`)
 } else {
   warn('OPENAI_API_KEY absente: IA images/transcription desactivees sur ce poste')
+}
+
+if (process.env.ELEVENLABS_API_KEY) {
+  const key = process.env.ELEVENLABS_API_KEY
+  pass(`ELEVENLABS_API_KEY presente (${key.slice(0, 3)}...${key.slice(-4)}, ${key.length} caracteres)`)
+} else {
+  warn('ELEVENLABS_API_KEY absente: Text to Speech cloud desactive sur ce poste')
+}
+
+const localTtsPython = process.env.IMPACTPAROLELIVE_LOCAL_TTS_PYTHON
+  || (process.env.APPDATA ? join(process.env.APPDATA, 'impactparolelive', 'local-tts', 'Scripts', 'python.exe') : '')
+if (localTtsPython && existsSync(localTtsPython)) {
+  pass(`moteur TTS local present (${localTtsPython})`)
+} else {
+  warn('moteur TTS local absent: lancer npm run tts:local:setup pour l’installer automatiquement')
 }
 
 if (existsSync(join(root, 'dist'))) pass('dist/ present')

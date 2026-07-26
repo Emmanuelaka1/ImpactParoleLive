@@ -4,6 +4,7 @@ dist/
 coverage/
 playwright-report/
 test-results/
+/artifacts/
 *.tsbuildinfo
 *.log
 # Intermédiaires de build des bibles (régénérés par scripts/build-bibles.mjs → bibles/*.json.gz)

@@ -1,0 +1,130 @@
+[
+  {
+    "id": "AUD-REF-001",
+    "category": "explicit_reference",
+    "language": "fr",
+    "input": "Lisons Jean chapitre trois verset seize.",
+    "expectedReferences": ["Jean 3:16"],
+    "mustSuggest": true
+  },
+  {
+    "id": "AUD-REF-002",
+    "category": "explicit_reference",
+    "language": "fr",
+    "input": "Première Jean chapitre quatre verset huit.",
+    "expectedReferences": ["1 Jean 4:8"],
+    "mustSuggest": true
+  },
+  {
+    "id": "AUD-REF-003",
+    "category": "explicit_reference",
+    "language": "fr",
+    "input": "Psaume chapitre vingt trois.",
+    "expectedReferences": ["Psaume 23"],
+    "mustSuggest": true
+  },
+  {
+    "id": "AUD-REF-004",
+    "category": "explicit_reference",
+    "language": "fr",
+    "input": "Romains 8 verset 28 nous rappelle l'espérance.",
+    "expectedReferences": ["Romains 8:28"],
+    "mustSuggest": true
+  },
+  {
+    "id": "AUD-FRG-001",
+    "category": "exact_fragment",
+    "language": "fr",
+    "input": "Car Dieu a tant aimé le monde.",
+    "expectedReferences": ["Jean 3:16"],
+    "mustSuggest": true
+  },
+  {
+    "id": "AUD-FRG-002",
+    "category": "exact_fragment",
+    "language": "fr",
+    "input": "L'Éternel est mon berger.",
+    "expectedReferences": ["Psaumes 23:1"],
+    "mustSuggest": true
+  },
+  {
+    "id": "AUD-FRG-003",
+    "category": "exact_fragment",
+    "language": "fr",
+    "input": "Je suis le chemin, la vérité et la vie.",
+    "expectedReferences": ["Jean 14:6"],
+    "mustSuggest": true
+  },
+  {
+    "id": "AUD-FRG-004",
+    "category": "exact_fragment",
+    "language": "fr",
+    "input": "Dieu est amour.",
+    "expectedReferences": ["1 Jean 4:8"],
+    "mustSuggest": true
+  },
+  {
+    "id": "AUD-AMB-001",
+    "category": "ambiguous_fragment",
+    "language": "fr",
+    "input": "La foi et l'espérance nous accompagnent.",
+    "expectedReferences": [],
+    "mustSuggest": false
+  },
+  {
+    "id": "AUD-AMB-002",
+    "category": "ambiguous_fragment",
+    "language": "fr",
+    "input": "Il nous appelle à aimer.",
+    "expectedReferences": [],
+    "mustSuggest": false
+  },
+  {
+    "id": "AUD-PAR-001",
+    "category": "paraphrase",
+    "language": "fr",
+    "input": "Dieu a envoyé son fils pour sauver tous ceux qui croient.",
+    "expectedReferences": ["Jean 3:16"],
+    "mustSuggest": false
+  },
+  {
+    "id": "AUD-PAR-002",
+    "category": "paraphrase",
+    "language": "fr",
+    "input": "Même dans les vallées sombres, le berger reste avec nous.",
+    "expectedReferences": ["Psaumes 23:4"],
+    "mustSuggest": false
+  },
+  {
+    "id": "AUD-NEG-001",
+    "category": "negative",
+    "language": "fr",
+    "input": "Chapitre trois verset seize.",
+    "expectedReferences": [],
+    "mustSuggest": false
+  },
+  {
+    "id": "AUD-NEG-002",
+    "category": "negative",
+    "language": "fr",
+    "input": "Bienvenue à toutes et à tous pour cette rencontre.",
+    "expectedReferences": [],
+    "mustSuggest": false
+  },
+  {
+    "id": "AUD-EN-001",
+    "category": "explicit_reference",
+    "language": "en",
+    "input": "John 3:16.",
+    "expectedReferences": ["John 3:16"],
+    "mustSuggest": true
+  },
+  {
+    "id": "AUD-EN-002",
+    "category": "exact_fragment",
+    "language": "en",
+    "input": "The Lord is my shepherd.",
+    "expectedReferences": ["Psalms 23:1"],
+    "mustSuggest": true
+  }
+]

@@ -1,112 +1,487 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import QRCode from 'qrcode'
+import type { PollProjectionMode, PollServerState, ProjectionPayload } from '@shared/types'
+import { api } from '@/lib/api'
 import { useT } from '@/lib/i18n'
 import { tallyPoll } from '@/lib/polls'
 import type { Stage } from '../stage'
+import EmptyState from '../EmptyState'
 
 interface POption { id: number; label: string; votes: number }
-interface Poll { id: number; question: string; options: POption[]; status: 'draft' | 'open' | 'closed'; anonymous: boolean }
+interface Poll {
+  id: number
+  question: string
+  options: POption[]
+  status: 'draft' | 'open' | 'closed'
+  anonymous: boolean
+}
+
+type PollProjectionPayload = Extract<ProjectionPayload, { kind: 'poll' }>
 
 let seq = 100
 const newPoll = (): Poll => ({
   id: ++seq,
   question: 'Nouvelle question ?',
-  options: [{ id: 1, label: 'Option A', votes: 0 }, { id: 2, label: 'Option B', votes: 0 }],
+  options: [
+    { id: 1, label: 'Option A', votes: 0 },
+    { id: 2, label: 'Option B', votes: 0 }
+  ],
   status: 'draft',
   anonymous: true
 })
 
-/**
- * Module Sondages (§12, V2) — entièrement hors-ligne côté opérateur.
- * Le vote des fidèles par QR code nécessite le backend de votes (V2/§23.3) ; ici les votes
- * sont saisis/agrégés par l'opérateur (boutons +1) pour démonstration et projection des résultats.
- */
+const EMPTY_SERVER: PollServerState = {
+  active: false,
+  open: false,
+  url: null,
+  eventsUrl: null,
+  question: '',
+  options: [],
+  total: 0,
+  startedAt: null,
+  localOnly: false
+}
+
+const MODES: { id: PollProjectionMode; icon: string; key: string }[] = [
+  { id: 'question', icon: 'ti-help', key: 'poll.modeQuestion' },
+  { id: 'qr', icon: 'ti-qrcode', key: 'poll.modeQr' },
+  { id: 'counter', icon: 'ti-users', key: 'poll.modeCounter' },
+  { id: 'live', icon: 'ti-chart-bar', key: 'poll.modeLive' },
+  { id: 'final', icon: 'ti-trophy', key: 'poll.modeFinal' }
+]
+
 export default function SondagesScreen({ stage }: { stage: Stage }): JSX.Element {
   const t = useT()
-  const [polls, setPolls] = useState<Poll[]>([newPoll()])
-  const [selId, setSelId] = useState<number | null>(polls[0]?.id ?? null)
-  const sel = polls.find((p) => p.id === selId) ?? null
+  const initialPoll = useMemo(() => newPoll(), [])
+  const [polls, setPolls] = useState<Poll[]>([initialPoll])
+  const [selId, setSelId] = useState<number | null>(initialPoll.id)
+  const [activePollId, setActivePollId] = useState<number | null>(null)
+  const [serverState, setServerState] = useState<PollServerState>(EMPTY_SERVER)
+  const [serverBusy, setServerBusy] = useState(false)
+  const [serverError, setServerError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [qrDataUrl, setQrDataUrl] = useState('')
+  const [displayMode, setDisplayMode] = useState<PollProjectionMode>('question')
+  const liveProjected = useRef(false)
+  const lastLiveSignature = useRef('')
+  const sel = polls.find((poll) => poll.id === selId) ?? null
+  const activeSelected = !!sel && activePollId === sel.id && serverState.active
 
-  const upd = (id: number, patch: Partial<Poll>): void => setPolls((ps) => ps.map((p) => (p.id === id ? { ...p, ...patch } : p)))
-  const updOpt = (id: number, oid: number, patch: Partial<POption>): void =>
-    setPolls((ps) => ps.map((p) => (p.id === id ? { ...p, options: p.options.map((o) => (o.id === oid ? { ...o, ...patch } : o)) } : p)))
+  const syncServerState = useCallback((next: PollServerState, pollId: number | null): void => {
+    setServerState(next)
+    if (pollId == null || !next.active) return
+    setPolls((previous) => previous.map((poll) => poll.id === pollId
+      ? {
+          ...poll,
+          question: next.question,
+          options: next.options.map((option) => ({ ...option })),
+          status: next.open ? 'open' : 'closed'
+        }
+      : poll))
+  }, [])
 
-  const create = (): void => { const p = newPoll(); setPolls((ps) => [...ps, p]); setSelId(p.id) }
-  const remove = (id: number): void => { setPolls((ps) => ps.filter((p) => p.id !== id)); if (selId === id) setSelId(null) }
-  const addOption = (p: Poll): void => upd(p.id, { options: [...p.options, { id: Math.max(0, ...p.options.map((o) => o.id)) + 1, label: `Option ${p.options.length + 1}`, votes: 0 }] })
-  const rmOption = (p: Poll, oid: number): void => upd(p.id, { options: p.options.filter((o) => o.id !== oid) })
-  const vote = (pollId: number, oid: number, d: number): void =>
-    setPolls((ps) => ps.map((p) => (p.id === pollId ? { ...p, options: p.options.map((o) => (o.id === oid ? { ...o, votes: Math.max(0, o.votes + d) } : o)) } : p)))
-  const resetVotes = (p: Poll): void => upd(p.id, { options: p.options.map((o) => ({ ...o, votes: 0 })) })
+  useEffect(() => {
+    let cancelled = false
+    void api.polls.status().then((next) => {
+      if (cancelled) return
+      setServerState(next)
+      if (!next.active) return
+      const restored: Poll = {
+        id: ++seq,
+        question: next.question,
+        options: next.options.map((option) => ({ ...option })),
+        status: next.open ? 'open' : 'closed',
+        anonymous: true
+      }
+      setPolls([restored])
+      setSelId(restored.id)
+      setActivePollId(restored.id)
+      setDisplayMode(next.open ? 'qr' : 'final')
+    }).catch((error) => {
+      if (!cancelled) setServerError((error as Error).message)
+    })
+    return () => { cancelled = true }
+  }, [])
 
-  const tally = useMemo(() => (sel ? tallyPoll(sel.options) : null), [sel])
+  useEffect(() => {
+    if (!serverState.active || activePollId == null) return
+    const timer = window.setInterval(() => {
+      void api.polls.status()
+        .then((next) => syncServerState(next, activePollId))
+        .catch((error) => setServerError((error as Error).message))
+    }, 700)
+    return () => clearInterval(timer)
+  }, [activePollId, serverState.active, syncServerState])
+
+  useEffect(() => {
+    let cancelled = false
+    if (!serverState.url) {
+      setQrDataUrl('')
+      return
+    }
+    void QRCode.toDataURL(serverState.url, {
+      errorCorrectionLevel: 'M',
+      margin: 1,
+      width: 420,
+      color: { dark: '#07111f', light: '#ffffff' }
+    }).then((dataUrl) => {
+      if (!cancelled) setQrDataUrl(dataUrl)
+    }).catch((error) => {
+      if (!cancelled) setServerError((error as Error).message)
+    })
+    return () => { cancelled = true }
+  }, [serverState.url])
+
+  const upd = (id: number, patch: Partial<Poll>): void =>
+    setPolls((previous) => previous.map((poll) => poll.id === id ? { ...poll, ...patch } : poll))
+  const updOpt = (id: number, optionId: number, patch: Partial<POption>): void =>
+    setPolls((previous) => previous.map((poll) => poll.id === id
+      ? { ...poll, options: poll.options.map((option) => option.id === optionId ? { ...option, ...patch } : option) }
+      : poll))
+
+  const create = (): void => {
+    const poll = newPoll()
+    setPolls((previous) => [...previous, poll])
+    setSelId(poll.id)
+    setDisplayMode('question')
+    setNotice('')
+  }
+
+  const remove = async (id: number): Promise<void> => {
+    if (!window.confirm(t('poll.deleteConfirm'))) return
+    if (activePollId === id && serverState.active) {
+      await api.polls.stop()
+      setServerState(EMPTY_SERVER)
+      setActivePollId(null)
+    }
+    setPolls((previous) => previous.filter((poll) => poll.id !== id))
+    if (selId === id) setSelId(null)
+  }
+
+  const addOption = (poll: Poll): void => upd(poll.id, {
+    options: [
+      ...poll.options,
+      {
+        id: Math.max(0, ...poll.options.map((option) => option.id)) + 1,
+        label: `Option ${poll.options.length + 1}`,
+        votes: 0
+      }
+    ]
+  })
+
+  const removeOption = (poll: Poll, optionId: number): void => {
+    if (poll.options.length <= 2) return
+    upd(poll.id, { options: poll.options.filter((option) => option.id !== optionId) })
+  }
+
+  const vote = async (pollId: number, optionId: number, delta: number): Promise<void> => {
+    if (activePollId === pollId && serverState.active) {
+      try {
+        syncServerState(await api.polls.adjustVote(optionId, delta), pollId)
+      } catch (error) {
+        setServerError((error as Error).message)
+      }
+      return
+    }
+    setPolls((previous) => previous.map((poll) => poll.id === pollId
+      ? {
+          ...poll,
+          options: poll.options.map((option) => option.id === optionId
+            ? { ...option, votes: Math.max(0, option.votes + delta) }
+            : option)
+        }
+      : poll))
+  }
+
+  const resetVotes = async (poll: Poll): Promise<void> => {
+    if (!window.confirm(t('poll.resetConfirm'))) return
+    if (activePollId === poll.id && serverState.active) {
+      syncServerState(await api.polls.reset(), poll.id)
+      return
+    }
+    upd(poll.id, { options: poll.options.map((option) => ({ ...option, votes: 0 })) })
+  }
+
+  const openPoll = async (poll: Poll): Promise<void> => {
+    setServerBusy(true)
+    setServerError('')
+    setNotice('')
+    try {
+      const previousActive = activePollId
+      const next = await api.polls.start({
+        question: poll.question,
+        options: poll.options.map((option) => ({ ...option }))
+      })
+      if (previousActive != null && previousActive !== poll.id) upd(previousActive, { status: 'closed' })
+      setActivePollId(poll.id)
+      syncServerState(next, poll.id)
+      setDisplayMode('qr')
+      setNotice(t('poll.openedNotice'))
+    } catch (error) {
+      setServerError((error as Error).message)
+    } finally {
+      setServerBusy(false)
+    }
+  }
+
+  const closePoll = async (poll: Poll): Promise<void> => {
+    setServerBusy(true)
+    setServerError('')
+    try {
+      const next = await api.polls.close()
+      syncServerState(next, poll.id)
+      setDisplayMode('final')
+      setNotice(next.archivePath ? `${t('poll.archived')} ${next.archivePath}` : t('poll.closedNotice'))
+    } catch (error) {
+      setServerError((error as Error).message)
+    } finally {
+      setServerBusy(false)
+    }
+  }
+
+  const stopSharing = async (): Promise<void> => {
+    if (!window.confirm(t('poll.stopConfirm'))) return
+    await api.polls.stop()
+    if (activePollId != null) upd(activePollId, { status: 'closed' })
+    setServerState(EMPTY_SERVER)
+    setActivePollId(null)
+    setQrDataUrl('')
+    setNotice(t('poll.stoppedNotice'))
+  }
+
+  const displayOptions = activeSelected ? serverState.options : sel?.options ?? []
+  const tally = useMemo(() => tallyPoll(displayOptions), [displayOptions])
+
+  const projectionPayload = useMemo<PollProjectionPayload | null>(() => {
+    if (!sel) return null
+    return {
+      kind: 'poll',
+      question: sel.question,
+      options: tally.options,
+      total: tally.total,
+      mode: displayMode,
+      joinUrl: activeSelected ? serverState.url ?? undefined : undefined,
+      qrDataUrl: activeSelected ? qrDataUrl || undefined : undefined
+    }
+  }, [activeSelected, displayMode, qrDataUrl, sel, serverState.url, tally])
+
   const project = (): void => {
-    if (!sel || !tally) return
-    const text = tally.options.map((o) => `${o.label} — ${o.pct}%`).join('\n')
-    stage.go(
-      { kind: 'poll', question: sel.question, options: tally.options, total: tally.total },
-      { title: sel.question, text }
-    )
+    if (!sel || !projectionPayload) return
+    const text = tally.options.map((option) => `${option.label} — ${option.pct}%`).join('\n')
+    stage.go(projectionPayload, { title: sel.question, text })
+    liveProjected.current = displayMode === 'live'
+    lastLiveSignature.current = JSON.stringify(projectionPayload)
+  }
+
+  useEffect(() => {
+    if (!liveProjected.current || displayMode !== 'live' || !projectionPayload) return
+    const signature = JSON.stringify(projectionPayload)
+    if (signature === lastLiveSignature.current) return
+    lastLiveSignature.current = signature
+    stage.go(projectionPayload, {
+      title: projectionPayload.question,
+      text: projectionPayload.options.map((option) => `${option.label} — ${option.pct}%`).join('\n')
+    })
+  }, [displayMode, projectionPayload, stage])
+
+  const copyLink = async (): Promise<void> => {
+    if (!serverState.url) return
+    try {
+      await navigator.clipboard.writeText(serverState.url)
+      setNotice(t('poll.linkCopied'))
+    } catch {
+      setServerError(t('poll.copyFailed'))
+    }
+  }
+
+  const exportPoll = async (format: 'csv' | 'json'): Promise<void> => {
+    try {
+      const result = await api.polls.export(format)
+      setNotice(result.message)
+    } catch (error) {
+      setServerError((error as Error).message)
+    }
+  }
+
+  const deleteArchive = async (): Promise<void> => {
+    if (!window.confirm(t('poll.deleteArchiveConfirm'))) return
+    try {
+      const next = await api.polls.deleteArchive()
+      syncServerState(next, activePollId)
+      setNotice(t('poll.archiveDeleted'))
+    } catch (error) {
+      setServerError((error as Error).message)
+    }
   }
 
   return (
-    <div className="grid2">
-      <div className="card">
-        <div className="ch"><i className="ti ti-chart-bar" /> {t('poll.title')}
-          <span className="ch-r"><button className="btn" onClick={create}><i className="ti ti-plus" /> {t('poll.new')}</button></span>
+    <div className="grid2 poll-screen">
+      <div className="card poll-list-card">
+        <div className="ch">
+          <span><i className="ti ti-chart-bar" /> {t('poll.title')}</span>
+          <span className="ch-r">
+            <button className="btn" onClick={create}><i className="ti ti-plus" /> {t('poll.new')}</button>
+          </span>
         </div>
         {polls.length === 0 ? (
-          <div className="empty">{t('poll.empty')}</div>
+          <EmptyState icon="ti-chart-bar-off" title={t('poll.empty')} description={t('poll.emptyHint')} fill />
         ) : (
-          polls.map((p) => (
-            <div key={p.id} className={`row${selId === p.id ? ' on' : ''}`} style={{ cursor: 'pointer' }} onClick={() => setSelId(p.id)}>
-              <i className="ti ti-chart-bar" /> {p.question}
-              <span className={`meta pstat ${p.status}`}>{t(`poll.s_${p.status}`)}</span>
-            </div>
-          ))
+          <div className="poll-list">
+            {polls.map((poll) => (
+              <button
+                type="button"
+                key={poll.id}
+                className={`poll-list-row${selId === poll.id ? ' on' : ''}`}
+                onClick={() => setSelId(poll.id)}
+              >
+                <i className="ti ti-chart-bar" />
+                <span>
+                  <strong>{poll.question}</strong>
+                  <small>{poll.options.length} {t('poll.answers')}</small>
+                </span>
+                <span className={`pstat ${poll.status}`}>{t(`poll.s_${poll.status}`)}</span>
+              </button>
+            ))}
+          </div>
         )}
-        <p className="pcap" style={{ marginTop: 14 }}>
-          <i className="ti ti-qrcode" /> {t('poll.qrNote')}
-        </p>
+        <div className="poll-privacy-note">
+          <i className="ti ti-shield-lock" />
+          <span><strong>{t('poll.anonymousTitle')}</strong>{t('poll.anonymousHint')}</span>
+        </div>
       </div>
 
-      <div className="card">
+      <div className="card poll-editor-card">
         {!sel ? (
-          <div className="empty">{t('poll.selectHint')}</div>
+          <EmptyState icon="ti-pointer" title={t('poll.selectHint')} description={t('poll.selectDescription')} fill />
         ) : (
           <>
-            <div className="ch"><i className="ti ti-edit" /> {t('poll.edit')}
+            <div className="ch poll-editor-head">
+              <span><i className="ti ti-edit" /> {t('poll.edit')}</span>
               <span className="ch-r">
-                {sel.status !== 'open'
-                  ? <button className="btn" onClick={() => upd(sel.id, { status: 'open' })}><i className="ti ti-player-play" /> {t('poll.open')}</button>
-                  : <button className="btn" onClick={() => upd(sel.id, { status: 'closed' })}><i className="ti ti-player-stop" /> {t('poll.close')}</button>}
-                <button className="btn primary icon-only" title={t('poll.project')} aria-label={t('poll.project')} onClick={project}><i className="ti ti-device-tv" /></button>
+                {!activeSelected || !serverState.open
+                  ? (
+                    <button className="btn" onClick={() => void openPoll(sel)} disabled={serverBusy}>
+                      <i className="ti ti-player-play" /> {serverBusy ? t('poll.starting') : t('poll.open')}
+                    </button>
+                    )
+                  : (
+                    <button className="btn danger" onClick={() => void closePoll(sel)} disabled={serverBusy}>
+                      <i className="ti ti-player-stop" /> {t('poll.close')}
+                    </button>
+                    )}
+                <button className="btn primary" aria-label={t('poll.project')} onClick={project}>
+                  <i className="ti ti-device-tv" /> {t('poll.projectShort')}
+                </button>
               </span>
             </div>
-            <input className="ftitle" value={sel.question} onChange={(e) => upd(sel.id, { question: e.target.value })} placeholder={t('poll.question')} />
 
-            {sel.options.map((o, i) => {
-              const to = tally?.options[i]
-              return (
-                <div className="res polrow" key={o.id}>
-                  <input className="finput" style={{ flex: 1, fontFamily: 'var(--font)' }} value={o.label} onChange={(e) => updOpt(sel.id, o.id, { label: e.target.value })} />
-                  <button className="iconbtn" onClick={() => vote(sel.id, o.id, -1)} aria-label="-1"><i className="ti ti-minus" /></button>
-                  <span className="pvotes">{o.votes}</span>
-                  <button className="iconbtn" onClick={() => vote(sel.id, o.id, 1)} aria-label="+1"><i className="ti ti-plus" /></button>
-                  <button className="iconbtn" onClick={() => rmOption(sel, o.id)} aria-label="Supprimer"><i className="ti ti-trash" /></button>
-                  <div className="pbar"><span style={{ width: `${to?.pct ?? 0}%` }} /></div>
-                  <span className="ppct">{to?.pct ?? 0}%</span>
+            {serverError && <div className="flashline danger" role="alert"><i className="ti ti-alert-triangle" /> {serverError}</div>}
+            {notice && <div className="flashline success" role="status"><i className="ti ti-circle-check" /> {notice}</div>}
+
+            <input
+              className="ftitle poll-question-input"
+              value={sel.question}
+              disabled={activeSelected}
+              onChange={(event) => upd(sel.id, { question: event.target.value })}
+              placeholder={t('poll.question')}
+            />
+
+            {activeSelected && serverState.url && (
+              <section className="poll-share-panel" aria-label={t('poll.participation')}>
+                <div className="poll-qr-frame">
+                  {qrDataUrl
+                    ? <img src={qrDataUrl} alt={t('poll.qrAlt')} />
+                    : <i className="ti ti-loader-2 spin" aria-label={t('poll.qrLoading')} />}
                 </div>
-              )
-            })}
+                <div className="poll-share-copy">
+                  <span className={`poll-server-status ${serverState.open ? 'open' : 'closed'}`}>
+                    <i className={serverState.open ? 'ti ti-broadcast' : 'ti ti-lock'} />
+                    {serverState.open ? t('poll.collecting') : t('poll.collectionClosed')}
+                  </span>
+                  <h3>{t('poll.scanTitle')}</h3>
+                  <p>{t('poll.scanHint')}</p>
+                  <div className="poll-url-row">
+                    <code>{serverState.url}</code>
+                    <button type="button" className="btn icon-only" aria-label={t('poll.copyLink')} title={t('poll.copyLink')} onClick={() => void copyLink()}>
+                      <i className="ti ti-copy" />
+                    </button>
+                  </div>
+                  {serverState.localOnly && <div className="flashline warn"><i className="ti ti-wifi-off" /> {t('poll.localOnly')}</div>}
+                  <div className="poll-share-actions">
+                    <button type="button" className="btn" onClick={() => void exportPoll('csv')}><i className="ti ti-file-type-csv" /> CSV</button>
+                    <button type="button" className="btn" onClick={() => void exportPoll('json')}><i className="ti ti-code" /> JSON</button>
+                    {serverState.archivePath && (
+                      <button type="button" className="btn danger quiet" onClick={() => void deleteArchive()}>
+                        <i className="ti ti-file-x" /> {t('poll.deleteArchive')}
+                      </button>
+                    )}
+                    <button type="button" className="btn danger quiet" onClick={() => void stopSharing()}><i className="ti ti-link-off" /> {t('poll.stopSharing')}</button>
+                  </div>
+                </div>
+              </section>
+            )}
 
-            <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 12, flexWrap: 'wrap', gap: 8 }}>
-              <span style={{ display: 'flex', gap: 8 }}>
-                <button className="btn" onClick={() => addOption(sel)}><i className="ti ti-plus" /> {t('poll.addOption')}</button>
-                <button className="btn" onClick={() => resetVotes(sel)}><i className="ti ti-refresh" /> {t('poll.resetVotes')}</button>
+            <section className="poll-display-modes">
+              <div className="poll-section-label"><i className="ti ti-device-tv" /> {t('poll.displayMode')}</div>
+              <div className="seg poll-mode-seg" role="group" aria-label={t('poll.displayMode')}>
+                {MODES.map((mode) => (
+                  <button
+                    key={mode.id}
+                    type="button"
+                    className={displayMode === mode.id ? 'on' : ''}
+                    aria-pressed={displayMode === mode.id}
+                    disabled={(mode.id === 'qr' || mode.id === 'counter') && !activeSelected}
+                    onClick={() => setDisplayMode(mode.id)}
+                  >
+                    <i className={`ti ${mode.icon}`} /> {t(mode.key)}
+                  </button>
+                ))}
+              </div>
+            </section>
+
+            <div className="poll-options">
+              {displayOptions.map((option, index) => {
+                const tallied = tally.options[index]
+                return (
+                  <div className="res polrow" key={option.id}>
+                    <input
+                      className="finput"
+                      value={option.label}
+                      disabled={activeSelected}
+                      onChange={(event) => updOpt(sel.id, option.id, { label: event.target.value })}
+                    />
+                    <button className="iconbtn" onClick={() => void vote(sel.id, option.id, -1)} aria-label="-1"><i className="ti ti-minus" /></button>
+                    <span className="pvotes">{option.votes}</span>
+                    <button className="iconbtn" onClick={() => void vote(sel.id, option.id, 1)} aria-label="+1"><i className="ti ti-plus" /></button>
+                    <button
+                      className="iconbtn"
+                      disabled={activeSelected || displayOptions.length <= 2}
+                      onClick={() => removeOption(sel, option.id)}
+                      aria-label={t('poll.removeOption')}
+                    >
+                      <i className="ti ti-trash" />
+                    </button>
+                    <div className="pbar"><span style={{ width: `${tallied?.pct ?? 0}%` }} /></div>
+                    <span className="ppct">{tallied?.pct ?? 0}%</span>
+                  </div>
+                )
+              })}
+            </div>
+
+            <div className="poll-editor-footer">
+              <span>
+                <button className="btn" disabled={activeSelected || sel.options.length >= 8} onClick={() => addOption(sel)}>
+                  <i className="ti ti-plus" /> {t('poll.addOption')}
+                </button>
+                <button className="btn" onClick={() => void resetVotes(sel)}>
+                  <i className="ti ti-refresh" /> {t('poll.resetVotes')}
+                </button>
               </span>
-              <span style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                <span className="meta">{t('poll.total')} : <b>{tally?.total ?? 0}</b></span>
-                <button className="btn" onClick={() => remove(sel.id)} style={{ color: 'var(--danger, #e24b4a)' }}><i className="ti ti-trash" /> {t('poll.delete')}</button>
+              <span>
+                <span className="poll-total"><i className="ti ti-users" /> {t('poll.total')} <b>{tally.total}</b></span>
+                <button className="btn danger quiet" onClick={() => void remove(sel.id)}>
+                  <i className="ti ti-trash" /> {t('poll.delete')}
+                </button>
               </span>
             </div>
           </>

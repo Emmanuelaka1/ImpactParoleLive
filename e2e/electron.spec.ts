@@ -28,6 +28,7 @@ test('parcours réel Electron : contenus, direct, IA locale, sorties et persista
 
   let application: ElectronApplication | null = null
   const rendererErrors: string[] = []
+  let expectedDuplicateVoteUrl = ''
   const watched = new Set<Page>()
   const electronEnv = {
     ...process.env,
@@ -37,6 +38,7 @@ test('parcours réel Electron : contenus, direct, IA locale, sorties et persista
     IMPACTPAROLELIVE_BUNDLED_BIBLES: 'LSG',
     ELECTRON_RENDERER_URL: '',
     OPENAI_API_KEY: '',
+    ELEVENLABS_API_KEY: '',
     NODE_ENV: 'test'
   }
 
@@ -161,7 +163,7 @@ test('parcours réel Electron : contenus, direct, IA locale, sorties et persista
     await expect(pastorWindow.locator('.rclock-timer')).toHaveCount(0)
     await expect(pastorWindow.locator('.rclock')).toBeVisible()
 
-    // Sondage hors ligne : saisie, votes, agrégation et projection réelle des résultats.
+    // Sondage P1 : saisie, serveur Wi-Fi, vote participant, anti double-vote et projection multi-mode.
     await operator.locator('[data-tab="sondages"]').click()
     const polls = operator.locator('.content-sondages')
     const pollQuestion = 'Quel thème approfondir ?'
@@ -170,12 +172,61 @@ test('parcours réel Electron : contenus, direct, IA locale, sorties et persista
     await polls.getByRole('button', { name: '+1' }).nth(0).click()
     await polls.getByRole('button', { name: '+1' }).nth(1).click()
     await expect(polls.getByText(/Total votes/)).toContainText('3')
+    await polls.getByRole('button', { name: 'Résultats live' }).click()
     await polls.getByRole('button', { name: 'Projeter les résultats' }).click()
     await expect(projection.locator('.pquestion')).toHaveText(pollQuestion)
     await expect(projection.locator('.poll-o')).toHaveCount(2)
     await expect(projection.locator('.poll-o').nth(0)).toContainText('67%')
     await expect(projection.locator('.poll-o').nth(1)).toContainText('33%')
     await expect(projection.locator('.pref')).toHaveText('3 votes')
+
+    await polls.getByRole('button', { name: 'Ouvrir' }).click()
+    await expect(polls.getByAltText('QR code du lien de vote')).toBeVisible()
+    const publicParticipantUrl = await polls.locator('.poll-url-row code').textContent()
+    expect(publicParticipantUrl).toBeTruthy()
+    const participantUrl = new URL(publicParticipantUrl!)
+    participantUrl.hostname = '127.0.0.1'
+    expectedDuplicateVoteUrl = `${participantUrl.origin}/api/vote/${participantUrl.pathname.split('/').at(-1)}`
+
+    const participantWindow = application.waitForEvent('window')
+    await application.evaluate(async ({ BrowserWindow }, url) => {
+      const window = new BrowserWindow({
+        show: false,
+        width: 430,
+        height: 760,
+        webPreferences: {
+          contextIsolation: true,
+          nodeIntegration: false,
+          sandbox: true
+        }
+      })
+      await window.loadURL(url)
+    }, participantUrl.toString())
+    const participant = await participantWindow
+    await expect(participant.getByRole('heading', { name: pollQuestion })).toBeVisible()
+    await expect(participant.getByText(/Vote anonyme/)).toBeVisible()
+
+    await polls.getByRole('button', { name: 'Projeter les résultats' }).click()
+    await expect(projection.locator('.poll-mode-qr')).toBeVisible()
+    await expect(projection.getByAltText('QR code de participation')).toBeVisible()
+
+    await participant.getByRole('button', { name: 'Option B' }).click()
+    await expect(participant.getByRole('status')).toContainText('Votre vote est enregistré')
+    await participant.reload()
+    await participant.getByRole('button', { name: 'Option A' }).click()
+    await expect(participant.getByRole('status')).toContainText('Un vote a déjà été enregistré')
+    await participant.close()
+    await expect(polls.getByText(/Total votes/)).toContainText('4')
+
+    await polls.getByRole('button', { name: 'Résultats live' }).click()
+    await polls.getByRole('button', { name: 'Projeter les résultats' }).click()
+    await expect(projection.locator('.poll-o').nth(0)).toContainText('50%')
+    await expect(projection.locator('.poll-o').nth(1)).toContainText('50%')
+
+    await polls.getByRole('button', { name: 'Fermer' }).click()
+    await expect(polls.getByText('Collecte fermée')).toBeVisible()
+    await polls.getByRole('button', { name: 'Projeter les résultats' }).click()
+    await expect(projection.locator('.pref')).toHaveText('Résultat final · 4 votes')
 
     // IA Visuels sans clé : génération locale, ajout SQLite au déroulé et projection.
     await operator.locator('[data-tab="visuels"]').click()
@@ -242,10 +293,58 @@ test('parcours réel Electron : contenus, direct, IA locale, sorties et persista
     await expect(detectedVerse).toContainText('Car Dieu a tant aimé le monde', { timeout: 20_000 })
     await detectedVerse.getByRole('button', { name: 'Projeter' }).click()
     await expect(restartedProjection.getByText(/Car Dieu a tant aimé le monde/)).toBeVisible()
+    await audio.getByRole('tab', { name: /Historique/ }).click()
+    await expect(audio.getByText('Référence explicite').first()).toBeVisible()
+    await expect(audio.getByText('Projeté').first()).toBeVisible()
+    const audioHistoryDb = new DatabaseSync(join(actualUserData, 'impactparolelive.db'))
+    try {
+      const lastSuggestion = audioHistoryDb.prepare(
+        'SELECT reference, confidence, match_kind AS kind, status FROM audio_suggestion_history ORDER BY id DESC LIMIT 1'
+      ).get() as { reference: string; confidence: number; kind: string; status: string } | undefined
+      expect(lastSuggestion).toMatchObject({
+        reference: 'Jean 3:16',
+        confidence: 100,
+        kind: 'explicit_reference',
+        status: 'projected'
+      })
+    } finally {
+      audioHistoryDb.close()
+    }
+
+    // Text to Speech : le mode local reste prioritaire et explicite son installation,
+    // tandis que le fournisseur cloud demeure optionnel.
+    await restartedOperator.locator('[data-tab="tts"]').click()
+    const tts = restartedOperator.locator('.content-tts')
+    await expect(tts.getByText('Moteur vocal local absent.')).toBeVisible()
+    await expect(tts.getByRole('slider', { name: 'Débit de parole' })).toHaveValue('0.8')
+    await expect(tts.getByRole('button', { name: /Posé/ })).toHaveAttribute('aria-pressed', 'true')
+    await expect(tts.getByText('IA texte non configurée')).toBeVisible()
+    await expect(tts.getByRole('button', { name: 'Améliorer avec l’IA' })).toBeDisabled()
+    await expect(tts.getByRole('button', { name: 'Générer localement' })).toBeDisabled()
+    await expect(tts.getByText('Aucun aperçu vocal')).toBeVisible()
+    await tts.getByRole('button', { name: 'ElevenLabs' }).click()
+    await expect(tts.getByText('Clé ElevenLabs absente.')).toBeVisible()
+    await expect(tts.getByRole('button', { name: 'Générer le MP3' })).toBeDisabled()
 
     // Captation : le module réel doit s'initialiser sans lancer de permission micro implicite.
     await restartedOperator.locator('[data-tab="captation"]').click()
     const capture = restartedOperator.locator('.content-captation .grid2').first()
+    const browserBroadcast = restartedOperator.locator('.content-captation .browser-broadcast')
+    await expect(browserBroadcast.getByText('Diffusion navigateur')).toBeVisible()
+    await expect(browserBroadcast.getByRole('tab', { name: 'Écran complet' })).toHaveAttribute('aria-selected', 'true')
+    await expect(browserBroadcast.locator('.share-source')).not.toHaveCount(0)
+    await browserBroadcast.locator('.share-source').first().click()
+    await browserBroadcast.getByRole('button', { name: 'Démarrer la diffusion' }).click()
+    const viewerUrl = await browserBroadcast.getByLabel('Lien de diffusion').inputValue()
+    expect(viewerUrl).toMatch(/^http:\/\//)
+    await application.evaluate(({ BrowserWindow }, url) => {
+      const viewer = new BrowserWindow({ width: 960, height: 600, show: false })
+      void viewer.loadURL(url)
+    }, viewerUrl)
+    const viewer = await windowNamed(application, 'ImpactParole Live')
+    await expect(viewer.getByText('EN DIRECT')).toBeVisible({ timeout: 30_000 })
+    await browserBroadcast.getByRole('button', { name: 'Arrêter la diffusion' }).click()
+    await viewer.close()
     await expect(capture.locator('.big-timer')).toHaveText('00:00')
     await expect(capture.getByText(/Aucun enregistrement/)).toBeVisible()
 
@@ -270,7 +369,12 @@ test('parcours réel Electron : contenus, direct, IA locale, sorties et persista
     await songs.locator('.row').filter({ hasText: 'Chant persistant E2E' }).click()
     await expect(songs.locator('.song-display-section')).toHaveCount(2)
 
-    expect(rendererErrors, rendererErrors.join('\n')).toEqual([])
+    const expectedDuplicateErrors = rendererErrors.filter((error) =>
+      error.includes(expectedDuplicateVoteUrl) && error.includes('409')
+    )
+    expect(expectedDuplicateErrors).toHaveLength(2)
+    const unexpectedRendererErrors = rendererErrors.filter((error) => !expectedDuplicateErrors.includes(error))
+    expect(unexpectedRendererErrors, unexpectedRendererErrors.join('\n')).toEqual([])
   } finally {
     if (application) await application.close()
     rmSync(tempRoot, { recursive: true, force: true })

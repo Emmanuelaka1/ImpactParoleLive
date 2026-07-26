@@ -3,31 +3,32 @@
 > Document de passation. Il résume l'état du projet pour reprendre le travail dans une prochaine session (humain ou Claude) sans perte de contexte.
 
 **Projet :** ImpactParoleLive — application desktop de projection pour église (versets, chants, médias, génération d'images IA, IA audio, sondages, minuteurs, captation/enregistrement).
-**Dernière mise à jour :** 2026-06-16
+**Dernière mise à jour :** 2026-07-26
 **Artefact principal :** [docs/cahier_des_charges_ImpactParoleLive.md](docs/cahier_des_charges_ImpactParoleLive.md)
-**Stade :** V1 fonctionnellement complète, **app lancée avec succès** (`npm run dev`, Electron 41 / Node 24). SQLite via `node:sqlite` → **aucune compilation native**. **Les 7 Bibles du domaine public (~218 000 versets) sont chargées, embarquées et auto-importées au 1er lancement** (ACT-022). **Références multi-versets** (plages/listes) + **navigateur de livres** (ACT-037, cahier v1.13). **Modules IA OpenAI branchés via `OPENAI_API_KEY`** pour génération d'images et transcription d'extraits audio (ACT-087, cahier v1.14). **Reconnaissance audio des références parlées** (`Jean chapitre 3 verset 16`, nombres en toutes lettres, livres numérotés) corrigée et vérifiée (ACT-088). **IA Audio dispose maintenant d'une sélection de micro, autorisation/actualisation, test avec vumètre et réglages anti-écho/bruit/gain** (ACT-090). **Lot P0 live readiness documenté et outillé** : runbook, recette pilote multi-écran, packaging, preflight, banc core et procédure incident/repli (ACT-092). Reste (hors-code) : validation du périmètre V1 par le commanditaire (ACT-020), validation coûts/plafonds IA et juridique.
+**Stade :** **V2 `2.0.0-alpha.5` en cours**, construite sur le socle V1 fonctionnel. L’IA Audio propose le classement explicable, l’historique SQLite et un prototype OpenAI Realtime/WebRTC avec VAD local et mesure p50/p95 (ACT-093/094). Les sondages participants P1 fonctionnent sur Wi-Fi local (ACT-095). Le Text to Speech utilise par défaut Chatterbox Multilingual V3 en local : les MP3/WAV importés deviennent des modèles vocaux privés, sans clé ElevenLabs ni téléversement, avec confirmation obligatoire des droits ; ElevenLabs reste optionnel. Un assistant OpenAI améliore désormais le texte dans un aperçu réversible et adapte la mise en forme au moteur choisi (ACT-096/097). Restent notamment : qualification de la qualité et des temps de génération sur le poste cible, validations audio/réseau sur site réel, édition IA d’images, recette pilote et packaging signé.
 
 ---
 
 ## 1. Contexte
 
-Le cahier des charges est mûr (v1.10) et la conception V1 est faite (schéma SQL, design Studio, maquettes). Le **développement a démarré** : un scaffold Electron + React + TypeScript est en place avec une tranche verticale fonctionnelle (recherche biblique → projection). Voir [README.md](README.md) pour lancer l'app.
+Le cahier des charges est passé en **2.0-alpha.5**. Le socle V1 est livré et le développement V2 procède par tranches fonctionnelles vérifiables. Voir [README.md](README.md) pour lancer l'app.
 
 Pile cible (rappel, voir §17/§26 du cahier des charges) : Electron + React/TypeScript + Vite, SQLite + FTS5, i18next, FFmpeg, IA audio (transcription temps réel cloud puis offline), IA images, WebRTC pour la captation mobile. OS cible MVP : Windows.
 
 ---
 
-## 2. État actuel — cahier des charges v1.10
+## 2. État actuel — cahier des charges 2.0-alpha.5
 
 Le document compte **37 sections** + front matter (historique des versions, table des matières), un **modèle de données** complet, des **exigences identifiées** (`REQ-<MODULE>-<NNN>`) et une **matrice de traçabilité** (§34).
 
-- **Total exigences identifiées : 321** (308 de module + 13 NFR transverses).
+- **Total exigences identifiées : 337** (324 de module + 13 NFR transverses).
 - Sections fonctionnelles §5–§14 et §36 **entièrement annotées** avec des identifiants `REQ-*`.
 
 | Module | Préfixe | Plage | Version MVP |
 |---|---|---|---|
 | Projection biblique | `REQ-BIB` | 001→038 | V1 |
 | IA audio | `REQ-AUD` | 001→022 | V2 |
+| Synthèse vocale | `REQ-TTS` | 001→010 | V2 |
 | Chants | `REQ-SONG` | 001→018 | V1 |
 | Médias | `REQ-MED` | 001→019 | V1 |
 | Images IA | `REQ-IMG` | 001→047 | V2 |
@@ -41,6 +42,15 @@ Le document compte **37 sections** + front matter (historique des versions, tabl
 ---
 
 ## 3. Ce qui a été fait (par session)
+
+### Session du 2026-07-25 au 2026-07-26 — V2 `2.0.0-alpha.1` → `alpha.5`
+- **IA Audio alpha.1** : suggestions explicables, confiance, preuve et historique SQLite avec statut opérateur ; corpus FR/EN initial.
+- **IA Audio alpha.2** : transcription continue OpenAI Realtime/WebRTC, VAD local et métriques p50/p95 ; `whisper.cpp` retenu comme candidat offline après qualification.
+- **Sondages alpha.3** : serveur HTTP/SSE local, QR et page mobile, anti double-vote anonyme, cinq modes projetés, export CSV/JSON et archive supprimable.
+- **Text to Speech alpha.4** : voix du compte ElevenLabs, trois modèles, réglages avancés, génération/lecture/export MP3 et historique SQLite. Les trois exports fournis sont importables comme aperçus locaux privés ; aucun téléversement ou clonage implicite.
+- **Text to Speech alpha.5** : Chatterbox Multilingual V3 local devient le mode par défaut. Un audio MP3/WAV importé sert de référence de timbre après confirmation des droits, puis génère un WAV français ou anglais sans clé API et sans téléversement. Installation Python 3.11 isolée automatisée ; le mode ElevenLabs est conservé en option. Le bouton **Améliorer avec l’IA** prépare la ponctuation, les respirations et les paragraphes dans un aperçu avant application ; avec Eleven v3 uniquement, il peut proposer des balises expressives comme `[excited]`, `[whispers]` ou `[thoughtful]`. L’original reste annulable et l’absence de clé OpenAI ne bloque pas la synthèse locale.
+- **Finition débit et lisibilité TTS** : le réglage de vitesse, auparavant transmis mais ignoré par le worker local, est désormais appliqué au WAV par changement de tempo avec hauteur préservée. Le mode local démarre sur **Posé `0,80×`**, propose quatre préréglages et un curseur `0,70×`–`1,20×`. La grille responsive garde les modèles vocaux, la bibliothèque et l’action de génération lisibles à 960 × 780.
+- **Validation alpha.5** : génération réelle d’un WAV mono 24 kHz de 4,68 s avec Koraly sur CPU ; le test Audrey fourni passe de 23,64 s à 29,55 s à `0,80×`. 207 tests Vitest, couverture 96,15 % lignes/déclarations et 89,02 % branches, 26 scénarios golden, build/typecheck, E2E Electron et preflight verts. Le seul WARN préflight est attendu : ElevenLabs optionnel non configuré. Les mesures comparatives de qualité et de durée sur les trois voix ainsi que les validations audio/réseau du site restent des gates terrain.
 
 ### Session du 2026-06-15 — v1.3 → v1.4
 Refonte sur 4 axes :
@@ -188,14 +198,14 @@ Le détail et les statuts sont dans **[SUIVI_ACTIONS.md](SUIVI_ACTIONS.md)**. En
 | [scripts/zefania-to-import.mjs](scripts/zefania-to-import.mjs) | Convertisseur Zefania XML → JSON d'import (testé, sans dépendance). |
 | [db/sample-bible-import.json](db/sample-bible-import.json) | Exemple de format d'import de Bible. |
 
-> **Convention de nommage (depuis v1.7) :** le cahier des charges porte un **nom de fichier stable** (`cahier_des_charges_ImpactParoleLive.md`) ; la **version est suivie dans l'en-tête et l'historique des versions** du document, plus dans ce handoff. On ne renomme plus le fichier à chaque incrément (évite de recâbler les liens). Version courante : **1.13**.
+> **Convention de nommage (depuis v1.7) :** le cahier des charges porte un **nom de fichier stable** (`cahier_des_charges_ImpactParoleLive.md`) ; la **version est suivie dans l'en-tête et l'historique des versions** du document, plus dans ce handoff. On ne renomme plus le fichier à chaque incrément (évite de recâbler les liens). Version courante : **2.0-alpha.5**.
 
 ---
 
 ## 7. Prochaines étapes suggérées
 
 1. **Faire valider le périmètre V1 figé par le commanditaire** (ACT-020) et le **statut juridique** des éditions PD embarquées (ACT-001 ; éditions eBible.org *Redistributable*, modules CrossWire GPL écartés — §6.4).
-2. Traiter les décisions encore ouvertes du §5 (fournisseurs IA + coûts pour la V2).
+2. Qualifier le TTS local sur les trois références vocales fournies (qualité, durée CPU, mémoire), qualifier séparément le fournisseur ElevenLabs si retenu, puis traiter le prochain lot P1 : édition IA d’images (références, logos, variantes, historique) et qualification IA Audio/Sondages sur le poste/réseau pilotes.
 3. **Développement V1 : terminé** — modules implémentés, app lancée (ACT-028), **7 Bibles PD chargées + auto-importées (ACT-022)**. Le lot P0 est maintenant outillé (`npm run preflight`, `npm run bench:core`, `npm run dist:unsigned`) et documenté dans [docs/livrables](docs/livrables). Pistes : packaging signé (`npm run dist` avec environnement Windows compatible signature/liens symboliques, ACT-009), UAT église pilote (ACT-012), polices/assets de projection.
 4. **IA OpenAI branchée et testée (ACT-087/090)** — transcription audio et génération image validées avec vraie clé ; IA Audio inclut la sélection/test micro. Reste à cadrer les coûts/plafonds (`ACT-006`) avant usage réel prolongé.
 5. (Optionnel) Annoter les sections techniques §15–§16 avec des REQ-IDs et produire une matrice de traçabilité exigence-par-exigence.

@@ -8,12 +8,23 @@ dégrade silencieusement les vues essentielles de l'application.
 
 Les goldens couvrent toutes les familles d'écrans de l'application :
 
-- console opérateur sur les vues Bible, Chants, Médias et Déroulé ;
-- console opérateur Bible en largeur compacte (1024 × 768), avec toutes les commandes live visibles ;
-- IA Audio, IA Visuels après génération locale et Captation ;
-- Sondages avec votes, Minuteurs, Projection et Paramètres (zones haute et avancée) ;
+- console opérateur sur les vues Bible, Chants, Médias et Déroulé, avec états
+  sélectionné et « En direct / À suivre » ;
+- console opérateur Bible et IA Audio V2 en largeur compacte (1024 × 768), avec les commandes essentielles visibles ;
+- Text to Speech en largeur compacte (960 × 780), avec débit `0,80×`, modèles
+  vocaux non écrasés, bibliothèque et action de génération visibles ;
+- Text to Speech avec assistant OpenAI, aperçu réversible et balises expressives
+  visibles lorsque le modèle Eleven v3 est sélectionné ;
+- console opérateur avec une projection biblique réellement active et dock de retour Pasteur ;
+- IA Audio à vide et avec une suggestion V2 scorée, expliquée et le contrôle Realtime disponible, IA Visuels après génération locale et Captation ;
+- Sondages avec QR de participation et résultats live, Minuteurs, Projection et Paramètres (zones haute et avancée) ;
 - sélecteur des sorties de projection et de retour pasteur ;
-- sortie assemblée et écran de retour pasteur avec un verset.
+- sortie assemblée et écran de retour pasteur avec un verset ;
+- sortie Sondages avec QR code réellement scannable puis résultat final en barres.
+
+Les références vérifient aussi les états vides guidés, les titres persistants de
+la médiathèque, la console de captation et la composition commune des références
+bibliques sur les sorties assemblée/pasteur.
 
 Les scénarios interactifs ne prennent leur capture qu'après avoir vérifié
 l'état fonctionnel attendu (visuel généré, vote comptabilisé, panneau
@@ -36,9 +47,10 @@ npm run test:golden
 ```
 
 La taille de fenêtre par défaut et le format compact 1024 × 768, le fuseau, la date, les animations, le chargement des
-images, les frames vidéo et les ressources CDN de polices sont stabilisés dans `playwright.config.ts` et
-`golden/visual.spec.ts`. Cela rend la comparaison reproductible sur Windows et
-en intégration continue.
+images, les frames vidéo et les polices intégrées au bundle sont stabilisés dans `playwright.config.ts` et
+`golden/visual.spec.ts`. Les captures opérateur ciblent directement `.op` et
+vérifient que le logo, la navigation et l'entête sont visibles. Cela rend la
+comparaison reproductible sur Windows et en intégration continue.
 
 Les icônes Tabler sont embarquées par le bundle Vite via `@tabler/icons-webfont` :
 elles restent donc visibles hors ligne et font partie des captures de référence.

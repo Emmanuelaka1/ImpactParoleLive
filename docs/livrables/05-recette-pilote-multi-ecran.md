@@ -53,6 +53,8 @@ Ce document formalise BL-001. Il doit etre rempli sur le poste cible, avec les m
 | PIL-016 | REC-014 | Comparer `Jean 3:16`. | Versions FR/EN affichees. | A remplir | A remplir |
 | PIL-017 | REC-015 | Passer FR -> EN -> FR. | Navigation et libelles principaux changent. | A remplir | A remplir |
 | PIL-018 | REC-019 | Restaurer une sauvegarde sur copie de test. | Redemarrage propre avec donnees attendues. | A remplir | A remplir |
+| PIL-019 | REC-021 | IA Audio : saisir une référence puis un fragment exact. | Confiance et preuve explicable visibles, classement cohérent. | A remplir | A remplir |
+| PIL-020 | REC-022 | Changer les statuts de suggestions puis redémarrer. | Historique SQLite restauré avec date et statut. | A remplir | A remplir |
 
 ## Mesures live
 

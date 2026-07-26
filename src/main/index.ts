@@ -1,9 +1,29 @@
-import { app, BrowserWindow, screen, ipcMain, dialog, protocol } from 'electron'
-import { basename, join, resolve } from 'path'
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs'
+import { app, BrowserWindow, screen, ipcMain, dialog, protocol, desktopCapturer } from 'electron'
+import { basename, extname, join, resolve, sep } from 'path'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'fs'
 import { serveFile } from './media'
 import { parseOpenLyrics, toOpenLyrics } from './openlyrics'
-import { generateOpenAIImage, getOpenAIStatus, transcribeOpenAIAudio } from './openai'
+import {
+  createRealtimeTranscriptionToken,
+  enhanceTtsText,
+  generateOpenAIImage,
+  getOpenAIStatus,
+  transcribeOpenAIAudio
+} from './openai'
+import { generateElevenLabsSpeech, getTtsStatus, listElevenLabsVoices } from './elevenlabs'
+import { generateLocalTtsSpeech, getLocalTtsStatus } from './localTts'
+import { DEFAULT_LOCAL_TTS_MODEL, TTS_MODELS, ttsSampleName } from '../shared/tts'
+import { answerBroadcastOffer, startBroadcastServer, stopBroadcastServer, takeBroadcastOffers } from './liveBroadcast'
+import {
+  adjustPollVote,
+  closePollServerSession,
+  deleteCurrentPollArchive,
+  getPollServerState,
+  pollExportContent,
+  resetPollVotes,
+  startPollServer,
+  stopPollServer
+} from './pollServer'
 import {
   initDb,
   listVersions,
@@ -36,6 +56,18 @@ import {
   getMediaPath,
   updateMedia,
   removeMedia,
+  listAudioSuggestionHistory,
+  recordAudioSuggestions,
+  updateAudioSuggestionStatus,
+  clearAudioSuggestionHistory,
+  getTtsGenerationPath,
+  getTtsVoiceSamplePath,
+  listTtsGenerations,
+  listTtsVoiceSamples,
+  recordTtsGeneration,
+  recordTtsVoiceSample,
+  removeTtsGeneration,
+  removeTtsVoiceSample,
   getCurrentService,
   importBible,
   checkpoint,
@@ -53,8 +85,19 @@ import type {
   ActionResult,
   AiImageRequest,
   AiImageResult,
+  AiRealtimeTranscriptionToken,
+  AiRealtimeTranscriptionTokenRequest,
+  AiTtsEnhanceRequest,
+  AiTtsEnhanceResult,
   AiTranscriptionRequest,
-  AiTranscriptionResult
+  AiTranscriptionResult,
+  AudioSuggestionDraft,
+  AudioSuggestionStatus,
+  PollServerStartRequest,
+  TtsGenerateRequest,
+  TtsGeneration,
+  TtsStatus,
+  TtsVoiceSample
 } from '../shared/types'
 
 let operatorWin: BrowserWindow | null = null
@@ -240,6 +283,15 @@ function safeFilePart(text: string): string {
     .toLowerCase() || 'visuel'
 }
 
+function removeOwnedFile(filePath: string | null, ownedDir: string): boolean {
+  if (!filePath) return false
+  const file = resolve(filePath).toLowerCase()
+  const root = `${resolve(ownedDir).toLowerCase()}${sep}`
+  if (!file.startsWith(root)) return false
+  if (existsSync(filePath)) unlinkSync(filePath)
+  return true
+}
+
 function registerIpc(): void {
   ipcMain.handle('bible:versions', () => listVersions())
   ipcMain.handle('bible:searchReference', (_e, query: string, versionId?: number) => searchReference(query, versionId))
@@ -336,6 +388,150 @@ function registerIpc(): void {
   ipcMain.handle('ai:transcribeAudio', async (_e, req: AiTranscriptionRequest): Promise<AiTranscriptionResult> =>
     transcribeOpenAIAudio(req)
   )
+  ipcMain.handle('ai:enhanceTtsText', async (_e, req: AiTtsEnhanceRequest): Promise<AiTtsEnhanceResult> =>
+    enhanceTtsText(req)
+  )
+  ipcMain.handle(
+    'ai:createRealtimeTranscriptionToken',
+    async (_e, req?: AiRealtimeTranscriptionTokenRequest): Promise<AiRealtimeTranscriptionToken> =>
+      createRealtimeTranscriptionToken(req)
+  )
+  ipcMain.handle('tts:status', async (): Promise<TtsStatus> => {
+    const elevenLabs = getTtsStatus()
+    const local = await getLocalTtsStatus(app.getPath('userData'), app.getAppPath())
+    return {
+      configured: local.configured || elevenLabs.configured,
+      elevenLabsConfigured: elevenLabs.configured,
+      defaultProvider: 'local',
+      defaultModel: DEFAULT_LOCAL_TTS_MODEL,
+      outputFormat: local.configured ? 'wav_24000' : elevenLabs.outputFormat,
+      models: TTS_MODELS,
+      local
+    }
+  })
+  ipcMain.handle('tts:voices', () => listElevenLabsVoices())
+  ipcMain.handle('tts:history', (_e, limit?: number) => listTtsGenerations(limit))
+  ipcMain.handle('tts:generate', async (_e, req: TtsGenerateRequest): Promise<TtsGeneration> => {
+    const dir = join(app.getPath('userData'), 'generated-speech')
+    mkdirSync(dir, { recursive: true })
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-')
+    const provider = req.provider === 'local' ? 'local' : 'elevenlabs'
+
+    if (provider === 'local') {
+      const sample = listTtsVoiceSamples().find((candidate) => candidate.id === req.sampleId)
+      const referencePath = sample ? getTtsVoiceSamplePath(sample.id) : null
+      if (!sample || !referencePath || !existsSync(referencePath)) {
+        throw new Error('Le modèle vocal local sélectionné est introuvable.')
+      }
+      const local = await getLocalTtsStatus(app.getPath('userData'), app.getAppPath())
+      if (!local.configured || !local.pythonPath) throw new Error(local.message)
+
+      const file = join(dir, `${stamp}-${safeFilePart(sample.name || 'voix-locale')}.wav`)
+      const requestPath = join(dir, `.${stamp}-local-tts-request.json`)
+      const workerPath = app.isPackaged
+        ? join(process.resourcesPath, 'local-tts-worker.py')
+        : join(app.getAppPath(), 'scripts', 'local-tts-worker.py')
+      const speech = await generateLocalTtsSpeech({
+        request: req,
+        referencePath,
+        outputPath: file,
+        requestPath,
+        workerPath,
+        pythonPath: local.pythonPath,
+        cacheDir: join(app.getPath('userData'), 'local-tts-cache')
+      })
+      return recordTtsGeneration({
+        provider,
+        text: req.text,
+        voiceId: `local:${sample.id}`,
+        voiceName: sample.name,
+        modelId: speech.modelId,
+        settings: speech.settings,
+        filePath: file
+      })
+    }
+
+    const speech = await generateElevenLabsSpeech(req)
+    const file = join(dir, `${stamp}-${safeFilePart(req.voiceName || 'voix')}.mp3`)
+    writeFileSync(file, speech.bytes)
+    return recordTtsGeneration({
+      provider,
+      text: req.text,
+      voiceId: req.voiceId,
+      voiceName: req.voiceName,
+      modelId: speech.modelId,
+      settings: speech.settings,
+      filePath: file
+    })
+  })
+  ipcMain.handle('tts:export', async (_e, id: number): Promise<ActionResult> => {
+    const source = getTtsGenerationPath(id)
+    if (!source || !existsSync(source)) return { ok: false, message: 'Audio TTS introuvable.' }
+    const res = await dialog.showSaveDialog({
+      title: 'Exporter le discours',
+      defaultPath: basename(source),
+      filters: [{ name: 'Audio', extensions: [extname(source).replace(/^\./, '') || 'wav'] }]
+    })
+    if (res.canceled || !res.filePath) return { ok: false, message: 'Export annulé.' }
+    copyFileSync(source, res.filePath)
+    return { ok: true, message: `Audio exporté : ${res.filePath}` }
+  })
+  ipcMain.handle('tts:remove', (_e, id: number): boolean => {
+    const dir = join(app.getPath('userData'), 'generated-speech')
+    return removeOwnedFile(removeTtsGeneration(id), dir)
+  })
+  ipcMain.handle('tts:samples', () => listTtsVoiceSamples())
+  ipcMain.handle('tts:importSamples', async (): Promise<TtsVoiceSample[]> => {
+    const res = await dialog.showOpenDialog({
+      title: 'Importer des modèles vocaux de référence',
+      properties: ['openFile', 'multiSelections'],
+      filters: [{ name: 'Audio', extensions: ['mp3', 'wav', 'm4a', 'aac', 'ogg', 'opus', 'flac'] }]
+    })
+    if (res.canceled) return []
+    const dir = join(app.getPath('userData'), 'voice-samples')
+    mkdirSync(dir, { recursive: true })
+    return res.filePaths.map((source, index) => {
+      const fileName = basename(source)
+      const ext = extname(fileName).toLowerCase() || '.mp3'
+      const name = ttsSampleName(fileName)
+      const target = join(dir, `${Date.now()}-${index}-${safeFilePart(name)}${ext}`)
+      copyFileSync(source, target)
+      return recordTtsVoiceSample({ name, fileName, filePath: target })
+    })
+  })
+  ipcMain.handle('tts:removeSample', (_e, id: number): boolean => {
+    const dir = join(app.getPath('userData'), 'voice-samples')
+    return removeOwnedFile(removeTtsVoiceSample(id), dir)
+  })
+  ipcMain.handle('audioHistory:list', (_e, limit?: number) => listAudioSuggestionHistory(limit))
+  ipcMain.handle('audioHistory:record', (_e, items: AudioSuggestionDraft[]) => recordAudioSuggestions(items))
+  ipcMain.handle('audioHistory:updateStatus', (_e, id: number, status: AudioSuggestionStatus) =>
+    updateAudioSuggestionStatus(id, status)
+  )
+  ipcMain.handle('audioHistory:clear', () => clearAudioSuggestionHistory())
+  ipcMain.handle('polls:start', (_e, request: PollServerStartRequest) =>
+    startPollServer(request, join(app.getPath('userData'), 'poll-archives'))
+  )
+  ipcMain.handle('polls:status', () => getPollServerState())
+  ipcMain.handle('polls:close', () => closePollServerSession())
+  ipcMain.handle('polls:stop', async () => { await stopPollServer() })
+  ipcMain.handle('polls:adjustVote', (_e, optionId: number, delta: number) => adjustPollVote(optionId, delta))
+  ipcMain.handle('polls:reset', () => resetPollVotes())
+  ipcMain.handle('polls:deleteArchive', () => deleteCurrentPollArchive())
+  ipcMain.handle('polls:export', async (_e, format: 'json' | 'csv'): Promise<ActionResult> => {
+    const exported = pollExportContent(format)
+    const res = await dialog.showSaveDialog({
+      title: 'Exporter les résultats du sondage',
+      defaultPath: `sondage-${new Date().toISOString().slice(0, 10)}.${exported.extension}`,
+      filters: [{
+        name: exported.extension.toUpperCase(),
+        extensions: [exported.extension]
+      }]
+    })
+    if (res.canceled || !res.filePath) return { ok: false, message: 'Export annulé.' }
+    writeFileSync(res.filePath, exported.content, 'utf8')
+    return { ok: true, message: `Résultats exportés : ${res.filePath}` }
+  })
 
   ipcMain.handle('deroule:current', () => currentDeroule())
   ipcMain.handle('deroule:save', (_e, items: DerouleItem[]) => saveDeroule(items))
@@ -389,6 +585,16 @@ function registerIpc(): void {
     lastReturnBackground = bg
     if (returnWin && !returnWin.isDestroyed()) returnWin.webContents.send('return:background', bg)
   })
+  ipcMain.handle('capture:sources', async (_e, kind: 'screen' | 'window') => {
+    const sources = await desktopCapturer.getSources({ types: [kind], thumbnailSize: { width: 320, height: 180 }, fetchWindowIcons: true })
+    return sources
+      .filter((source) => source.id !== operatorWin?.getMediaSourceId())
+      .map((source) => ({ id: source.id, name: source.name, kind, thumbnail: source.thumbnail.toDataURL() }))
+  })
+  ipcMain.handle('broadcast:start', () => startBroadcastServer())
+  ipcMain.handle('broadcast:stop', () => stopBroadcastServer())
+  ipcMain.handle('broadcast:offers', () => takeBroadcastOffers())
+  ipcMain.handle('broadcast:answer', (_e, id: string, answer: { sdp: string; type: 'answer' }) => answerBroadcastOffer(id, answer))
   ipcMain.handle('screens:list', () => listDisplays())
   ipcMain.handle('screens:setProjection', (_e, displayId: number) => {
     const d = screen.getAllDisplays().find((x) => x.id === displayId)
@@ -459,8 +665,13 @@ app.whenReady().then(() => {
   // media://m/<id> → fichier disque (streaming, supporte les requêtes Range vidéo).
   protocol.handle('media', (request) => {
     try {
-      const id = Number(new URL(request.url).pathname.replace(/^\/+/, ''))
-      const p = getMediaPath(id)
+      const url = new URL(request.url)
+      const id = Number(url.pathname.replace(/^\/+/, ''))
+      const p = url.host === 'tts'
+        ? getTtsGenerationPath(id)
+        : url.host === 'tts-sample'
+          ? getTtsVoiceSamplePath(id)
+          : getMediaPath(id)
       if (!p || !existsSync(p)) return new Response('Not found', { status: 404 })
       return serveFile(p, request.headers.get('Range'))
     } catch {
@@ -483,5 +694,7 @@ app.whenReady().then(() => {
 })
 
 app.on('window-all-closed', () => {
+  void stopBroadcastServer()
+  void stopPollServer()
   if (process.platform !== 'darwin') app.quit()
 })

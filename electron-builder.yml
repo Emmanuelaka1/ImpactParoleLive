@@ -21,6 +21,8 @@ extraResources:
     to: default-backgrounds
     filter:
       - "**/*.png"
+  - from: scripts/local-tts-worker.py
+    to: local-tts-worker.py
 asarUnpack:
   - "**/*.node"
 win:

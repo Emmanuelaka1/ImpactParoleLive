@@ -4,6 +4,7 @@ import { api } from '@/lib/api'
 import { parseTags, formatTags } from '@/lib/tags'
 import { useT } from '@/lib/i18n'
 import type { Stage, Slide } from '../stage'
+import EmptyState from '../EmptyState'
 
 const CATEGORIES = ['Tous', 'Fonds', 'Annonces', 'Événements', 'Prédication', 'Logos', 'Vidéos']
 const RIGHTS = ['Domaine public', 'Libre de droits', 'Sous licence', 'Usage interne', 'Achat / abonnement', 'Inconnu']
@@ -148,6 +149,7 @@ export default function MediasScreen({ stage, live, playing, onPlayingChange, re
               <div key={m.id} className={`mwrap${selId === m.id ? ' on' : ''}`}>
               <button
                 className={`mtile${selId === m.id ? ' on' : ''}`}
+                aria-pressed={selId === m.id}
                 onClick={() => setSelId(m.id)}
                 onDoubleClick={() => project(m)}
                 title={m.title}
@@ -156,8 +158,9 @@ export default function MediasScreen({ stage, live, playing, onPlayingChange, re
                 <div className="mthumb" style={{ background: m.color }}>
                   <Thumb m={m} />
                   <span className="mbadge">{LABEL[m.type]}</span>
+                  {selId === m.id && <span className="mselected" aria-hidden="true"><i className="ti ti-check" /></span>}
                 </div>
-                <div className="mt sr-only">{m.title}</div>
+                <div className="mt media-title">{m.title}</div>
               </button>
               <button className="mdel" title={`Supprimer ${m.title}`} aria-label={`Supprimer ${m.title}`} onClick={() => void removeMedia(m)}>
                 <i className="ti ti-trash" />
@@ -170,7 +173,9 @@ export default function MediasScreen({ stage, live, playing, onPlayingChange, re
 
       <div className="card">
         {!sel ? (
-          <div className="empty">{t('media.empty')}</div>
+          <EmptyState icon="ti-photo-search" title={t('media.emptyTitle')} description={t('media.empty')} fill>
+            <button className="btn" onClick={() => void importMedia()}><i className="ti ti-upload" /> {t('media.importBtn')}</button>
+          </EmptyState>
         ) : (
           <>
             <div className="ch"><i className="ti ti-eye" /> Aperçu — {sel.title}

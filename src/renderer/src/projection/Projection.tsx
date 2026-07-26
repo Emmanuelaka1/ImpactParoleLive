@@ -56,6 +56,30 @@ export default function Projection(): JSX.Element {
 
   // Contrôle de la vidéo projetée depuis l'opérateur.
   const videoRef = useRef<HTMLVideoElement>(null)
+  const liveCaptureRef = useRef<HTMLVideoElement>(null)
+  const [liveCaptureError, setLiveCaptureError] = useState('')
+  useEffect(() => {
+    if (payload?.kind !== 'liveCapture') return
+    let active = true
+    let stream: MediaStream | null = null
+    setLiveCaptureError('')
+    const desktopVideo = { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: payload.sourceId, maxFrameRate: 30 } }
+    void navigator.mediaDevices.getUserMedia({ video: desktopVideo, audio: false } as unknown as MediaStreamConstraints)
+      .then((nextStream) => {
+        if (!active) { nextStream.getTracks().forEach((track) => track.stop()); return }
+        stream = nextStream
+        if (liveCaptureRef.current) {
+          liveCaptureRef.current.srcObject = nextStream
+          void liveCaptureRef.current.play().catch(() => undefined)
+        }
+      })
+      .catch(() => { if (active) setLiveCaptureError('La fenêtre partagée n’est plus disponible.') })
+    return () => {
+      active = false
+      stream?.getTracks().forEach((track) => track.stop())
+      if (liveCaptureRef.current) liveCaptureRef.current.srcObject = null
+    }
+  }, [payload])
   useEffect(
     () =>
       api.projection.onControl((cmd) => {
@@ -78,7 +102,7 @@ export default function Projection(): JSX.Element {
   const kind = payload?.kind ?? 'welcome'
   const verseLayoutClass = isVersePayload ? (effectiveVerseLineBreak ? ' verse-lines' : ' verse-inline') : ''
   const cls = `${kind === 'black' ? 'pscreen black' : kind === 'blank' ? 'pscreen blank' : kind === 'home' ? 'pscreen home' : 'pscreen'}${verseLayoutClass}`
-  const showScrim = kind !== 'black' && kind !== 'blank' && kind !== 'image'
+  const showScrim = kind !== 'black' && kind !== 'blank' && kind !== 'image' && kind !== 'liveCapture'
   const effectiveBg = payload?.kind === 'home' && payload.background ? payload.background : bg
   const hasTextBg = !!effectiveBg.src && showScrim // fond d'image derrière le texte / accueil (§15.1)
 
@@ -135,6 +159,12 @@ export default function Projection(): JSX.Element {
         <div className="pc"><div className="pwelcome">{payload.label}</div></div>
       )}
 
+      {payload?.kind === 'liveCapture' && (
+        liveCaptureError
+          ? <div className="pc"><div className="pwelcome">Direct interrompu<small>{liveCaptureError}</small></div></div>
+          : <video ref={liveCaptureRef} className="pbg pmedia live-capture-video" autoPlay muted playsInline />
+      )}
+
       {payload?.kind === 'timer' && (
         <div className="pc">
           <div className="ptimer">{payload.text}</div>
@@ -147,21 +177,42 @@ export default function Projection(): JSX.Element {
       )}
 
       {payload?.kind === 'poll' && (
-        <div className="pc ppollc">
+        <div className={`pc ppollc poll-mode-${payload.mode ?? 'live'}`}>
           <div className="pquestion">{payload.question}</div>
-          <div className="ppoll">
-            {payload.options.map((o, i) => (
-              <div className="poll-o" key={i}>
-                <div className="poll-h"><span>{o.label}</span><span>{o.pct}%</span></div>
-                <div className="poll-bar"><span style={{ width: `${o.pct}%` }} /></div>
+          {payload.mode === 'qr' ? (
+            <div className="poll-join">
+              {payload.qrDataUrl && <img src={payload.qrDataUrl} alt="QR code de participation" />}
+              <div>
+                <strong>Scannez pour voter</strong>
+                {payload.joinUrl && <span>{payload.joinUrl}</span>}
               </div>
-            ))}
-          </div>
-          <div className="pref">{payload.total} votes</div>
+            </div>
+          ) : payload.mode === 'counter' ? (
+            <div className="poll-counter">
+              <strong>{payload.total}</strong>
+              <span>{payload.total === 1 ? 'vote reçu' : 'votes reçus'}</span>
+            </div>
+          ) : payload.mode === 'question' ? (
+            <div className="poll-question-options">
+              {payload.options.map((option, index) => <span key={index}>{option.label}</span>)}
+            </div>
+          ) : (
+            <div className="ppoll">
+              {payload.options.map((option, index) => (
+                <div className="poll-o" key={index}>
+                  <div className="poll-h"><span>{option.label}</span><span>{option.pct}%</span></div>
+                  <div className="poll-bar"><span style={{ width: `${option.pct}%` }} /></div>
+                </div>
+              ))}
+            </div>
+          )}
+          {(payload.mode === 'live' || payload.mode === 'final' || payload.mode == null) && (
+            <div className="pref">{payload.mode === 'final' ? 'Résultat final · ' : ''}{payload.total} votes</div>
+          )}
         </div>
       )}
 
-      {kind !== 'black' && kind !== 'blank' && kind !== 'home' && <div className="plogo">Église</div>}
+      {kind !== 'black' && kind !== 'blank' && kind !== 'home' && kind !== 'liveCapture' && <div className="plogo">Église</div>}
     </div>
   )
 }

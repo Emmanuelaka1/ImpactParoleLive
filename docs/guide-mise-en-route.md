@@ -64,15 +64,88 @@ Variables optionnelles :
 
 ```powershell
 $env:OPENAI_IMAGE_MODEL="gpt-image-1-mini"     # génération d'images
+$env:OPENAI_TEXT_MODEL="gpt-5.6-terra"         # amélioration des textes TTS
 $env:OPENAI_TRANSCRIBE_MODEL="gpt-4o-transcribe" # transcription audio
+$env:OPENAI_REALTIME_TRANSCRIBE_MODEL="gpt-realtime-whisper" # flux audio continu
 ```
 
 Comportement :
 
 - **IA Visuels** : génère une image OpenAI, la sauvegarde dans le dossier *userData/generated-images*,
   puis l'inscrit dans la médiathèque (`media://`) pour projection et ajout au déroulé.
-- **IA Audio** : enregistre un extrait micro/console, le transcrit avec OpenAI, puis cherche références
+- **IA Audio** : enregistre un extrait micro/console, force la transcription OpenAI en français (`language=fr`), puis cherche références
   et fragments dans la Bible embarquée. Le texte projeté vient toujours de SQLite, jamais du modèle.
+  En V2, chaque suggestion affiche sa preuve et son niveau de confiance ; son statut est conservé
+  dans l'onglet **Historique**. Le bouton **Direct Realtime** ouvre une session WebRTC
+  avec un secret éphémère, affiche les fragments transcrits en continu et mesure le p95
+  fin de phrase → suggestion. La transcription d'extrait reste disponible comme repli.
+
+### 1.5 Activer le Text to Speech local
+
+Le fournisseur par défaut **IA locale · sans clé** utilise Chatterbox Multilingual V3
+et un audio importé comme modèle de voix. Préparer une fois l'environnement :
+
+```powershell
+npm run tts:local:setup
+npm run dev
+```
+
+La commande installe `uv`, Python 3.11 et Chatterbox dans
+`%APPDATA%\impactparolelive\local-tts`. Les poids sont téléchargés dans les données
+de l'application lors de la première génération. Aucun composant Python n'est requis
+pour les autres modules d'ImpactParoleLive.
+
+Utiliser **Importer des MP3**, sélectionner Sébastien, Audrey ou Koraly, choisir la
+langue, confirmer les droits et le consentement, puis **Générer localement**. Le fichier
+de référence est copié dans `userData/voice-samples`, n'est jamais téléversé et sert
+directement au modèle local. Les WAV générés sont enregistrés dans
+`userData/generated-speech` et comportent le filigrane IA de Chatterbox.
+
+Avant de générer, régler le bloc **Débit de parole**. Le préréglage conseillé
+**Posé · 0,80×** allonge l'audio d'environ 25 % par rapport à la vitesse normale.
+Les boutons Lent, Posé, Normal et Rapide donnent des points de départ, puis le
+curseur permet un réglage fin de `0,70×` à `1,20×`. Ce traitement conserve la
+hauteur de la voix ; le débit choisi est enregistré dans l'historique.
+
+Pour préparer l’annonce, cliquer **Améliorer avec l’IA**. La proposition apparaît
+sous le texte original et ne le remplace qu’après **Appliquer le texte** ;
+**Annuler** ferme la proposition et **Annuler l’amélioration** restaure ensuite
+le texte original. Le mode local améliore la ponctuation et les respirations,
+car Chatterbox Multilingual V3 ne prend pas en charge les balises entre crochets.
+Le modèle Eleven v3 peut en revanche recevoir des balises telles que `[excited]`,
+`[whispers]` et `[thoughtful]`. Cette assistance nécessite `OPENAI_API_KEY` et
+envoie uniquement le texte à OpenAI, jamais l’audio de référence.
+
+Le fournisseur **ElevenLabs** reste disponible en option :
+
+```powershell
+$env:ELEVENLABS_API_KEY="sk_..."
+npm run dev
+```
+
+Les variables `ELEVENLABS_TTS_MODEL` et `ELEVENLABS_OUTPUT_FORMAT` modifient alors
+le modèle et le format cloud par défaut.
+
+### Sondages participants sur le réseau local
+
+Dans **Sondages**, préparer la question et au moins deux options, puis cliquer
+**Ouvrir**. L’application choisit un port libre, affiche un lien local et génère
+le QR code. Le poste opérateur et les téléphones doivent être sur le même Wi-Fi ;
+autoriser ImpactParoleLive dans le pare-feu Windows pour le **réseau privé**
+uniquement. Un Wi-Fi invité avec isolation entre appareils peut bloquer l’accès :
+utiliser alors un réseau dédié ou la saisie manuelle des votes en régie.
+
+La page participante n’envoie rien sur Internet. Elle dépose un identifiant
+aléatoire `HttpOnly`, valable 24 heures au maximum dans le navigateur et conservé
+en mémoire côté application seulement pendant le sondage. Il sert uniquement à
+refuser un second vote. La clôture écrit les résultats agrégés dans
+`userData/poll-archives`; les boutons CSV/JSON exportent une copie et
+**Supprimer l’archive** efface le fichier courant. **Arrêter le partage** invalide
+immédiatement le lien et le QR code.
+
+### Diffusion navigateur sur le réseau local
+
+Dans **Captation**, le bloc **Diffusion navigateur** permet de choisir un écran complet ou une fenêtre précise. Sélectionner la source, cliquer **Démarrer la diffusion**, puis communiquer le lien affiché aux spectateurs connectés au même réseau Wi-Fi. Le flux est transporté directement par WebRTC ; le lien contient un jeton aléatoire et cesse de fonctionner dès que l'opérateur clique **Arrêter la diffusion** ou ferme l'application. Le pare-feu Windows doit autoriser ImpactParoleLive sur le réseau privé.
 - Sans clé ou sans réseau, la projection manuelle reste disponible ; IA Visuels conserve un repli local SVG.
 
 ### 1.5 Dépannage
@@ -82,6 +155,9 @@ Comportement :
 | `Error: Electron uninstall` au `npm run dev` | Le binaire Electron n'a pas été téléchargé (ex. installé avec `--ignore-scripts`). Refaire un `npm install` **normal**. |
 | Échec de téléchargement d'Electron | Réseau/proxy : réessayer `npm install`, ou définir la variable `ELECTRON_MIRROR`. |
 | Fonctions IA indisponibles | Vérifier que `OPENAI_API_KEY` est défini dans le même terminal que `npm run dev`, puis redémarrer l'app. |
+| La voix TTS locale parle trop vite | Choisir **Posé · 0,80×** ou déplacer le curseur vers `0,70×`, puis relancer la génération. Le débit ne modifie pas la hauteur de voix. |
+| QR de sondage inaccessible | Vérifier même Wi-Fi, profil réseau Windows « Privé », autorisation pare-feu et absence d’isolation des clients sur le Wi-Fi invité. |
+| « Accès local uniquement » dans Sondages | Aucune adresse LAN privée n’a été détectée ; reconnecter le poste au réseau local avant d’ouvrir le sondage. |
 | Base de données corrompue | Supprimer le fichier `*.db` dans le dossier *userData* de l'app (recréé au prochain lancement). |
 
 ---
@@ -176,3 +252,6 @@ node scripts/verify-import.mjs       # vérifie l'import complet dans le vrai sc
 Grâce à `node:sqlite`, il n'y a **plus de dépendance native** et **plus d'étape « données »
 manuelle** : `npm run dist` produit un installeur qui, dès la première ouverture, dispose des
 7 versions complètes — le tout sans aucun outil sur les postes de l'église.
+# Partager une fenêtre en direct
+
+Le menu **Direct** propose deux modes : **Navigateur complet** pour partager toute la fenêtre Chrome, Edge, Firefox, Brave, Opera, Vivaldi, Arc ou Chromium avec sa barre et ses onglets visibles ; **Fenêtre précise** pour choisir une seule fenêtre ouverte du back-office ou d'une autre application. Certains navigateurs fournissent seulement le titre de la page active, sans leur propre nom : ces fenêtres restent donc affichées dans la liste du mode navigateur. Vérifiez la vignette, puis utilisez **Partager sur l'écran de projection**. Le bouton **Arrêter le direct** libère la capture et vide la sortie. Si une fenêtre n'apparaît pas, ouvrez-la au premier plan puis utilisez le bouton d'actualisation.

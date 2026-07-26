@@ -1,7 +1,8 @@
 # ImpactParoleLive
 
 Application desktop de projection biblique, chants et médias pour église.
-**Stack V1 :** Electron + React + TypeScript (electron-vite) · SQLite via **`node:sqlite`** (module intégré à Node/Electron — **aucune compilation native**) · thème « Studio ».
+**Version actuelle :** `2.0.0-alpha.5` — Text to Speech local avec modèles vocaux audio, ElevenLabs optionnel et historique.
+**Stack V2 :** Electron + React + TypeScript (electron-vite) · SQLite via **`node:sqlite`** (module intégré à Node/Electron — **aucune compilation native**) · thème « Studio ».
 Les icônes de l'interface sont embarquées dans l'application et restent disponibles hors ligne.
 Cadrage complet : [docs/cahier_des_charges_ImpactParoleLive.md](docs/cahier_des_charges_ImpactParoleLive.md).
 
@@ -11,6 +12,8 @@ Cadrage complet : [docs/cahier_des_charges_ImpactParoleLive.md](docs/cahier_des_
 
 - **Node.js ≥ 20** (npm). **C'est tout** — Electron 41 embarque Node 24, qui fournit `node:sqlite`.
   Aucun outil de build natif (pas de Python, pas de Visual Studio Build Tools).
+- Le **TTS local** est optionnel : sa commande de préparation installe un Python 3.11 isolé
+  et Chatterbox dans les données utilisateur, sans modifier le Python système.
 
 ## Démarrer
 
@@ -27,7 +30,7 @@ le verset s'affiche sur la fenêtre de projection. `Écran noir` / `Écran vide`
 
 ### Activer les fonctions IA OpenAI
 
-Les modules **IA Visuels** et **IA Audio** lisent la clé uniquement côté processus principal Electron :
+Les modules **IA Visuels**, **IA Audio** et l’assistant de texte TTS lisent la clé uniquement côté processus principal Electron :
 
 ```powershell
 $env:OPENAI_API_KEY="sk-..."
@@ -38,10 +41,106 @@ Variables optionnelles :
 
 ```powershell
 $env:OPENAI_IMAGE_MODEL="gpt-image-1-mini"
+$env:OPENAI_TEXT_MODEL="gpt-5.6-terra"
 $env:OPENAI_TRANSCRIBE_MODEL="gpt-4o-transcribe"
+$env:OPENAI_REALTIME_TRANSCRIBE_MODEL="gpt-realtime-whisper"
 ```
 
 Sans clé, la projection manuelle reste disponible et l'écran IA Visuels repasse en générateur local de démonstration.
+
+### Activer le Text to Speech local
+
+Le mode **IA locale · sans clé** utilise un MP3/WAV importé comme modèle vocal de
+référence avec Chatterbox Multilingual V3 :
+
+```powershell
+npm run tts:local:setup
+npm run dev
+```
+
+La préparation télécharge un Python isolé, les dépendances PyTorch/Chatterbox et
+une révision officielle V3 verrouillée pour rendre l’installation reproductible. Puis,
+à la première génération, les poids du modèle. Le téléchargement est volumineux et
+la génération sur CPU peut prendre plusieurs minutes. Les références et les sorties
+restent sur le poste. Chatterbox ajoute un filigrane neuronal aux audios générés.
+
+Dans **Text to Speech**, importer Sébastien, Audrey ou Koraly, choisir
+**IA locale · sans clé**, sélectionner la référence, confirmer les droits et le
+consentement, puis générer. La sortie locale est un WAV conservé dans
+`userData/generated-speech`.
+
+Le **Débit de parole** est réglé par défaut sur **Posé · 0,80×**. Les préréglages
+Lent, Posé, Normal et Rapide, complétés par un curseur de `0,70×` à `1,20×`,
+permettent d'adapter précisément la durée. En mode local, le débit est réellement
+appliqué au WAV après synthèse avec conservation de la hauteur de la voix.
+
+Le bouton **Améliorer avec l’IA** propose une version plus naturelle sans
+écraser immédiatement le texte : vérifier l’aperçu, puis choisir **Appliquer le
+texte** ou **Annuler**. Avec Chatterbox Multilingual V3, l’IA travaille la
+ponctuation, les paragraphes et les respirations. Avec **Eleven v3**, elle peut
+également ajouter des balises expressives telles que `[excited]`, `[whispers]`
+ou `[thoughtful]`. Seul le texte est envoyé à OpenAI ; l’audio et le modèle vocal
+restent sur le poste. L’action nécessite `OPENAI_API_KEY`, mais la génération TTS
+locale reste utilisable sans cette clé.
+
+### ElevenLabs reste optionnel
+
+Pour utiliser aussi les voix du compte ElevenLabs, la clé est lue uniquement dans
+le processus principal Electron :
+
+```powershell
+$env:ELEVENLABS_API_KEY="sk_..."
+npm run dev
+```
+
+Variables optionnelles :
+
+```powershell
+$env:ELEVENLABS_TTS_MODEL="eleven_multilingual_v2"
+$env:ELEVENLABS_OUTPUT_FORMAT="mp3_44100_128"
+```
+
+L’écran charge alors les voix du compte et génère des MP3. Une clé ElevenLabs n’est
+plus nécessaire pour le mode local.
+
+### Première tranche V2
+
+L'écran **IA Audio** classe maintenant chaque proposition selon sa preuve
+(référence explicite, fragment exact ou mots-clés), affiche un niveau de confiance,
+et conserve dans SQLite un historique avec le statut opérateur : détecté,
+prévisualisé, ajouté au déroulé, projeté ou ignoré. Le corpus
+`test/fixtures/audio-corpus-v2.json` rassemble les premiers cas FR/EN de validation.
+
+La tranche `alpha.2` ajoute un mode **Direct Realtime** : le processus principal crée
+un secret OpenAI éphémère, puis le renderer transmet le micro directement par WebRTC.
+La fin de phrase est détectée localement, les transcriptions partielles sont affichées,
+et l’écran mesure la latence jusqu’à la suggestion avec p50/p95 et une cible de 2 secondes.
+La clé OpenAI standard ne quitte jamais le processus principal. La cible p95 doit encore
+être validée avec des enregistrements et le poste Windows réels.
+
+La tranche `alpha.3` livre le parcours **Sondages participants** sans service cloud :
+ImpactParoleLive ouvre un mini-serveur sur le réseau privé, génère un QR code et sert une
+page mobile de vote. Un cookie aléatoire `HttpOnly` limite le double vote sans collecter
+de nom, d’adresse e-mail ou de numéro de téléphone. La régie choisit séparément les modes
+question, QR code, compteur, résultats live et résultat final, puis exporte en CSV/JSON.
+À la fermeture, une archive agrégée est créée dans `userData/poll-archives` ; elle peut
+être supprimée depuis l’écran Sondages.
+
+La tranche `alpha.4` ajoute **Text to Speech** avec les voix du compte ElevenLabs :
+recherche de voix, profils qualité/rapide/expressif, réglages de stabilité, similarité,
+style, vitesse et speaker boost, génération MP3, lecture, historique, export et suppression.
+Les fichiers de référence Sébastien, Audrey et Koraly restent locaux et servent uniquement
+à comparer les voix ; aucun clonage implicite n’est réalisé.
+
+La tranche `alpha.5` transforme ces références en **modèles vocaux locaux** grâce à
+Chatterbox Multilingual V3. Sébastien, Audrey et Koraly peuvent être utilisés sans
+clé ElevenLabs et sans téléversement. Le choix du fournisseur est explicite, la
+confirmation des droits est obligatoire par session, et les sorties locales sont
+filigranées par le moteur. Le correctif de finition ajoute un débit local effectif
+réglé par défaut sur `0,80×`, quatre préréglages et une interface TTS responsive où
+les modèles de voix, la bibliothèque et l'action de génération restent lisibles.
+L’assistant de texte OpenAI propose désormais une réécriture réversible et adaptée
+aux capacités du modèle vocal choisi.
 
 ## Scripts
 
@@ -53,6 +152,7 @@ Sans clé, la projection manuelle reste disponible et l'écran IA Visuels repass
 | `npm run test:coverage` | Exécute les tests avec le seuil de couverture métier |
 | `npm run test:golden` | Compare les vues essentielles aux captures de référence |
 | `npm run test:e2e` | Construit puis teste le vrai processus Electron et son IPC |
+| `npm run tts:local:setup` | Installe l’environnement Chatterbox local isolé |
 | `npm run test:all` | Enchaîne typage, couverture, goldens et E2E Electron |
 | `npm run build` | Build de production (`out/`) |
 | `npm run dist` | Build + packaging electron-builder (`dist/`) |
@@ -77,7 +177,7 @@ docs/            Cahier des charges
 
 ## État
 
-**Tous les écrans V1 sont implémentés** (un composant par écran, `src/renderer/src/operator/screens/`) :
+**Socle V1 livré ; V2 en cours** (un composant par écran, `src/renderer/src/operator/screens/`) :
 Bible (recherche référence + FTS5 → projection), Chants (sections projetables), Médias (médiathèque),
 Déroulé (éditeur réordonnançable), Minuteurs (compte à rebours fonctionnel), Paramètres, et la
 fenêtre de projection (verset avec fond/voile/emphase, image, minuteur, chant, écran noir/vide).

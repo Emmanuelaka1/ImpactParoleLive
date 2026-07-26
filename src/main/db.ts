@@ -19,7 +19,15 @@ import type {
   MediaPatch,
   DerouleItem,
   AppSettingsView,
-  CurrentService
+  CurrentService,
+  AudioSuggestionDraft,
+  AudioSuggestionHistoryItem,
+  AudioSuggestionStatus,
+  TtsGeneration,
+  TtsModelId,
+  TtsProvider,
+  TtsVoiceSample,
+  TtsVoiceSettings
 } from '../shared/types'
 import { BIBLE_VERSION_CATALOG, BUNDLED_BIBLE_CODES } from '../shared/bibleCatalog'
 import {
@@ -129,7 +137,43 @@ function migrate(): void {
       collection_id INTEGER NOT NULL REFERENCES song_collections(id) ON DELETE CASCADE,
       song_id INTEGER NOT NULL REFERENCES songs(id) ON DELETE CASCADE,
       display_order INTEGER NOT NULL DEFAULT 0, UNIQUE (collection_id, song_id));
+    CREATE TABLE IF NOT EXISTS audio_suggestion_history (
+      id INTEGER PRIMARY KEY,
+      transcript TEXT NOT NULL,
+      reference TEXT NOT NULL,
+      version_code TEXT NOT NULL,
+      verse_text TEXT NOT NULL,
+      confidence INTEGER NOT NULL CHECK (confidence BETWEEN 0 AND 100),
+      match_kind TEXT NOT NULL CHECK (match_kind IN ('explicit_reference','exact_fragment','keyword_match')),
+      matched_query TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'detected'
+        CHECK (status IN ('detected','previewed','queued','projected','ignored')),
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')));
+    CREATE INDEX IF NOT EXISTS idx_audio_suggestion_history_created
+      ON audio_suggestion_history(created_at DESC, id DESC);
+    CREATE TABLE IF NOT EXISTS tts_voice_samples (
+      id INTEGER PRIMARY KEY,
+      name TEXT NOT NULL,
+      file_name TEXT NOT NULL,
+      file_path TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')));
+    CREATE TABLE IF NOT EXISTS tts_generations (
+      id INTEGER PRIMARY KEY,
+      provider TEXT NOT NULL DEFAULT 'elevenlabs' CHECK (provider IN ('local','elevenlabs')),
+      text TEXT NOT NULL,
+      voice_id TEXT NOT NULL,
+      voice_name TEXT NOT NULL,
+      model_id TEXT NOT NULL,
+      settings_json TEXT NOT NULL,
+      file_path TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')));
+    CREATE INDEX IF NOT EXISTS idx_tts_generations_created
+      ON tts_generations(created_at DESC, id DESC);
   `)
+  const ttsCols = db.prepare('PRAGMA table_info(tts_generations)').all() as unknown as { name: string }[]
+  if (!ttsCols.some((c) => c.name === 'provider')) {
+    db.exec("ALTER TABLE tts_generations ADD COLUMN provider TEXT NOT NULL DEFAULT 'elevenlabs' CHECK (provider IN ('local','elevenlabs'))")
+  }
 }
 
 /** Versions du domaine public livrées avec l'application (cf. dossier `bibles/`). */
@@ -743,6 +787,238 @@ export function removeMedia(id: number): boolean {
 export function getMediaPath(id: number): string | null {
   const row = db.prepare('SELECT file_path FROM media_files WHERE id = ?').get(id) as { file_path: string } | undefined
   return row?.file_path ?? null
+}
+
+interface AudioSuggestionRow {
+  id: number
+  transcript: string
+  reference: string
+  versionCode: string
+  text: string
+  confidence: number
+  kind: AudioSuggestionDraft['kind']
+  matchedQuery: string
+  status: AudioSuggestionStatus
+  createdAt: string
+}
+
+function audioSuggestionSelect(): string {
+  return `SELECT id, transcript, reference, version_code AS versionCode, verse_text AS text,
+                 confidence, match_kind AS kind, matched_query AS matchedQuery,
+                 status, created_at AS createdAt
+          FROM audio_suggestion_history`
+}
+
+export function listAudioSuggestionHistory(limit = 100): AudioSuggestionHistoryItem[] {
+  const safeLimit = Math.max(1, Math.min(500, Math.round(limit)))
+  return db
+    .prepare(`${audioSuggestionSelect()} ORDER BY created_at DESC, id DESC LIMIT ?`)
+    .all(safeLimit) as unknown as AudioSuggestionHistoryItem[]
+}
+
+export function recordAudioSuggestions(items: AudioSuggestionDraft[]): AudioSuggestionHistoryItem[] {
+  const drafts = items.slice(0, 8).filter((item) => item.transcript.trim() && item.reference.trim())
+  if (!drafts.length) return []
+  const ids: number[] = []
+  txn(() => {
+    const insert = db.prepare(
+      `INSERT INTO audio_suggestion_history
+         (transcript, reference, version_code, verse_text, confidence, match_kind, matched_query)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    )
+    for (const item of drafts) {
+      const result = insert.run(
+        item.transcript.trim().slice(0, 4_000),
+        item.reference.trim().slice(0, 160),
+        item.versionCode.trim().slice(0, 32),
+        item.text.trim().slice(0, 8_000),
+        Math.max(0, Math.min(100, Math.round(item.confidence))),
+        item.kind,
+        item.matchedQuery.trim().slice(0, 500)
+      )
+      ids.push(Number(result.lastInsertRowid))
+    }
+    db.prepare(
+      `DELETE FROM audio_suggestion_history
+       WHERE id NOT IN (
+         SELECT id FROM audio_suggestion_history ORDER BY created_at DESC, id DESC LIMIT 500
+       )`
+    ).run()
+  })
+  const select = db.prepare(`${audioSuggestionSelect()} WHERE id = ?`)
+  return ids
+    .map((id) => select.get(id) as unknown as AudioSuggestionRow | undefined)
+    .filter((item): item is AudioSuggestionRow => !!item)
+}
+
+export function updateAudioSuggestionStatus(
+  id: number,
+  status: AudioSuggestionStatus
+): AudioSuggestionHistoryItem | null {
+  db.prepare('UPDATE audio_suggestion_history SET status = ? WHERE id = ?').run(status, id)
+  return (db.prepare(`${audioSuggestionSelect()} WHERE id = ?`).get(id) as unknown as AudioSuggestionHistoryItem | undefined) ?? null
+}
+
+export function clearAudioSuggestionHistory(): void {
+  db.prepare('DELETE FROM audio_suggestion_history').run()
+}
+
+interface TtsGenerationRow {
+  id: number
+  provider: TtsProvider
+  text: string
+  voiceId: string
+  voiceName: string
+  modelId: TtsModelId
+  settingsJson: string
+  filePath: string
+  createdAt: string
+}
+
+function decodeTtsSettings(value: string): TtsVoiceSettings {
+  try {
+    const settings = JSON.parse(value) as TtsVoiceSettings
+    return {
+      stability: Number(settings.stability),
+      similarityBoost: Number(settings.similarityBoost),
+      style: Number(settings.style),
+      speed: Number(settings.speed),
+      speakerBoost: settings.speakerBoost !== false
+    }
+  } catch {
+    return { stability: 0.5, similarityBoost: 0.75, style: 0, speed: 1, speakerBoost: true }
+  }
+}
+
+function ttsGenerationSelect(): string {
+  return `SELECT id, provider, text, voice_id AS voiceId, voice_name AS voiceName,
+                 model_id AS modelId, settings_json AS settingsJson,
+                 file_path AS filePath, created_at AS createdAt
+          FROM tts_generations`
+}
+
+export function listTtsGenerations(limit = 100): TtsGeneration[] {
+  const safeLimit = Math.max(1, Math.min(500, Math.round(limit)))
+  const rows = db
+    .prepare(`${ttsGenerationSelect()} ORDER BY created_at DESC, id DESC LIMIT ?`)
+    .all(safeLimit) as unknown as TtsGenerationRow[]
+  return rows
+    .filter((row) => existsSync(row.filePath))
+    .map((row) => ({
+      id: row.id,
+      provider: row.provider === 'local' ? 'local' : 'elevenlabs',
+      text: row.text,
+      voiceId: row.voiceId,
+      voiceName: row.voiceName,
+      modelId: row.modelId,
+      settings: decodeTtsSettings(row.settingsJson),
+      createdAt: row.createdAt,
+      src: `media://tts/${row.id}`
+    }))
+}
+
+export function recordTtsGeneration(input: {
+  provider: TtsProvider
+  text: string
+  voiceId: string
+  voiceName: string
+  modelId: TtsModelId
+  settings: TtsVoiceSettings
+  filePath: string
+}): TtsGeneration {
+  const result = db.prepare(
+    `INSERT INTO tts_generations
+       (provider, text, voice_id, voice_name, model_id, settings_json, file_path)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`
+  ).run(
+    input.provider,
+    input.text.trim(),
+    input.voiceId,
+    input.voiceName.trim() || 'Voix ElevenLabs',
+    input.modelId,
+    JSON.stringify(input.settings),
+    input.filePath
+  )
+  const id = Number(result.lastInsertRowid)
+  const row = db.prepare(`${ttsGenerationSelect()} WHERE id = ?`).get(id) as unknown as TtsGenerationRow
+  return {
+    id: row.id,
+    provider: row.provider === 'local' ? 'local' : 'elevenlabs',
+    text: row.text,
+    voiceId: row.voiceId,
+    voiceName: row.voiceName,
+    modelId: row.modelId,
+    settings: decodeTtsSettings(row.settingsJson),
+    createdAt: row.createdAt,
+    src: `media://tts/${row.id}`
+  }
+}
+
+export function getTtsGenerationPath(id: number): string | null {
+  const row = db.prepare('SELECT file_path FROM tts_generations WHERE id = ?').get(id) as { file_path: string } | undefined
+  return row?.file_path ?? null
+}
+
+export function removeTtsGeneration(id: number): string | null {
+  const path = getTtsGenerationPath(id)
+  if (!path) return null
+  db.prepare('DELETE FROM tts_generations WHERE id = ?').run(id)
+  return path
+}
+
+interface TtsVoiceSampleRow {
+  id: number
+  name: string
+  fileName: string
+  filePath: string
+  createdAt: string
+}
+
+function ttsVoiceSampleSelect(): string {
+  return `SELECT id, name, file_name AS fileName, file_path AS filePath, created_at AS createdAt
+          FROM tts_voice_samples`
+}
+
+export function listTtsVoiceSamples(): TtsVoiceSample[] {
+  const rows = db
+    .prepare(`${ttsVoiceSampleSelect()} ORDER BY created_at DESC, id DESC`)
+    .all() as unknown as TtsVoiceSampleRow[]
+  return rows
+    .filter((row) => existsSync(row.filePath))
+    .map((row) => ({
+      id: row.id,
+      name: row.name,
+      fileName: row.fileName,
+      createdAt: row.createdAt,
+      src: `media://tts-sample/${row.id}`
+    }))
+}
+
+export function recordTtsVoiceSample(input: { name: string; fileName: string; filePath: string }): TtsVoiceSample {
+  const result = db
+    .prepare('INSERT INTO tts_voice_samples (name, file_name, file_path) VALUES (?, ?, ?)')
+    .run(input.name.trim() || 'Aperçu vocal', input.fileName, input.filePath)
+  const id = Number(result.lastInsertRowid)
+  const row = db.prepare(`${ttsVoiceSampleSelect()} WHERE id = ?`).get(id) as unknown as TtsVoiceSampleRow
+  return {
+    id: row.id,
+    name: row.name,
+    fileName: row.fileName,
+    createdAt: row.createdAt,
+    src: `media://tts-sample/${row.id}`
+  }
+}
+
+export function getTtsVoiceSamplePath(id: number): string | null {
+  const row = db.prepare('SELECT file_path FROM tts_voice_samples WHERE id = ?').get(id) as { file_path: string } | undefined
+  return row?.file_path ?? null
+}
+
+export function removeTtsVoiceSample(id: number): string | null {
+  const path = getTtsVoiceSamplePath(id)
+  if (!path) return null
+  db.prepare('DELETE FROM tts_voice_samples WHERE id = ?').run(id)
+  return path
 }
 
 export function currentDeroule(): DerouleItem[] {

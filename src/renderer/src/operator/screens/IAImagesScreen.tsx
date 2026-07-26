@@ -5,6 +5,7 @@ import { useT } from '@/lib/i18n'
 import { buildMockVisual, VISUAL_STYLES, type Ratio } from '@/lib/visuals'
 import { addToDeroule } from '@/lib/deroule'
 import type { Stage } from '../stage'
+import EmptyState from '../EmptyState'
 
 const RATIOS: Ratio[] = ['16:9', '9:16', '1:1']
 type Visual = AiImageResult
@@ -93,7 +94,7 @@ export default function IAImagesScreen({ stage }: { stage: Stage }): JSX.Element
 
       <div className="card">
         {!sel ? (
-          <div className="empty">{t('visual.empty')}</div>
+          <EmptyState icon="ti-sparkles" title={t('visual.emptyTitle')} description={t('visual.empty')} fill />
         ) : (
           <>
             <div className="ch"><i className="ti ti-photo" /> {t('visual.preview')} — {sel.style}</div>
