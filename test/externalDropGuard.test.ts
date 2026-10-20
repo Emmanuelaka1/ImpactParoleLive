@@ -36,7 +36,7 @@ describe('garde de dépôt de fichiers externes', () => {
     expect(internal.defaultPrevented).toBe(false)
 
     const zone = document.createElement('div')
-    zone.addEventListener('dragover', (event) => {
+    zone.addEventListener('dragover', (event: Event) => {
       event.preventDefault()
       ;(event as FakeDragEvent).dataTransfer.dropEffect = 'move'
     })

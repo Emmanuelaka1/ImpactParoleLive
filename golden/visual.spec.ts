@@ -11,7 +11,7 @@ async function openStablePage(page: Page, path = '/'): Promise<void> {
       const NativeDate = Date
       class FixedDate extends NativeDate {
         constructor(...args: ConstructorParameters<typeof Date>) {
-          super(...(args.length ? args : [fixedNow]))
+          super(...((args.length ? args : [fixedNow]) as ConstructorParameters<typeof Date>))
         }
 
         static now(): number {
@@ -34,7 +34,7 @@ async function openStablePage(page: Page, path = '/'): Promise<void> {
 /** Attend les images montées par l'onglet et fige les vidéos avant la double capture Playwright. */
 async function expectGolden(page: Page, name: string, fullPage = true): Promise<void> {
   await page.waitForLoadState('networkidle')
-  await page.locator('img').evaluateAll(async (images) => {
+  await page.locator('img').evaluateAll(async (images: HTMLImageElement[]) => {
     await Promise.all(images.map(async (image) => {
       if (!image.complete) {
         await new Promise<void>((resolve) => {
@@ -45,7 +45,7 @@ async function expectGolden(page: Page, name: string, fullPage = true): Promise<
       await image.decode().catch(() => undefined)
     }))
   })
-  await page.locator('video').evaluateAll((videos) => {
+  await page.locator('video').evaluateAll((videos: HTMLVideoElement[]) => {
     videos.forEach((video) => {
       video.pause()
       video.removeAttribute('autoplay')

@@ -245,7 +245,7 @@ describe('IAAudioScreen', () => {
     const stage: Stage = { preview: vi.fn(), go: vi.fn(), loadForEdit: vi.fn() }
     const view = render(<IAAudioScreen stage={stage} />)
     await screen.findByRole('button', { name: 'Enregistrer OpenAI' })
-    fireEvent.click(screen.getByRole('button', { name: button, exact: true }))
+    fireEvent.click(screen.getByRole('button', { name: button }))
     expect(h.getUserMedia).toHaveBeenCalledOnce()
     view.unmount()
 
@@ -328,7 +328,7 @@ describe('IAAudioScreen', () => {
     const stage: Stage = { preview: vi.fn(), go: vi.fn(), loadForEdit: vi.fn() }
     render(<IAAudioScreen stage={stage} />)
     await screen.findByRole('button', { name: 'Enregistrer OpenAI' })
-    fireEvent.click(screen.getByRole('button', { name: 'Tester', exact: true }))
+    fireEvent.click(screen.getByRole('button', { name: 'Tester' }))
 
     expect(await screen.findByText('AudioContext indisponible')).toBeVisible()
     expect(stop).toHaveBeenCalledOnce()

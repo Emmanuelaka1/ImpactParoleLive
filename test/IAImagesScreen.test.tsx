@@ -27,7 +27,7 @@ const open = async (history: AiImageResult[] = []): Promise<void> => {
   render(<LangContext.Provider value="en"><IAImagesScreen stage={stage} /></LangContext.Provider>)
   await waitFor(() => expect(screen.getByRole('button', { name: 'Generate' })).toBeEnabled())
 }
-const selectOriginal = (): void => fireEvent.click(screen.getByRole('button', { name: /Lever du jour.*gpt-image/ }))
+const selectOriginal = (): void => { fireEvent.click(screen.getByRole('button', { name: /Lever du jour.*gpt-image/ })) }
 
 beforeEach(() => {
   vi.resetAllMocks()
@@ -47,14 +47,14 @@ describe('studio de visuels', () => {
     await open()
     const prompt = screen.getByRole('textbox', { name: 'Visual description' })
     fireEvent.change(prompt, { target: { value: 'Ma description personnalisée' } })
-    fireEvent.change(screen.getByRole('combobox', { name: 'Ratio', exact: true }), { target: { value: '9:16' } })
+    fireEvent.change(screen.getByRole('combobox', { name: 'Ratio' }), { target: { value: '9:16' } })
     fireEvent.click(screen.getByText('Prompt templates', { selector: 'summary' }))
-    fireEvent.change(screen.getByRole('combobox', { name: 'Template', exact: true }), { target: { value: 'announcement' } })
+    fireEvent.change(screen.getByRole('combobox', { name: 'Template' }), { target: { value: 'announcement' } })
     expect(prompt).toHaveValue('Ma description personnalisée')
 
     fireEvent.click(screen.getByRole('button', { name: 'Apply this template' }))
     expect((prompt as HTMLTextAreaElement).value).toContain('An event announcement visual')
-    expect(screen.getByRole('combobox', { name: 'Ratio', exact: true })).toHaveValue('1:1')
+    expect(screen.getByRole('combobox', { name: 'Ratio' })).toHaveValue('1:1')
     expect(screen.getByRole('button', { name: 'Abstract' })).toHaveAttribute('aria-pressed', 'true')
     expect(prompt).toHaveFocus()
     expect(api.ai.generateImages).not.toHaveBeenCalled()
@@ -63,7 +63,7 @@ describe('studio de visuels', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Restore my description' }))
     expect(prompt).toHaveValue('Ma description personnalisée')
-    expect(screen.getByRole('combobox', { name: 'Ratio', exact: true })).toHaveValue('9:16')
+    expect(screen.getByRole('combobox', { name: 'Ratio' })).toHaveValue('9:16')
     expect(screen.getByRole('button', { name: 'Minimal' })).toHaveAttribute('aria-pressed', 'true')
   })
 
@@ -77,7 +77,7 @@ describe('studio de visuels', () => {
 
     view.rerender(<LangContext.Provider value="en"><IAImagesScreen stage={stage} /></LangContext.Provider>)
     expect(screen.getByRole('textbox', { name: 'Visual description' })).toHaveValue(promptFr)
-    fireEvent.change(screen.getByRole('combobox', { name: 'Template', exact: true }), { target: { value: 'sermon' } })
+    fireEvent.change(screen.getByRole('combobox', { name: 'Template' }), { target: { value: 'sermon' } })
     fireEvent.click(screen.getByRole('button', { name: 'Apply this template' }))
     expect((screen.getByRole('textbox', { name: 'Visual description' }) as HTMLTextAreaElement).value).toContain('A restrained sermon background')
     fireEvent.click(screen.getByRole('button', { name: 'Restore my description' }))
@@ -118,11 +118,11 @@ describe('studio de visuels', () => {
 
   it('prévisualise, ajoute au déroulé et projette le fichier sélectionné sans le modifier', async () => {
     await open([original]); selectOriginal()
-    fireEvent.click(screen.getByRole('button', { name: 'Preview', exact: true }))
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }))
     expect(stage.preview).toHaveBeenCalledWith(expect.objectContaining({ title: original.prompt, media: { src: original.src, type: 'image' } }), expect.objectContaining({ kind: 'image', src: original.src }))
     fireEvent.click(screen.getByRole('button', { name: 'Add to service plan' }))
     await waitFor(() => expect(addToDeroule).toHaveBeenCalledWith(original.prompt, 'image', expect.objectContaining({ kind: 'image', src: original.src })))
-    fireEvent.click(screen.getByRole('button', { name: 'Project', exact: true }))
+    fireEvent.click(screen.getByRole('button', { name: 'Project' }))
     expect(stage.go).toHaveBeenCalledWith(expect.objectContaining({ kind: 'image', src: original.src }), expect.objectContaining({ title: original.prompt }))
     expect(api.ai.saveImage).not.toHaveBeenCalled()
   })
@@ -187,7 +187,7 @@ describe('studio de visuels', () => {
   it('archive uniquement après confirmation et conserve le visuel si l’API échoue', async () => {
     vi.mocked(api.ai.archiveImage).mockRejectedValueOnce(new Error('disk full'))
     await open([original]); selectOriginal()
-    fireEvent.click(screen.getByRole('button', { name: 'Archive', exact: true }))
+    fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
     const group = screen.getByRole('group', { name: 'Archive this visual' })
     expect(group).toHaveTextContent('Its file and media entry are kept for service plans that use it.')
     expect(api.ai.archiveImage).not.toHaveBeenCalled()

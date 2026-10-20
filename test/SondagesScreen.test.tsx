@@ -319,10 +319,10 @@ describe('SondagesScreen', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Ouvrir' }))
     await screen.findByAltText('QR code du lien de vote')
     mock.mockRejectedValueOnce(new Error('Action indisponible'))
-    fireEvent.click(screen.getByRole('button', { name: action, exact: true }))
+    fireEvent.click(screen.getByRole('button', { name: action }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Action indisponible')
     expect(screen.getByText('Collecte en cours')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: action, exact: true })).toBeEnabled()
+    expect(screen.getByRole('button', { name: action })).toBeEnabled()
   })
 
   it('projette la question, pas un « Scannez pour voter » sans QR, une fois le partage arrêté', async () => {
@@ -336,7 +336,7 @@ describe('SondagesScreen', () => {
     await waitFor(() => expect(screen.queryByAltText('QR code du lien de vote')).not.toBeInTheDocument())
     expect(screen.getByRole('button', { name: 'QR code' })).toHaveAttribute('aria-pressed', 'false')
     expect(screen.getByRole('button', { name: 'QR code' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Question', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'Question' })).toHaveAttribute('aria-pressed', 'true')
 
     fireEvent.click(screen.getByRole('button', { name: 'Projeter les résultats' }))
     expect(fakeStage.go).toHaveBeenLastCalledWith(

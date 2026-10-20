@@ -25,7 +25,7 @@ beforeEach(() => {
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (this: HTMLCanvasElement) {
     canvas = this
     return context as unknown as CanvasRenderingContext2D
-  } as typeof HTMLCanvasElement.prototype.getContext)
+  })
   vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/png;base64,copy')
 })
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })

@@ -603,7 +603,7 @@ describe('BibleScreen — interface anglaise', () => {
     expect(screen.getByText('Chapter')).toBeInTheDocument()
     expect(screen.getByText('Verse')).toBeInTheDocument()
     expect(screen.getByTitle('Jean · 21 chapters')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Project', exact: true })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Project' })).toBeInTheDocument()
   })
 
   it('traduit les erreurs de recherche dans la langue courante', async () => {
@@ -638,8 +638,8 @@ describe('BibleScreen — panneau Déroulé', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /^parcourir$/i }))
     await settle()
-    fireEvent.click(screen.getByRole('button', { name: 'Jean', exact: true }))
-    fireEvent.click(within(container.querySelector('.bcol.nums') as HTMLElement).getByRole('button', { name: '3', exact: true }))
+    fireEvent.click(screen.getByRole('button', { name: 'Jean' }))
+    fireEvent.click(within(container.querySelector('.bcol.nums') as HTMLElement).getByRole('button', { name: '3' }))
     await settle()
     fireEvent.click(screen.getByRole('option', { name: '16' }))
     fireEvent.click(screen.getByRole('button', { name: 'Ajouter au déroulé' }))
@@ -873,7 +873,7 @@ describe('BibleScreen — robustesse et clavier', () => {
     fireEvent.click(screen.getByRole('button', { name: /^recherche$/i }))
     fireEvent.click(screen.getByRole('button', { name: /^parcourir$/i }))
     await settle()
-    expect(screen.getByRole('button', { name: 'Jean', exact: true })).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.getByRole('button', { name: 'Jean' })).toHaveAttribute('aria-pressed', 'false')
     expect(bibleChapterVerses).toHaveBeenCalledTimes(1)
   })
 })

@@ -1,0 +1,19 @@
+{
+  "extends": "./tsconfig.web.json",
+  "compilerOptions": {
+    "composite": false,
+    "noEmit": true,
+    "types": ["node"]
+  },
+  "include": [
+    "test/**/*",
+    "e2e/**/*",
+    "golden/**/*",
+    "vitest.config.mts",
+    "playwright*.ts",
+    "src/renderer/src/**/*",
+    "src/shared/**/*",
+    "src/preload/index.d.ts",
+    "src/preload/subscribeLatest.ts"
+  ]
+}

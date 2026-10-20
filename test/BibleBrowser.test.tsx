@@ -27,7 +27,7 @@ const deferred = <T,>() => {
 const stage = (): Stage => ({ go: vi.fn(), preview: vi.fn(), loadForEdit: vi.fn() })
 const chooseChapter = (container: HTMLElement, chapter: number): void => {
   const column = container.querySelector('.bcol.nums') as HTMLElement
-  fireEvent.click(within(column).getByRole('button', { name: String(chapter), exact: true }))
+  fireEvent.click(within(column).getByRole('button', { name: String(chapter) }))
 }
 
 beforeEach(() => {
@@ -40,7 +40,7 @@ describe('BibleBrowser — navigation asynchrone', () => {
   it('retire l’ancien passage pendant le chargement et ne projette que le dernier chapitre choisi', async () => {
     const controls = stage()
     const { container } = render(<BibleBrowser versionId={1} stage={controls} />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Jean', exact: true }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Jean' }))
     chooseChapter(container, 1)
     fireEvent.click(await screen.findByText(verse(1).text))
     expect(screen.getByRole('button', { name: 'Projeter' })).toBeInTheDocument()
@@ -79,7 +79,7 @@ describe('BibleBrowser — navigation asynchrone', () => {
     await act(async () => older.resolve([{ ...books[0], name: 'Ancienne version', id: 43 }]))
 
     expect(screen.queryByRole('button', { name: 'Ancienne version' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Jean', exact: true })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Jean' })).toBeInTheDocument()
     expect(api.bible.chapterVerses).not.toHaveBeenCalledWith(2, 43, expect.anything())
     expect(screen.getByText(verse(3).text)).toBeInTheDocument()
   })
@@ -89,7 +89,7 @@ describe('BibleBrowser — navigation asynchrone', () => {
     render(<BibleBrowser versionId={1} stage={stage()} />)
     expect(await screen.findByRole('alert')).toHaveTextContent('Impossible de charger')
     fireEvent.click(screen.getByRole('button', { name: 'Réessayer' }))
-    expect(await screen.findByRole('button', { name: 'Jean', exact: true })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Jean' })).toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
@@ -97,7 +97,7 @@ describe('BibleBrowser — navigation asynchrone', () => {
     const older = deferred<VerseResult[]>()
     vi.mocked(api.bible.chapterVerses).mockReturnValueOnce(older.promise).mockRejectedValueOnce(new Error('busy'))
     const { container } = render(<BibleBrowser versionId={1} stage={stage()} />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Jean', exact: true }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Jean' }))
     chooseChapter(container, 1)
     chooseChapter(container, 2)
     expect(await screen.findByRole('alert')).toHaveTextContent('Impossible de charger')
@@ -120,7 +120,7 @@ describe('BibleBrowser — changement de version', () => {
     vi.mocked(api.bible.chapterVerses).mockImplementation(threeVerses)
     const controls = stage()
     const view = render(<BibleBrowser versionId={1} stage={controls} />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Jean', exact: true }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Jean' }))
     chooseChapter(view.container, 3)
     fireEvent.click(await screen.findByText(verse(3, 2).text))
     fireEvent.click(screen.getByText(verse(3, 3).text), { shiftKey: true })
@@ -129,7 +129,7 @@ describe('BibleBrowser — changement de version', () => {
     view.rerender(<BibleBrowser versionId={2} stage={controls} />)
     expect(await screen.findByText(verse(3, 2).text)).toBeInTheDocument()
     expect(api.bible.chapterVerses).toHaveBeenLastCalledWith(2, 143, 3)
-    expect(screen.getByRole('button', { name: 'John', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'John' })).toHaveAttribute('aria-pressed', 'true')
     expect(selectedOptions()).toEqual(['2', '3'])
   })
 
@@ -154,7 +154,7 @@ describe('BibleBrowser — accessibilité et retours', () => {
   it('expose les versets comme une listbox nommée à un seul arrêt de tabulation', async () => {
     vi.mocked(api.bible.chapterVerses).mockImplementation(async (_version, _book, chapter) => [verse(chapter), verse(chapter, 2)])
     const { container } = render(<BibleBrowser versionId={1} stage={stage()} />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Jean', exact: true }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Jean' }))
     expect(screen.getByText('Choisis un chapitre.')).toBeInTheDocument()
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
 
@@ -175,7 +175,7 @@ describe('BibleBrowser — accessibilité et retours', () => {
   it('affiche un ajout raté au déroulé comme une erreur, pas comme un succès', async () => {
     vi.mocked(addToDeroule).mockRejectedValueOnce(new Error('disk full'))
     const { container } = render(<BibleBrowser versionId={1} stage={stage()} />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Jean', exact: true }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Jean' }))
     chooseChapter(container, 1)
     fireEvent.click(await screen.findByText(verse(1).text))
     fireEvent.click(screen.getByRole('button', { name: 'Ajouter au déroulé' }))
@@ -191,7 +191,7 @@ describe('BibleBrowser — accessibilité et retours', () => {
     vi.mocked(addToDeroule).mockResolvedValueOnce(undefined)
     vi.mocked(api.bible.chapterVerses).mockImplementation(async (_version, _book, chapter) => [verse(chapter), verse(chapter, 2)])
     const { container } = render(<BibleBrowser versionId={1} stage={stage()} />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Jean', exact: true }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Jean' }))
     chooseChapter(container, 1)
     fireEvent.click(await screen.findByText(verse(1).text))
     fireEvent.click(screen.getByText(verse(1, 2).text), { shiftKey: true })

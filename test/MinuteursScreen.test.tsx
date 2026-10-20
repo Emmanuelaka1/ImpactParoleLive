@@ -131,11 +131,11 @@ describe('MinuteursScreen — écran de retour pasteur', () => {
 
   it('ne met pas en pause lorsqu’on reclique le type déjà sélectionné', () => {
     const { container } = renderScreen()
-    fireEvent.click(screen.getByRole('button', { name: 'Démarrer', exact: true }))
+    fireEvent.click(screen.getByRole('button', { name: 'Démarrer' }))
     fireEvent.click(container.querySelector('.timer-workspace .row.on')!)
-    expect(screen.getByRole('button', { name: 'Pause', exact: true })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Pause' })).toBeInTheDocument()
     fireEvent.click(screen.getByText('Chronomètre', { exact: true }))
-    expect(screen.getByRole('button', { name: 'Démarrer', exact: true })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Démarrer' })).toBeInTheDocument()
   })
 
   it('demande confirmation avant de supprimer un compte à rebours', async () => {
@@ -165,7 +165,7 @@ describe('MinuteursScreen — écran de retour pasteur', () => {
     expect(screen.getByLabelText('Custom duration (minutes)')).toHaveValue(12)
     fireEvent.click(screen.getByRole('button', { name: 'Show (pastor)' }))
     expect(setTimer).toHaveBeenLastCalledWith({ text: '12:00', label: 'Prière personnelle', alert: undefined })
-    fireEvent.click(screen.getByRole('button', { name: 'Start', exact: true }))
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }))
     expect(screen.getByRole('button', { name: 'Pause' })).toBeInTheDocument()
   })
 
@@ -200,7 +200,7 @@ describe('MinuteursScreen — écran de retour pasteur', () => {
     try {
       const { container } = renderScreen()
       expect(await screen.findByText('Prédication')).toBeInTheDocument()
-      fireEvent.click(screen.getByRole('button', { name: 'Démarrer', exact: true }))
+      fireEvent.click(screen.getByRole('button', { name: 'Démarrer' }))
       fireEvent.click(pastorBtn(container))
       const customDuration = screen.getByLabelText('Durée personnalisée (minutes)')
 
@@ -211,7 +211,7 @@ describe('MinuteursScreen — écran de retour pasteur', () => {
       fireEvent.change(customDuration, { target: { value: '20' } })
       expect(confirm).toHaveBeenCalledTimes(4)
       expect(customDuration).toHaveValue(10)
-      expect(screen.getByRole('button', { name: 'Pause', exact: true })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Pause' })).toBeInTheDocument()
       expect(screen.queryByText('Compte à rebours démarré.')).not.toBeInTheDocument()
 
       confirm.mockReturnValue(true)
@@ -227,7 +227,7 @@ describe('MinuteursScreen — écran de retour pasteur', () => {
     const confirm = vi.spyOn(window, 'confirm')
     try {
       renderScreen()
-      fireEvent.click(screen.getByRole('button', { name: 'Démarrer', exact: true }))
+      fireEvent.click(screen.getByRole('button', { name: 'Démarrer' }))
       fireEvent.change(screen.getByRole('combobox', { name: 'Durée' }), { target: { value: '5' } })
       expect(confirm).not.toHaveBeenCalled()
       expect(screen.getByLabelText('Durée personnalisée (minutes)')).toHaveValue(5)
@@ -249,7 +249,7 @@ describe('MinuteursScreen — écran de retour pasteur', () => {
       // Badge dans l'en-tête de la console : son apparition ne décale pas les commandes sous le minuteur.
       expect(screen.getByRole('status').closest('.ch')).not.toBeNull()
 
-      fireEvent.click(screen.getByRole('button', { name: 'Démarrer', exact: true }))
+      fireEvent.click(screen.getByRole('button', { name: 'Démarrer' }))
       act(() => { vi.advanceTimersByTime(61_000) })
       expect(bigTimer()).toHaveClass('over')
       expect(bigTimer().textContent).toBe('-00:01')

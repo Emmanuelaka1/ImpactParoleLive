@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { createElement } from 'react'
 import { act, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
 import type { Stage } from '@/operator/stage'
 import type { AppSettingsView, MediaItem } from '@shared/types'
 
@@ -54,8 +54,8 @@ describe('pagination clavier en direct', () => {
     vi.stubGlobal('localStorage', { getItem: vi.fn().mockReturnValue(null), setItem: vi.fn() })
   })
 
-  const startPagedProjection = async (): Promise<ReturnType<typeof vi.spyOn>> => {
-    const show = vi.spyOn(api.projection, 'show').mockResolvedValue(undefined)
+  const startPagedProjection = async (): Promise<MockInstance<typeof api.projection.show>> => {
+    const show = vi.spyOn(api.projection, 'show').mockResolvedValue(true)
     await act(async () => { render(createElement(App)) })
     fireEvent.change(screen.getByLabelText('Versets par page'), { target: { value: '1' } })
     fireEvent.click(screen.getByRole('button', { name: 'Charger un passage' }))
@@ -117,7 +117,7 @@ describe('actions rapides de la régie', () => {
     vi.spyOn(api.media, 'list').mockResolvedValue(media)
     vi.spyOn(api.projection, 'setBackground').mockResolvedValue(undefined)
     vi.spyOn(api.returnScreen, 'setBackground').mockResolvedValue(undefined)
-    const show = vi.spyOn(api.projection, 'show').mockResolvedValue(undefined)
+    const show = vi.spyOn(api.projection, 'show').mockResolvedValue(true)
     await act(async () => { render(createElement(App)) })
     return { show, save }
   }
@@ -134,9 +134,9 @@ describe('actions rapides de la régie', () => {
     if (action === 'bouton') fireEvent.click(screen.getByRole('button', { name: 'Ouvrir les minuteurs' }))
     else fireEvent.keyDown(window, { key: 'm' })
 
-    expect(await screen.findByRole('button', { name: 'Démarrer', exact: true }, { timeout: 5000 })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Démarrer' }, { timeout: 5000 })).toBeInTheDocument()
     expect(screen.getByRole('heading', { level: 1, name: 'Minuteurs' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Pause', exact: true })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Pause' })).not.toBeInTheDocument()
 
     if (action === 'bouton') fireEvent.click(screen.getByRole('button', { name: 'Ouvrir la Bible' }))
     else fireEvent.keyDown(window, { key: 'b' })
@@ -202,9 +202,9 @@ describe('actions rapides de la régie', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Projection$/ }))
     fireEvent.click(await screen.findByRole('button', { name: 'Régler le compte à rebours' }, { timeout: 5000 }))
 
-    expect(await screen.findByRole('button', { name: 'Démarrer', exact: true }, { timeout: 5000 })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Minuteurs', exact: true })).toHaveAttribute('aria-current', 'page')
-    expect(screen.queryByRole('button', { name: 'Pause', exact: true })).not.toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Démarrer' }, { timeout: 5000 })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Minuteurs' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.queryByRole('button', { name: 'Pause' })).not.toBeInTheDocument()
     expect(screen.queryByText('09:58')).not.toBeInTheDocument()
     expect(show).not.toHaveBeenCalled()
   }, 15_000)
