@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import type { MediaItem, MediaPatch, ProjectionPayload } from '@shared/types'
 import { api } from '@/lib/api'
 import { parseTags, formatTags } from '@/lib/tags'
@@ -9,7 +9,7 @@ import EmptyState from '../EmptyState'
 const CATEGORIES = ['Tous', 'Fonds', 'Annonces', 'Événements', 'Prédication', 'Logos', 'Vidéos']
 const RIGHTS = ['Domaine public', 'Libre de droits', 'Sous licence', 'Usage interne', 'Achat / abonnement', 'Inconnu']
 const ICON: Record<MediaItem['type'], string> = { image: 'ti-photo', video: 'ti-video', logo: 'ti-discount' }
-const LABEL: Record<MediaItem['type'], string> = { image: 'Image', video: 'Vidéo', logo: 'Logo' }
+const TYPE_KEY: Record<MediaItem['type'], string> = { image: 'media.type.image', video: 'media.type.video', logo: 'media.type.logo' }
 const searchable = (text: string): string => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase()
 
 const fmt = (s: number): string =>
@@ -30,13 +30,66 @@ function Thumb({ m, onPosterError }: { m: MediaItem; onPosterError: () => void }
   if (m.type === 'video') {
     return (
       <>
-        {m.poster ? <img src={m.poster} alt="" loading="lazy" onError={onPosterError} /> : <i className="ti ti-video" aria-hidden="true" />}
+        {m.poster ? <img src={m.poster} alt="" loading="lazy" decoding="async" onError={onPosterError} /> : <i className="ti ti-video" aria-hidden="true" />}
         <span className="mplay"><i className="ti ti-player-play-filled" aria-hidden="true" /></span>
       </>
     )
   }
-  if (m.src) return <img src={m.src} alt={m.title} />
+  if (m.src) return <img src={m.src} alt={m.title} loading="lazy" decoding="async" />
   return <i className={`ti ${ICON[m.type]}`} />
+}
+
+/**
+ * Transport de l'aperçu vidéo. La position change ~4 fois par seconde pendant la lecture :
+ * elle reste dans ce composant pour ne pas re-rendre (ni refiltrer) toute la grille en direct.
+ * Monté avec `key` = média sélectionné : il repart de zéro à chaque nouvelle vidéo.
+ */
+function VideoTransport({ videoRef, playing, onToggle }: { videoRef: RefObject<HTMLVideoElement>; playing: boolean; onToggle: () => void }): JSX.Element {
+  const t = useT()
+  const [cur, setCur] = useState(0)
+  const [dur, setDur] = useState(0)
+  useEffect(() => {
+    const v = videoRef.current
+    if (!v) return undefined
+    const onTime = (): void => setCur(v.currentTime)
+    const onDuration = (): void => setDur(v.duration)
+    if (v.readyState >= 1) onDuration()
+    v.addEventListener('timeupdate', onTime)
+    v.addEventListener('loadedmetadata', onDuration)
+    v.addEventListener('durationchange', onDuration)
+    return () => {
+      v.removeEventListener('timeupdate', onTime)
+      v.removeEventListener('loadedmetadata', onDuration)
+      v.removeEventListener('durationchange', onDuration)
+    }
+  }, [videoRef])
+  const onScrub = (e: React.ChangeEvent<HTMLInputElement>): void => {
+    const v = videoRef.current
+    if (!v) return
+    const time = Number(e.target.value)
+    v.currentTime = time
+    setCur(time)
+  }
+  return (
+    <div className="vtransport">
+      <button className="vtbtn" onClick={onToggle} title={t(playing ? 'core.pause' : 'core.play')}>
+        <i className={`ti ${playing ? 'ti-player-pause-filled' : 'ti-player-play-filled'}`} />
+      </button>
+      <span className="vttime">{fmt(cur)}</span>
+      <input
+        className="vtprog"
+        type="range"
+        min={0}
+        max={dur || 0}
+        step={0.1}
+        value={Math.min(cur, dur || 0)}
+        onChange={onScrub}
+        disabled={!dur}
+        title={t('media.playbackPosition')}
+      />
+      <span className="vttime">{fmt(dur)}</span>
+    </div>
+  )
 }
 
 export default function MediasScreen({ stage, live, playing, onPlayingChange, registerPilotVideo }: Props): JSX.Element {
@@ -57,8 +110,6 @@ export default function MediasScreen({ stage, live, playing, onPlayingChange, re
   const [selId, setSelId] = useState<number | null>(null)
   const previewRef = useRef<HTMLVideoElement>(null)
   const [elPlaying, setElPlaying] = useState(false) // état réel de l'élément d'aperçu
-  const [cur, setCur] = useState(0)
-  const [dur, setDur] = useState(0)
   const [tagsInput, setTagsInput] = useState('')
 
   const reload = useCallback(async (): Promise<void> => {
@@ -105,13 +156,24 @@ export default function MediasScreen({ stage, live, playing, onPlayingChange, re
     }, 'media.importError')
   }
 
+  // Étiquettes traduites des valeurs stockées en français ; une valeur personnalisée s'affiche telle quelle.
+  const storedLabel = (prefix: string, value: string): string => {
+    const label = t(`${prefix}${value}`)
+    return label === `${prefix}${value}` ? value : label
+  }
+  const categoryLabel = (value: string): string => storedLabel('media.cat.', value)
+  const rightsLabel = (value: string): string => storedLabel('media.right.', value)
+  const typeLabel = (type: MediaItem['type']): string => t(TYPE_KEY[type])
+
   const sel = items.find((m) => m.id === selId) ?? null
-  const terms = searchable(query).trim().split(/\s+/).filter(Boolean)
-  const visibleItems = items.filter((m) => {
-    if (category !== 'Tous' && m.category !== category) return false
-    const text = searchable([m.title, m.category, ...(m.tags ?? [])].join(' '))
-    return terms.every((term) => text.includes(term))
-  })
+  const visibleItems = useMemo(() => {
+    const terms = searchable(query).trim().split(/\s+/).filter(Boolean)
+    return items.filter((m) => {
+      if (category !== 'Tous' && m.category !== category) return false
+      const text = searchable([m.title, m.category, ...(m.tags ?? [])].join(' '))
+      return terms.every((term) => text.includes(term))
+    })
+  }, [items, category, query])
   const requestPoster = useCallback(async (media: MediaItem, retry = false): Promise<void> => {
     if (posterPending.current || !media.src) return
     posterPending.current = true
@@ -132,12 +194,11 @@ export default function MediasScreen({ stage, live, playing, onPlayingChange, re
     if (posterPending.current || loading) return
     const next = visibleItems.find((media) => media.type === 'video' && media.src && !media.poster && media.posterStatus !== 'unavailable' && !posterAttempts.current.has(`${media.id}:${media.src}`))
     if (next) void requestPoster(next)
-  }, [items, category, query, loading, posterBusyId, requestPoster])
+  }, [visibleItems, loading, posterBusyId, requestPoster])
   const posterUnavailable = (id: number): void => setItems((previous) => previous.map((item) => item.id === id ? { ...item, poster: undefined, posterStatus: 'unavailable' } : item))
-  // Changer de filtre conserve l'aperçu et le pilotage de la vidéo sélectionnée.
+  // Changer de filtre conserve l'aperçu et le pilotage de la vidéo sélectionnée
+  // (le transport, monté par média, repart de zéro de lui-même).
   useEffect(() => {
-    setCur(0)
-    setDur(0)
     setElPlaying(false)
   }, [sel?.id])
   // L'aperçu « pilote » la projection uniquement quand le média prévisualisé est celui projeté.
@@ -175,27 +236,20 @@ export default function MediasScreen({ stage, live, playing, onPlayingChange, re
     if (v.paused) void v.play().catch(() => {})
     else v.pause()
   }
-  const onScrub = (e: React.ChangeEvent<HTMLInputElement>): void => {
-    const v = previewRef.current
-    if (!v) return
-    const t = Number(e.target.value)
-    v.currentTime = t
-    setCur(t)
-  }
   const shownPlaying = piloting ? !!playing : elPlaying
 
   const payloadOf = (m: MediaItem): ProjectionPayload => ({
     kind: 'image', label: m.title, color: m.color, src: m.src, mediaType: m.type === 'video' ? 'video' : 'image', poster: m.poster
   })
   const slideOf = (m: MediaItem): Slide => ({
-    title: `${LABEL[m.type]} · ${m.category}`,
+    title: `${typeLabel(m.type)} · ${categoryLabel(m.category)}`,
     text: m.title,
     media: m.src ? { src: m.src, type: m.type === 'video' ? 'video' : 'image', poster: m.poster } : undefined
   })
   const project = (m: MediaItem): void => stage.go(payloadOf(m), slideOf(m))
   const removeMedia = async (m: MediaItem): Promise<void> => {
     if (pending.current) return
-    const ok = window.confirm(`Supprimer « ${m.title} » de la médiathèque ?\n\nLe fichier original ne sera pas effacé du disque.`)
+    const ok = window.confirm(t('media.removeConfirm', { title: m.title }))
     if (!ok) return
     await mutate(async () => {
       if (!await api.media.remove(m.id)) throw new Error('Media not removed')
@@ -203,7 +257,7 @@ export default function MediasScreen({ stage, live, playing, onPlayingChange, re
         setSelId(null)
         setTagsInput('')
       }
-      if (m.src && live?.media?.src === m.src) stage.go({ kind: 'clear' }, { title: 'Masquer', text: '' })
+      if (m.src && live?.media?.src === m.src) stage.go({ kind: 'clear' }, { title: t('media.hide'), text: '' })
       await reload()
     }, 'media.removeError')
   }
@@ -233,11 +287,11 @@ export default function MediasScreen({ stage, live, playing, onPlayingChange, re
         </div>
         <div className="chips">
           {CATEGORIES.map((c) => (
-            <button key={c} className={`cp${c === category ? ' on' : ''}`} aria-pressed={c === category} onClick={() => setCategory(c)}>{c}</button>
+            <button key={c} className={`cp${c === category ? ' on' : ''}`} aria-pressed={c === category} onClick={() => setCategory(c)}>{categoryLabel(c)}</button>
           ))}
         </div>
-        {error && <div className="flashline" role="alert">{t(error)}</div>}
-        {loadError && <div className="flashline" role="alert">{t('media.loadError')} <button className="btn" onClick={() => void reload()}>{t('media.retry')}</button></div>}
+        {error && <div className="flashline danger" role="alert"><i aria-hidden="true" className="ti ti-alert-triangle" /> {t(error)}</div>}
+        {loadError && <div className="flashline danger" role="alert"><i aria-hidden="true" className="ti ti-alert-triangle" /> {t('media.loadError')} <button className="btn" onClick={() => void reload()}>{t('media.retry')}</button></div>}
         {loading && <div className="hintline" role="status">{t('media.loading')}</div>}
         {!loading && !loadError && <div className="hintline" role="status">{visibleItems.length} / {items.length} {t('media.count')}</div>}
         {!loading && !loadError && visibleItems.length === 0 ? (
@@ -258,12 +312,12 @@ export default function MediasScreen({ stage, live, playing, onPlayingChange, re
               >
                 <div className="mthumb" style={{ background: m.color }}>
                   <Thumb m={m} onPosterError={() => posterUnavailable(m.id)} />
-                  <span className="mbadge">{LABEL[m.type]}</span>
+                  <span className="mbadge">{typeLabel(m.type)}</span>
                   {selId === m.id && <span className="mselected" aria-hidden="true"><i className="ti ti-check" /></span>}
                 </div>
                 <div className="mt media-title">{m.title}</div>
               </button>
-              <button className="mdel" disabled={busy} title={`Supprimer ${m.title}`} aria-label={`Supprimer ${m.title}`} onClick={() => void removeMedia(m)}>
+              <button className="mdel" disabled={busy} title={t('media.removeItem', { title: m.title })} aria-label={t('media.removeItem', { title: m.title })} onClick={() => void removeMedia(m)}>
                 <i className="ti ti-trash" />
               </button>
               </div>
@@ -279,8 +333,8 @@ export default function MediasScreen({ stage, live, playing, onPlayingChange, re
           </EmptyState>
         ) : (
           <>
-            <div className="ch media-detail-head"><i aria-hidden="true" className="ti ti-eye" /> <span className="media-detail-title">Aperçu — {sel.title}</span>
-              <span className="media-detail-meta">{LABEL[sel.type]} · {sel.category}</span>
+            <div className="ch media-detail-head"><i aria-hidden="true" className="ti ti-eye" /> <span className="media-detail-title">{t('media.previewOf', { title: sel.title })}</span>
+              <span className="media-detail-meta">{typeLabel(sel.type)} · {categoryLabel(sel.category)}</span>
             </div>
             <div className="mpreview">
               {sel.type === 'video' ? (
@@ -294,9 +348,6 @@ export default function MediasScreen({ stage, live, playing, onPlayingChange, re
                   onPlay={onElPlay}
                   onPause={onElPause}
                   onSeeked={(e) => ctl('seek', e.currentTarget.currentTime)}
-                  onTimeUpdate={(e) => setCur(e.currentTarget.currentTime)}
-                  onLoadedMetadata={(e) => setDur(e.currentTarget.duration)}
-                  onDurationChange={(e) => setDur(e.currentTarget.duration)}
                 />
               ) : sel.src ? (
                 <img src={sel.src} alt={sel.title} />
@@ -310,56 +361,39 @@ export default function MediasScreen({ stage, live, playing, onPlayingChange, re
                 {sel.posterStatus === 'unavailable' && sel.src && posterBusyId !== sel.id && (
                   <div className="hintline">{t('media.posterUnavailable')} <button className="btn" disabled={posterBusyId != null} onClick={() => void requestPoster(sel, true)}>{t('media.retryPoster')}</button></div>
                 )}
-                <div className="vtransport">
-                  <button className="vtbtn" onClick={togglePlay} title={shownPlaying ? 'Pause' : 'Lecture'}>
-                    <i className={`ti ${shownPlaying ? 'ti-player-pause-filled' : 'ti-player-play-filled'}`} />
-                  </button>
-                  <span className="vttime">{fmt(cur)}</span>
-                  <input
-                    className="vtprog"
-                    type="range"
-                    min={0}
-                    max={dur || 0}
-                    step={0.1}
-                    value={Math.min(cur, dur || 0)}
-                    onChange={onScrub}
-                    disabled={!dur}
-                    title="Position de lecture"
-                  />
-                  <span className="vttime">{fmt(dur)}</span>
-                </div>
+                <VideoTransport key={sel.id} videoRef={previewRef} playing={shownPlaying} onToggle={togglePlay} />
                 <div className={`pilot${piloting ? ' on' : ''}`}>
                   {piloting ? (
-                    <><i className="ti ti-broadcast" /> Cet aperçu <b>pilote la projection</b> — lecture / pause / curseur agissent sur l'écran. <span className="pilot-x">Volume, muet, boucle et stop : barre « en direct ».</span></>
+                    <><i className="ti ti-broadcast" /> {t('media.pilotOnLead')} <b>{t('media.pilotOnStrong')}</b> {t('media.pilotOnTail')} <span className="pilot-x">{t('media.pilotOnExtra')}</span></>
                   ) : (
-                    <><i className="ti ti-info-circle" /> Projette cette vidéo (« Projeter ») pour la <b>piloter ici</b> (curseur de position inclus).</>
+                    <><i className="ti ti-info-circle" /> {t('media.pilotOffLead')} <b>{t('media.pilotOffStrong')}</b> {t('media.pilotOffTail')}</>
                   )}
                 </div>
               </>
             )}
             <div className="acts media-detail-actions">
-              <button className="btn icon-only" title="Aperçu moniteur" aria-label="Aperçu moniteur" onClick={() => stage.preview(slideOf(sel), payloadOf(sel))}><i className="ti ti-eye" /></button>
-              <button className="btn primary" title="Projeter" aria-label="Projeter" onClick={() => project(sel)}><i aria-hidden="true" className="ti ti-device-tv" /> Projeter</button>
-              <button className="btn danger icon-only" disabled={busy} title="Supprimer" aria-label={`Supprimer ${sel.title}`} onClick={() => void removeMedia(sel)}><i className="ti ti-trash" /></button>
+              <button className="btn icon-only" title={t('media.monitorPreview')} aria-label={t('media.monitorPreview')} onClick={() => stage.preview(slideOf(sel), payloadOf(sel))}><i className="ti ti-eye" /></button>
+              <button className="btn primary" title={t('core.project')} aria-label={t('core.project')} onClick={() => project(sel)}><i aria-hidden="true" className="ti ti-device-tv" /> {t('core.project')}</button>
+              <button className="btn danger icon-only" disabled={busy} title={t('core.delete')} aria-label={t('media.removeItem', { title: sel.title })} onClick={() => void removeMedia(sel)}><i className="ti ti-trash" /></button>
             </div>
 
             <div className="metasec">
               <div className="sectitle">{t('media.metadata')}</div>
               <div className="frow"><div className="lb">{t('media.category')}</div>
                 <select className="fselect" aria-label={t('media.category')} disabled={busy} value={sel.category} onChange={(e) => saveMeta({ category: e.target.value })}>
-                  {CATEGORIES.filter((c) => c !== 'Tous').map((c) => <option key={c}>{c}</option>)}
-                  {!CATEGORIES.includes(sel.category) && <option>{sel.category}</option>}
+                  {CATEGORIES.filter((c) => c !== 'Tous').map((c) => <option key={c} value={c}>{categoryLabel(c)}</option>)}
+                  {!CATEGORIES.includes(sel.category) && <option value={sel.category}>{sel.category}</option>}
                 </select>
               </div>
               <div className="frow"><div className="lb">{t('media.rights')}</div>
                 <select className="fselect" aria-label={t('media.rights')} disabled={busy} value={sel.usageRights ?? ''} onChange={(e) => saveMeta({ usageRights: e.target.value })}>
-                  <option value="">— non précisé —</option>
-                  {RIGHTS.map((r) => <option key={r}>{r}</option>)}
-                  {sel.usageRights && !RIGHTS.includes(sel.usageRights) && <option>{sel.usageRights}</option>}
+                  <option value="">{t('media.rightsUnset')}</option>
+                  {RIGHTS.map((r) => <option key={r} value={r}>{rightsLabel(r)}</option>)}
+                  {sel.usageRights && !RIGHTS.includes(sel.usageRights) && <option value={sel.usageRights}>{sel.usageRights}</option>}
                 </select>
               </div>
-              <div className="frow"><div className="lb">Tags<small>séparés par des virgules</small></div>
-                <input className="finput" aria-label={t('media.tags')} disabled={busy} style={{ maxWidth: 260, fontFamily: 'var(--font)' }} value={tagsInput} placeholder="louange, fête, prière"
+              <div className="frow"><div className="lb">{t('media.tags')}<small>{t('media.tagsHint')}</small></div>
+                <input className="finput" aria-label={t('media.tags')} disabled={busy} style={{ maxWidth: 260, fontFamily: 'var(--font)' }} value={tagsInput} placeholder={t('media.tagsPlaceholder')}
                   onChange={(e) => setTagsInput(e.target.value)}
                   onBlur={() => saveMeta({ tags: parseTags(tagsInput) })}
                   onKeyDown={(e) => { if (e.key === 'Enter') saveMeta({ tags: parseTags(tagsInput) }) }} />

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { act, render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import type { MediaItem } from '@shared/types'
 
 // Fixture définie via vi.hoisted (la factory vi.mock est hoistée au-dessus des imports).
@@ -23,6 +23,7 @@ vi.mock('@/lib/api', () => ({
 }))
 
 import { api } from '@/lib/api'
+import { LangContext } from '@/lib/i18n'
 import MediasScreen from '@/operator/screens/MediasScreen'
 import type { Stage, Slide } from '@/operator/stage'
 
@@ -255,5 +256,69 @@ describe('MediasScreen — recherche et fiabilité', () => {
     await waitFor(() => expect(mediaRemove).toHaveBeenCalledWith(2))
     expect(stage.go).not.toHaveBeenCalled()
     confirm.mockRestore()
+  })
+})
+
+describe('MediasScreen — erreurs, langue et chargement des images', () => {
+  const IMAGE: MediaItem = { id: 2, type: 'image', title: 'Été en fête', category: 'Fonds', color: '#123', src: 'media://m/2', usageRights: 'Libre de droits' }
+
+  it('affiche une erreur en danger avec une icône d’alerte, jamais comme un succès', async () => {
+    vi.mocked(api.media.update).mockRejectedValueOnce(new Error('write failed'))
+    render(<MediasScreen stage={fakeStage()} />)
+    fireEvent.click(await screen.findByTitle('Clip'))
+    fireEvent.change(screen.getByRole('combobox', { name: 'Catégorie' }), { target: { value: 'Fonds' } })
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveClass('flashline', 'danger')
+    expect(alert.querySelector('.ti-alert-triangle')).not.toBeNull()
+    expect(alert.querySelector('.ti-check')).toBeNull()
+  })
+
+  it('signale aussi un échec de chargement en danger', async () => {
+    mediaList.mockRejectedValueOnce(new Error('offline'))
+    render(<MediasScreen stage={fakeStage()} />)
+    expect(await screen.findByRole('alert')).toHaveClass('flashline', 'danger')
+  })
+
+  it('traduit l’écran en anglais sans changer les valeurs stockées', async () => {
+    mediaList.mockResolvedValue([VIDEO, IMAGE, { ...IMAGE, id: 4, title: 'Camp', category: 'Jeunesse', usageRights: 'Accord paroisse' }])
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    const stage = fakeStage()
+    render(<LangContext.Provider value="en"><MediasScreen stage={stage} live={null} /></LangContext.Provider>)
+    fireEvent.click(await screen.findByTitle('Clip'))
+    expect(screen.getByRole('button', { name: 'All', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(screen.getByRole('button', { name: 'Videos', exact: true }))
+    expect(screen.queryByTitle('Été en fête')).not.toBeInTheDocument()
+    expect(screen.getByText('Preview — Clip')).toBeInTheDocument()
+    expect(screen.getByText('Video · Videos')).toBeInTheDocument()
+    expect(screen.getByTitle('Play')).toBeInTheDocument()
+    expect(screen.getByTitle('Playback position')).toBeDisabled()
+    expect(screen.getByText('control it here')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Monitor preview' }))
+    expect(stage.preview).toHaveBeenCalledWith(expect.objectContaining({ title: 'Video · Videos' }), expect.anything())
+    fireEvent.click(screen.getByTitle('Delete Clip'))
+    expect(confirm).toHaveBeenCalledWith('Remove “Clip” from the media library?\n\nThe original file will not be deleted from disk.')
+    expect(screen.getByRole('textbox', { name: 'Tags' })).toHaveAttribute('placeholder', 'worship, celebration, prayer')
+    const category = screen.getByRole('combobox', { name: 'Category' })
+    expect(within(category).getByRole('option', { name: 'Backgrounds' })).toHaveValue('Fonds')
+    fireEvent.change(category, { target: { value: 'Fonds' } })
+    await waitFor(() => expect(api.media.update).toHaveBeenCalledWith(1, { category: 'Fonds' }))
+
+    // Une valeur personnalisée (catégorie, droits) reste affichée telle qu'elle est stockée.
+    fireEvent.click(screen.getByRole('button', { name: 'All', exact: true }))
+    fireEvent.click(screen.getByTitle('Camp'))
+    expect(screen.getByText('Image · Jeunesse')).toBeInTheDocument()
+    const rights = screen.getByRole('combobox', { name: 'Usage rights' })
+    expect(rights).toHaveValue('Accord paroisse')
+    expect(within(rights).getByRole('option', { name: 'Royalty-free' })).toHaveValue('Libre de droits')
+    expect(within(rights).getByRole('option', { name: '— not specified —' })).toHaveValue('')
+    confirm.mockRestore()
+  })
+
+  it('charge les images de la grille en différé', async () => {
+    mediaList.mockResolvedValue([IMAGE])
+    render(<MediasScreen stage={fakeStage()} />)
+    const img = (await screen.findByTitle('Été en fête')).querySelector('img')
+    expect(img).toHaveAttribute('loading', 'lazy')
+    expect(img).toHaveAttribute('decoding', 'async')
   })
 })
