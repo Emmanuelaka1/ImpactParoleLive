@@ -295,15 +295,18 @@ export default function DerouleScreen({
     ;[next[i], next[j]] = [next[j], next[i]]
     void commit(next)
   }
+  const armUndo = (entry: { serviceId: number; item: DerouleItem; index: number }): void => {
+    clearTimeout(undoTimer.current)
+    setRemoved(entry)
+    undoTimer.current = setTimeout(() => setRemoved(null), 6000)
+  }
   const remove = (id: number): void => {
     const index = items.findIndex((it) => it.id === id)
     const item = items[index]
     const serviceId = serviceIdRef.current
     void commit(items.filter((it) => it.id !== id)).then((saved) => {
       if (!saved || !item || serviceId == null || serviceIdRef.current !== serviceId) return
-      clearTimeout(undoTimer.current)
-      setRemoved({ serviceId, item, index })
-      undoTimer.current = setTimeout(() => setRemoved(null), 6000)
+      armUndo({ serviceId, item, index })
     })
   }
   /** Réinsère l'élément dans la liste COURANTE (déplacements et ajouts faits entre-temps conservés). */
@@ -317,7 +320,10 @@ export default function DerouleScreen({
       : pending.item
     const next = items.slice()
     next.splice(Math.min(pending.index, next.length), 0, item)
-    void commit(next)
+    // Échec de l'enregistrement : l'annulation reste proposée, sinon l'élément serait perdu.
+    void commit(next).then((saved) => {
+      if (!saved && serviceIdRef.current === pending.serviceId) armUndo(pending)
+    })
   }
   const duplicate = (it: DerouleItem): void => {
     const i = items.findIndex((x) => x.id === it.id)

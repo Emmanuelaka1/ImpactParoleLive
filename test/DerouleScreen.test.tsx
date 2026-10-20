@@ -160,6 +160,21 @@ describe('Déroulé — sélection, projection et clavier', () => {
     expect(screen.queryByRole('button', { name: 'Annuler' })).not.toBeInTheDocument()
     expect(save).toHaveBeenCalledTimes(1)
   })
+
+  it('garde l’annulation proposée si la réinsertion échoue', async () => {
+    renderScreen()
+    await screen.findByRole('button', { name: 'Projeter Jean 3:16' })
+    fireEvent.click(within(row('Jean 3:16')).getByRole('button', { name: 'Supprimer' }))
+    const undo = await screen.findByRole('button', { name: 'Annuler' })
+    save.mockRejectedValueOnce(new Error('disk full'))
+    fireEvent.click(undo)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Impossible d’enregistrer les modifications')
+    // Nouvel essai possible : l'élément supprimé n'est pas perdu.
+    fireEvent.click(await screen.findByRole('button', { name: 'Annuler' }))
+    await waitFor(() => expect(save).toHaveBeenLastCalledWith([{ ...items[0], order: 1 }, { ...items[1], order: 2 }], 1))
+    expect(await screen.findByRole('button', { name: 'Projeter Jean 3:16' })).toBeInTheDocument()
+    expect(save).toHaveBeenCalledTimes(3)
+  })
 })
 
 describe('Déroulé — persistance et erreurs', () => {

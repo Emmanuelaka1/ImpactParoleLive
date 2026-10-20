@@ -12,7 +12,7 @@ export function derouleIcon(type: string): string {
 }
 
 /** Code d'erreur (non affichable tel quel) : le déroulé courant a changé entre le clic et l'écriture. */
-export const DEROULE_SERVICE_CHANGED = 'service-changed'
+const DEROULE_SERVICE_CHANGED = 'service-changed'
 
 /** Clé i18n à afficher pour un échec d'écriture du déroulé : message dédié au changement de déroulé, sinon `fallbackKey`. */
 export function derouleErrorKey(error: unknown, fallbackKey: string): string {
