@@ -156,6 +156,8 @@ export interface CountdownPresetDraft {
 export interface ActionResult {
   ok: boolean
   message: string
+  /** Boîte de dialogue fermée par l'utilisateur : rien à signaler comme une erreur. */
+  canceled?: boolean
 }
 
 export type VisualRatio = '16:9' | '9:16' | '1:1'

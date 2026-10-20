@@ -136,12 +136,12 @@ describe('moniteurs « En direct » fidèles aux sorties', () => {
     expect(badge).not.toHaveClass('on')
   })
 
-  it('garde « Live » quand un écran de retour est assigné', async () => {
+  it('garde « Direct » quand un écran de retour est assigné', async () => {
     await start()
     await waitFor(() => expect(screen.getByText(/Retour · Moniteur 3/)).toBeInTheDocument())
     fireEvent.click(screen.getByRole('button', { name: 'Projeter un verset' }))
     const badge = screen.getByRole('tab', { name: /Pasteur/ }).querySelector('.monitor-signal') as HTMLElement
-    expect(badge).toHaveTextContent('Live')
+    expect(badge).toHaveTextContent('Direct')
     expect(badge).toHaveClass('on')
   })
 })

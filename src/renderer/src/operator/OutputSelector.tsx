@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent }
 import type { DisplayInfo } from '@shared/types'
 import { api } from '@/lib/api'
 import { useT } from '@/lib/i18n'
+import { returnAfterProjectionChange, returnScreenOptions } from '@/lib/outputScreens'
 
 interface OutputSelectorProps {
   /** Écran de retour assigné, piloté par la régie (sinon état interne, lu dans les réglages). */
@@ -66,7 +67,7 @@ export default function OutputSelector({ returnId: controlledReturnId, onReturnC
 
   const projLabel = monitors.find((m) => m.id === projectionId)?.label ?? t('output.none')
   const returnLabel = monitors.find((m) => m.id === returnId)?.label ?? t('output.none')
-  const returnOptions = monitors.filter((m) => !m.primary && m.id !== projectionId)
+  const returnOptions = returnScreenOptions(monitors, projectionId)
 
   const applyMirror = (next: Set<number>): void => {
     setMirror(next)
@@ -79,7 +80,7 @@ export default function OutputSelector({ returnId: controlledReturnId, onReturnC
     nextMirror.delete(id)
     if (nextMirror.size !== mirror.size) applyMirror(nextMirror)
     const patch: { projectionScreen: string; returnScreen?: string | null } = { projectionScreen: id.toString() }
-    if (returnId === id) {
+    if (returnId !== null && returnAfterProjectionChange(returnId, id) === null) {
       updateReturn(null)
       patch.returnScreen = null
       void api.screens.setReturn(null).catch(reportScreenError)

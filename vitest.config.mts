@@ -61,7 +61,23 @@ export default defineConfig({
         'src/main/media.ts',
         'src/main/elevenlabs.ts',
         'src/main/refs.ts',
-        'src/main/openlyrics.ts'
+        'src/main/openlyrics.ts',
+        'src/renderer/src/lib/realtimeTranscription.ts',
+        'src/renderer/src/lib/outputBackgrounds.ts',
+        'src/renderer/src/lib/outputScreens.ts',
+        'src/renderer/src/lib/levelMeter.ts',
+        'src/renderer/src/lib/micPreferences.ts',
+        'src/renderer/src/lib/dateTime.ts',
+        'src/renderer/src/lib/ariaTabs.ts',
+        'src/renderer/src/lib/derouleUi.ts',
+        'src/renderer/src/lib/externalDropGuard.ts',
+        'src/renderer/src/lib/safeStorage.ts',
+        'src/renderer/src/lib/theme.ts',
+        'src/renderer/src/lib/backgrounds.ts',
+        'src/main/lan.ts',
+        'src/main/httpClient.ts',
+        'src/main/pollServer.ts',
+        'src/main/liveBroadcast.ts'
       ],
       thresholds: { lines: 80, functions: 80, branches: 80, statements: 80 }
     }

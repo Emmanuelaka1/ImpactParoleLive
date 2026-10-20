@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import type { DerouleItem, MediaItem } from '@shared/types'
 import { api } from '@/lib/api'
+import { setProjectionBackground } from '@/lib/outputBackgrounds'
 import { duplicateDerouleItem, moveDerouleItem, removeDerouleItem, subscribeDeroule, updateDerouleItem } from '@/lib/deroule'
 import { PER_PAGE_OPTIONS, derouleIcon, mediaBackground, perPageLabel, type PerPage } from '@/lib/derouleUi'
 import { useT } from '@/lib/i18n'
@@ -115,7 +116,7 @@ export default function BiblePlanPanel({
     setBgPickFor(null)
     if (!await mutate(() => updateDerouleItem(item.id, { background }))) return
     if (activeId !== item.id || !background) return
-    try { await api.projection.setBackground(background) }
+    try { await setProjectionBackground(background) }
     catch { if (mounted.current) setError('deroule.backgroundApplyError') }
   }
 
@@ -195,10 +196,13 @@ export default function BiblePlanPanel({
               </button>
               {bgPickFor === d.id && (
                 <div className="bgrow">
-                  <button className={`bgmini none${!d.background ? ' on' : ''}`} onClick={() => { void setItemBg(d, null) }} title={t('core.noOwnBackground')}><i className="ti ti-ban" /></button>
+                  <button className={`bgmini none${!d.background ? ' on' : ''}`} onClick={() => { void setItemBg(d, null) }} title={t('core.noOwnBackground')}><i aria-hidden="true" className="ti ti-ban" /></button>
                   {fonds.map((media) => (
                     <button key={media.id} className={`bgmini${d.background?.src === media.src ? ' on' : ''}`} onClick={() => { void setItemBg(d, media) }} title={media.title}>
-                      {media.type === 'video' ? <video src={media.src} poster={media.poster} muted preload="metadata" /> : <img src={media.src} alt={media.title} />}
+                      {media.type === 'video'
+                        // Aucun lecteur vidéo par vignette : poster persistant ou icône de repli.
+                        ? media.poster ? <img src={media.poster} alt={media.title} loading="lazy" decoding="async" /> : <i aria-hidden="true" className="ti ti-video" />
+                        : <img src={media.src} alt={media.title} loading="lazy" decoding="async" />}
                     </button>
                   ))}
                 </div>

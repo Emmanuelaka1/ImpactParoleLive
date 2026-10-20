@@ -616,7 +616,7 @@ function registerIpc(database: ReturnType<typeof initDb>): void {
       defaultPath: basename(source),
       filters: [{ name: 'Audio', extensions: [extname(source).replace(/^\./, '') || 'wav'] }]
     })
-    if (res.canceled || !res.filePath) return { ok: false, message: 'Export annulé.' }
+    if (res.canceled || !res.filePath) return { ok: false, canceled: true, message: 'Export annulé.' }
     try {
       copyFileSync(source, res.filePath)
     } catch (error) {

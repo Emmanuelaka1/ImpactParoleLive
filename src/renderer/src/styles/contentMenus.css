@@ -928,8 +928,8 @@
   font-family: var(--font);
 }
 
-/* Déroulé : vignette de fond d'une vidéo sans poster (aucun lecteur n'est monté). */
-.content-deroule .bgmini > i {
+/* Déroulé (écran et panneau Bible) : vignette de fond d'une vidéo sans poster (aucun lecteur n'est monté). */
+:is(.content-deroule, .content-bible) .bgmini > i {
   position: absolute;
   inset: 0;
   display: grid;

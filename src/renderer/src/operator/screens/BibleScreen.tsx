@@ -137,6 +137,14 @@ export default function BibleScreen({
     return () => { cancelled = true }
   }, [versionsRetry])
 
+  // La rangée de versions défile horizontalement : la version active (y compris celle par défaut
+  // au chargement) est ramenée dans la partie visible, sans faire défiler la page verticalement.
+  const chipsRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const chip = chipsRef.current?.querySelector<HTMLElement>('.cp.on')
+    chip?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+  }, [active, versions])
+
   useEffect(() => {
     if (active == null) {
       setReferenceBooks([])
@@ -428,7 +436,7 @@ export default function BibleScreen({
             <button className="btn" onClick={() => setVersionsRetry((value) => value + 1)}>{t('core.retry')}</button>
           </div>
         ) : (
-          <div className="chips">
+          <div className="chips" ref={chipsRef}>
             {versions.map((v) => (
               <button key={v.id} className={`cp${v.id === active ? ' on' : ''}`} aria-pressed={v.id === active} onClick={() => setActive(v.id)} title={v.name}>{v.code}</button>
             ))}

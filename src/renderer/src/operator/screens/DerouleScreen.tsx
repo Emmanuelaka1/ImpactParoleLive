@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useRef, useState, type FormEvent } from 'react'
 import type { DerouleDocument, DerouleItem, DerouleLibrary, DerouleTemplateSummary, MediaItem } from '@shared/types'
 import { api } from '@/lib/api'
+import { setProjectionBackground } from '@/lib/outputBackgrounds'
 import { derouleIcon } from '@/lib/deroule'
 import { useT } from '@/lib/i18n'
 import { previewDerouleItem, projectDerouleItem, type Stage } from '../stage'
@@ -186,7 +187,7 @@ export default function DerouleScreen({
     const background = m ? { src: m.src, mediaType: m.type === 'video' ? ('video' as const) : ('image' as const), scrim: 0.45 } : undefined
     if (!await commit(items.map((it) => (it.id === d.id ? { ...it, background } : it)))) return
     if (projectedRef.current === d.id && background) {
-      try { await api.projection.setBackground(background) }
+      try { await setProjectionBackground(background) }
       catch { setBackgroundApplyError(true) }
     }
     setBgPickFor(null)

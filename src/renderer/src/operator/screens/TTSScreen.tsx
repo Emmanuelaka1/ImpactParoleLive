@@ -488,7 +488,8 @@ export default function TTSScreen(): JSX.Element {
     setCheckingEngine(true)
     setError('')
     try {
-      const next = await api.tts.status()
+      // Actualisation explicite : ignore le statut du moteur local mis en cache par le main.
+      const next = await api.tts.status(true)
       setStatus(next)
       setNotice(next.local.configured ? t('tts.localDetected') : next.local.message)
     } catch (caught) {
@@ -613,7 +614,7 @@ export default function TTSScreen(): JSX.Element {
     setNotice('')
     try {
       // Un échec n'est pas un succès ; une boîte de dialogue annulée (`canceled`) ne dit rien.
-      const result: ActionResult & { canceled?: boolean } = await api.tts.export(generation.id)
+      const result: ActionResult = await api.tts.export(generation.id)
       if (result.ok) setNotice(result.message)
       else if (!result.canceled) setError(result.message)
     } catch (caught) {

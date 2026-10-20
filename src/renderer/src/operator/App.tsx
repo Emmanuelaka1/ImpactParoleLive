@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { api } from '@/lib/api'
 import { paginate, pageReference } from '@/lib/pagination'
 import { paginateSongItem, paginateSongNavigator, type SongPage } from '@/lib/songPagination'
-import { addToDeroule, updateDerouleItem } from '@/lib/deroule'
+import { addToDeroule, derouleErrorKey, updateDerouleItem } from '@/lib/deroule'
 import { LangContext, toLang, translate, type Lang, type Translator } from '@/lib/i18n'
 import { applyTheme, THEMES } from '@/lib/theme'
 import { getReturnTimer, subscribeReturnTimer } from '@/lib/returnbus'
@@ -521,7 +521,7 @@ export default function App(): JSX.Element {
       showFlash('ok', 'core.addedToPlan', { label })
     }).catch((error: unknown) => {
       console.error('[déroulé]', error)
-      showFlash('error', 'core.addPlanError')
+      showFlash('error', derouleErrorKey(error, 'core.addPlanError'))
     })
   }
 
@@ -534,7 +534,7 @@ export default function App(): JSX.Element {
       showFlash('ok', 'app.planUpdated')
     }).catch((error: unknown) => {
       console.error('[déroulé]', error)
-      showFlash('error', 'app.updatePlanError')
+      showFlash('error', derouleErrorKey(error, 'app.updatePlanError'))
     })
   }
 
