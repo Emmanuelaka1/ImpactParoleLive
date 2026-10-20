@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { LangContext } from '@/lib/i18n'
 import type { Stage } from '@/operator/stage'
 
 const sources = vi.hoisted(() => vi.fn())
@@ -63,4 +64,44 @@ describe('DirectScreen', () => {
     expect(stage.go).toHaveBeenLastCalledWith({ kind: 'blank' }, { title: 'Direct arrêté', text: '' })
     await waitFor(() => expect(screen.getByText('Hors ligne')).toBeInTheDocument())
   })
+
+  it('partage puis arrête en anglais en conservant le nom réel de la fenêtre', async () => {
+    sources.mockResolvedValue([{ id: 'window:42:0', name: 'Prédication — navigateur', kind: 'window', thumbnail: 'data:image/png;base64,x' }])
+    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: vi.fn().mockResolvedValue({ getTracks: () => [{ stop: vi.fn() }] }) } })
+    const stage = { preview: vi.fn(), go: vi.fn(), loadForEdit: vi.fn() } satisfies Stage
+    const view = render(<LangContext.Provider value="fr"><DirectScreen stage={stage} /></LangContext.Provider>)
+    await screen.findByText('Prédication — navigateur')
+    view.rerender(<LangContext.Provider value="en"><DirectScreen stage={stage} /></LangContext.Provider>)
+    expect(screen.getByRole('tab', { name: 'Specific window' })).toHaveAttribute('aria-selected', 'true')
+    fireEvent.click(screen.getByRole('button', { name: 'Share on the projection screen' }))
+    expect(stage.go).toHaveBeenLastCalledWith({ kind: 'liveCapture', sourceId: 'window:42:0', sourceName: 'Prédication — navigateur' }, { title: 'Live · Prédication — navigateur', text: 'Window shared live' })
+    expect(screen.getByRole('status')).toHaveTextContent('LIVE')
+    fireEvent.click(screen.getByRole('button', { name: 'Stop sharing' }))
+    expect(stage.go).toHaveBeenLastCalledWith({ kind: 'blank' }, { title: 'Live sharing stopped', text: '' })
+    expect(screen.getByRole('status')).toHaveTextContent('Offline')
+  })
+
+  it('retrouve le direct courant après navigation et suit son remplacement par un autre contenu', async () => {
+    sources.mockResolvedValue([
+      { id: 'window:1:0', name: 'Autre fenêtre', kind: 'window', thumbnail: '' },
+      { id: 'window:42:0', name: 'Prédication', kind: 'window', thumbnail: '' }
+    ])
+    const getUserMedia = vi.fn().mockResolvedValue({ getTracks: () => [{ stop: vi.fn() }] })
+    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia } })
+    const stage = { preview: vi.fn(), go: vi.fn(), loadForEdit: vi.fn() } satisfies Stage
+    const view = render(<DirectScreen stage={stage} livePayload={{ kind: 'liveCapture', sourceId: 'window:42:0', sourceName: 'Prédication' }} />)
+    expect(screen.getByRole('status')).toHaveTextContent('EN DIRECT')
+    expect(screen.getByRole('button', { name: 'Arrêter le direct' })).toBeEnabled()
+    await screen.findByRole('button', { name: 'Prédication' })
+    expect(screen.getByRole('button', { name: 'Prédication' })).toHaveAttribute('aria-pressed', 'true')
+    expect(getUserMedia).toHaveBeenCalledWith(expect.objectContaining({
+      video: expect.objectContaining({ mandatory: expect.objectContaining({ chromeMediaSourceId: 'window:42:0' }) })
+    }))
+    fireEvent.click(screen.getByRole('button', { name: 'Arrêter le direct' }))
+    expect(stage.go).toHaveBeenLastCalledWith({ kind: 'blank' }, expect.anything())
+    view.rerender(<DirectScreen stage={stage} livePayload={{ kind: 'text', text: 'Suite du culte' }} />)
+    expect(screen.getByRole('status')).toHaveTextContent('Hors ligne')
+    expect(screen.queryByRole('button', { name: 'Arrêter le direct' })).not.toBeInTheDocument()
+  })
+
 })

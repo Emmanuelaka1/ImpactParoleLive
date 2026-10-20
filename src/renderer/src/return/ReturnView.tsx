@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
-import type { ProjectionBackground, ProjectionPayload, ReturnTimer } from '@shared/types'
+import type { ProjectionPayload, ReturnTimer } from '@shared/types'
 import { api } from '@/lib/api'
-import { applyTheme } from '@/lib/theme'
 import { returnContentOf } from '@/lib/returncontent'
 import { renderEmphasis } from '@/lib/emphasis'
-import { backgroundFromSettings } from '@/lib/backgrounds'
+import { useOutputSettings } from '@/lib/useOutputSettings'
+import { useOutputTextFit } from '@/lib/useOutputTextFit'
 import { stageReference } from '@/lib/format'
 
 /**
@@ -25,22 +25,12 @@ export default function ReturnView(): JSX.Element {
   // assemblée (miroir) et un envoi dédié « écran pasteur » (return:content). Voir App.tsx.
   const [payload, setPayload] = useState<ProjectionPayload | null>(null)
   const [timer, setTimer] = useState<ReturnTimer | null>(null)
-  const [bg, setBg] = useState<ProjectionBackground>({ scrim: 0.45 })
-  const [verseLineBreak, setVerseLineBreak] = useState(false)
+  const { bg, verseLineBreak } = useOutputSettings('return')
   const clock = useClock()
 
   useEffect(() => api.projection.onUpdate(setPayload), [])
   useEffect(() => api.returnScreen.onContent(setPayload), [])
   useEffect(() => api.returnScreen.onTimer((tm) => setTimer(tm.text ? tm : null)), [])
-  useEffect(() => api.returnScreen.onBackground(setBg), [])
-  useEffect(() => {
-    void Promise.all([api.settings.get(), api.media.list('Tous')]).then(([s, media]) => {
-      applyTheme(s.theme)
-      setVerseLineBreak(s.verseLineBreak)
-      setBg(backgroundFromSettings(s, media, 'return'))
-    })
-  }, [])
-  useEffect(() => api.projection.onTheme(applyTheme), [])
 
   const content = returnContentOf(payload)
   const isHome = payload?.kind === 'home'
@@ -49,6 +39,12 @@ export default function ReturnView(): JSX.Element {
   const isVerse = payload?.kind === 'verse'
   const effectiveVerseLineBreak = isVerse ? payload.verseLineBreak ?? verseLineBreak : verseLineBreak
   const verseLayoutClass = isVerse ? (effectiveVerseLineBreak ? ' verse-lines' : ' verse-inline') : ''
+  const { frameRef, textRef, titleRef } = useOutputTextFit({
+    enabled: content !== null,
+    content: payload,
+    layout: effectiveVerseLineBreak
+  })
+  if (payload?.kind === 'black') return <div className="rscreen black" style={{ background: '#000' }} />
   return (
     <div className={`rscreen${isVerse ? ' verse-mode' : ''}${verseLayoutClass}`} style={{ '--emph': content?.emphasisColor ?? '#f1c875' } as React.CSSProperties}>
       {effectiveBg.src ? (
@@ -66,10 +62,10 @@ export default function ReturnView(): JSX.Element {
       ) : (
         <div className="rclock">{clock}</div>
       )}
-      <div className="rmain">
+      <div className="rmain" ref={frameRef}>
         {content ? (
           <>
-            <div className="rtext">
+            <div className="rtext" ref={textRef}>
               {content.verses && content.verses.length
                 ? (
                     <div className="vlines">
@@ -80,7 +76,7 @@ export default function ReturnView(): JSX.Element {
                   )
                 : renderEmphasis(content.text, 0, emph)}
             </div>
-            {content.ref && <div className={`rref${isVerse ? ' verse-ref' : ''}`}>{isVerse ? stageReference(content.ref) : content.ref}</div>}
+            {content.ref && <div className={`rref${isVerse ? ' verse-ref' : ''}`} ref={titleRef}>{isVerse ? stageReference(content.ref) : content.ref}</div>}
           </>
         ) : null}
       </div>

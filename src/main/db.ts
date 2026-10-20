@@ -4,6 +4,8 @@ import { join } from 'path'
 import { existsSync, mkdirSync, readFileSync } from 'fs'
 import { gunzipSync } from 'zlib'
 import { parseVerseSpec } from './refs'
+import { createDerouleRepository } from './derouleRepository'
+import { createPosterStore, inspectPoster, isLocalMediaPath, type PosterStore } from './mediaPosters'
 import { bibleBookMatchesReference, normalizeBibleBookLookup } from '../shared/bibleReferences'
 import type {
   BibleVersion,
@@ -20,6 +22,8 @@ import type {
   DerouleItem,
   AppSettingsView,
   CurrentService,
+  CountdownPreset,
+  CountdownPresetDraft,
   AudioSuggestionDraft,
   AudioSuggestionHistoryItem,
   AudioSuggestionStatus,
@@ -54,6 +58,8 @@ const MEDIA_COLORS: Record<string, string> = {
 
 let db: DatabaseSync
 let dbFile = ''
+let derouleRepository: ReturnType<typeof createDerouleRepository>
+let posterStore: PosterStore
 
 const VERSION_ORDER_SQL = BIBLE_VERSION_CATALOG
   .map((v, i) => `WHEN '${v.code.replace(/'/g, "''")}' THEN ${i}`)
@@ -101,9 +107,11 @@ export function initDb(): DatabaseSync {
     }
   }
   migrate()
+  posterStore = createPosterStore(db)
+  derouleRepository = createDerouleRepository(db)
   ensureBibleVersionCatalog()
   seedDefaultBackgrounds()
-  seedBundledBibles()
+  seedBundledBibles(!installed)
   return db
 }
 
@@ -192,14 +200,16 @@ function ensureBibleVersionCatalog(): void {
   const update = db.prepare(
     `UPDATE bible_versions
      SET name = ?, language = ?, license_type = ?, access_mode = ?, copyright = ?, is_active = 1
-     WHERE code = ?`
+     WHERE code = ? AND (name IS NOT ? OR language IS NOT ? OR license_type IS NOT ?
+       OR access_mode IS NOT ? OR copyright IS NOT ? OR is_active IS NOT 1)`
   )
 
   txn(() => {
     for (const version of BIBLE_VERSION_CATALOG) {
       const row = find.get(version.code) as { id: number } | undefined
       if (row) {
-        update.run(version.name, version.language, version.licenseType, version.accessMode, version.copyright, version.code)
+        const values = [version.name, version.language, version.licenseType, version.accessMode, version.copyright]
+        update.run(...values, version.code, ...values)
       } else {
         insert.run(
           nextId++,
@@ -222,32 +232,89 @@ function ensureBibleVersionCatalog(): void {
  * (les versions comptant déjà des versets sont ignorées). Tolérant aux erreurs :
  * un fichier manquant/corrompu n'empêche pas le démarrage.
  */
-function seedBundledBibles(): void {
+function seedBundledBibles(firstInstall: boolean): void {
   const requested = process.env['IMPACTPAROLELIVE_BUNDLED_BIBLES']
     ?.split(',')
     .map((code) => code.trim())
     .filter((code) => BUNDLED_BIBLES.includes(code))
   const bundledBibles = requested?.length ? requested : BUNDLED_BIBLES
+  const findVersion = db.prepare('SELECT id FROM bible_versions WHERE code = ?')
+  // We only need to know whether 1,000 rows exist, not count every verse of all
+  // 14 translations again on each launch. The reference index covers this probe.
+  const hasLoadedVerses = db.prepare('SELECT 1 FROM bible_verses WHERE version_id = ? LIMIT 1 OFFSET 999')
 
-  for (const code of bundledBibles) {
-    try {
-      const ver = db.prepare('SELECT id FROM bible_versions WHERE code = ?').get(code) as { id: number } | undefined
+  const load = (bulk: boolean): { code: string; count: number }[] => {
+    const imported: { code: string; count: number }[] = []
+    for (const code of bundledBibles) {
+      const ver = findVersion.get(code) as { id: number } | undefined
       if (!ver) continue
-      const n = (db.prepare('SELECT COUNT(*) n FROM bible_verses WHERE version_id = ?').get(ver.id) as { n: number }).n
-      if (n >= 1000) continue // déjà chargée
-      const gz = resourcePath(`bibles/${code}.json.gz`)
-      const plain = resourcePath(`bibles/${code}.json`)
-      let buf: Buffer | null = null
-      if (existsSync(gz)) buf = gunzipSync(readFileSync(gz))
-      else if (existsSync(plain)) buf = readFileSync(plain)
-      if (!buf) continue
-      const data = JSON.parse(buf.toString('utf8')) as { verses: ImportVerse[] }
-      const count = importBible(code, data.verses)
-      console.log(`[bibles] ${code} : ${count} versets importés`)
-    } catch (e) {
-      console.error(`[bibles] échec de l'import ${code} :`, e)
+      if (hasLoadedVerses.get(ver.id)) continue // déjà chargée
+      let verses: ImportVerse[]
+      try {
+        const gz = resourcePath(`bibles/${code}.json.gz`)
+        const plain = resourcePath(`bibles/${code}.json`)
+        let buf: Buffer | null = null
+        if (existsSync(gz)) buf = gunzipSync(readFileSync(gz))
+        else if (existsSync(plain)) buf = readFileSync(plain)
+        if (!buf) continue
+        verses = (JSON.parse(buf.toString('utf8')) as { verses: ImportVerse[] }).verses
+      } catch (error) {
+        console.error(`[bibles] échec de l'import ${code} :`, error)
+        continue
+      }
+
+      if (!bulk) {
+        try { imported.push({ code, count: importBible(code, verses) }) }
+        catch (error) { console.error(`[bibles] échec de l'import ${code} :`, error) }
+        continue
+      }
+
+      db.exec('SAVEPOINT bundled_bible_version')
+      let count: number
+      try {
+        replaceBibleVerses(ver.id, verses)
+        count = (db.prepare('SELECT COUNT(*) n FROM bible_verses WHERE version_id = ?').get(ver.id) as { n: number }).n
+      } catch (error) {
+        // If rollback itself fails (for example an automatically aborted SQLite
+        // transaction), propagate it to the outer transaction. Never keep
+        // importing with the FTS triggers absent after a broken savepoint.
+        db.exec('ROLLBACK TO bundled_bible_version')
+        db.exec('RELEASE bundled_bible_version')
+        console.error(`[bibles] échec de l'import ${code} :`, error)
+        continue
+      }
+      db.exec('RELEASE bundled_bible_version')
+      imported.push({ code, count })
+    }
+    return imported
+  }
+
+  let imported: { code: string; count: number }[]
+  if (!firstInstall) imported = load(false)
+  else {
+    try {
+      // Only the first installation uses bulk indexing. The outer transaction
+      // covers rows, trigger DDL and FTS rebuild, so interruption restores all
+      // three together. Existing profiles and user imports keep their usual
+      // incremental FTS path, and all durability pragmas remain unchanged.
+      imported = txn(() => {
+        const triggers = db.prepare(`SELECT name, sql FROM sqlite_master WHERE type = 'trigger'
+          AND name IN ('bible_verses_ai', 'bible_verses_ad', 'bible_verses_au')`).all() as { name: string; sql: string }[]
+        if (triggers.length !== 3 || triggers.some((trigger) => !trigger.sql)) throw new Error('Déclencheurs FTS incomplets')
+        for (const trigger of triggers) db.exec(`DROP TRIGGER ${trigger.name}`)
+        const result = load(true)
+        for (const trigger of triggers) db.exec(trigger.sql)
+        db.exec("INSERT INTO bible_verses_fts(bible_verses_fts) VALUES ('rebuild')")
+        return result
+      })
+    } catch (error) {
+      // The previously valid seed remains available. The next launch retries
+      // missing versions using the ordinary incremental import path.
+      console.error('[bibles] échec de l’import initial groupé, transaction annulée :', error)
+      return
     }
   }
+  for (const { code, count } of imported) console.log(`[bibles] ${code} : ${count} versets importés`)
 }
 
 function defaultBackgroundDiskPath(fileName: string): string {
@@ -273,7 +340,8 @@ function seedDefaultBackgrounds(): void {
             file_path = ?,
             thumbnail_path = NULL,
             duration = NULL
-      WHERE id = ?`
+      WHERE id = ? AND (type IS NOT 'image' OR title IS NOT ? OR file_path IS NOT ?
+        OR thumbnail_path IS NOT NULL OR duration IS NOT NULL)`
   )
   const insertAssetRow = db.prepare(
     `INSERT INTO image_assets
@@ -293,8 +361,11 @@ function seedDefaultBackgrounds(): void {
             asset_origin = 'imported',
             is_active = 1,
             updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-      WHERE id = ?`
+      WHERE id = ? AND (title IS NOT ? OR description IS NOT ? OR category IS NOT 'Fonds'
+        OR theme IS NOT 'Fond d''ecran' OR orientation IS NOT 'landscape' OR license_status IS NOT ?
+        OR source IS NOT ? OR author IS NOT 'ICC Brest' OR asset_origin IS NOT 'imported' OR is_active IS NOT 1)`
   )
+  const findTags = db.prepare('SELECT tag, language FROM image_tags WHERE image_asset_id = ? ORDER BY id')
   const deleteTags = db.prepare('DELETE FROM image_tags WHERE image_asset_id = ?')
   const insertTag = db.prepare("INSERT INTO image_tags (image_asset_id, tag, language) VALUES (?, ?, 'fr')")
 
@@ -315,12 +386,12 @@ function seedDefaultBackgrounds(): void {
       if (seeded) {
         mediaId = seeded.mediaId
         assetId = seeded.assetId
-        updateMediaRow.run(bg.title, filePath, mediaId)
+        updateMediaRow.run(bg.title, filePath, mediaId, bg.title, filePath)
       } else {
         const existingMedia = findByPath.get(filePath) as { mediaId: number } | undefined
         if (existingMedia) {
           mediaId = existingMedia.mediaId
-          updateMediaRow.run(bg.title, filePath, mediaId)
+          updateMediaRow.run(bg.title, filePath, mediaId, bg.title, filePath)
           const asset = findAsset.get(mediaId) as { assetId: number } | undefined
           assetId = asset?.assetId ?? ensureAssetRow(mediaId, 'image')
         } else {
@@ -329,9 +400,13 @@ function seedDefaultBackgrounds(): void {
         }
       }
 
-      updateAssetRow.run(bg.title, description, DEFAULT_BACKGROUND_LICENSE, source, assetId)
-      deleteTags.run(assetId)
-      for (const tag of bg.tags) insertTag.run(assetId, tag)
+      const values = [bg.title, description, DEFAULT_BACKGROUND_LICENSE, source]
+      updateAssetRow.run(...values, assetId, ...values)
+      const tags = findTags.all(assetId) as { tag: string; language: string | null }[]
+      if (tags.length !== bg.tags.length || tags.some((row, index) => row.tag !== bg.tags[index] || row.language !== 'fr')) {
+        deleteTags.run(assetId)
+        for (const tag of bg.tags) insertTag.run(assetId, tag)
+      }
     }
   })
 }
@@ -553,7 +628,7 @@ export function listBooks(versionId?: number): BibleBook[] {
   const rows = db
     .prepare(
       `SELECT b.id AS id, cb.osis_code AS osis, b.name AS name, cb.canonical_order AS ord,
-              (SELECT MAX(chapter) FROM bible_verses WHERE book_id = b.id) AS chapters
+              (SELECT MAX(chapter) FROM bible_verses WHERE version_id = b.version_id AND book_id = b.id) AS chapters
        FROM bible_books b JOIN canonical_books cb ON cb.id = b.canonical_book_id
        WHERE b.version_id = ?
        ORDER BY cb.canonical_order`
@@ -722,7 +797,10 @@ export function listMedia(category?: string): MediaItem[] {
        ORDER BY mf.created_at DESC`
     )
     .all(...(where ? [category as string] : [])) as unknown as MediaRow[]
-  return rows.map((r) => ({
+  return rows.map((r) => {
+    const record = r.type === 'video' ? posterStore.get(r.id) : null
+    const poster = record ? inspectPoster(record, join(app.getPath('userData'), 'video-posters')) : {}
+    return ({
     id: r.id,
     type: r.type,
     title: r.title ?? 'Sans titre',
@@ -731,10 +809,20 @@ export function listMedia(category?: string): MediaItem[] {
     // Un fichier importé peut avoir été déplacé ou supprimé hors de l'application.
     // Dans ce cas, le renderer affiche sa couleur/icône de repli sans déclencher
     // une requête media:// vouée à échouer.
-    src: existsSync(r.filePath) ? `media://m/${r.id}` : undefined,
+    src: isLocalMediaPath(r.filePath) && existsSync(r.filePath) ? `media://m/${r.id}` : undefined,
+    poster: poster.path ? `media://poster/${r.id}?v=${record?.sourceKey?.slice(0, 16)}` : undefined,
+    posterStatus: poster.status,
     tags: r.tags ? r.tags.split(',').filter(Boolean) : [],
     usageRights: r.rights ?? undefined
-  }))
+    })
+  })
+}
+
+export function getMediaPosterStore(): PosterStore { return posterStore }
+
+export function getMediaPosterPath(id: number): string | null {
+  const record = posterStore.get(id)
+  return record ? inspectPoster(record, join(app.getPath('userData'), 'video-posters')).path ?? null : null
 }
 
 /** Garantit une ligne image_assets pour un média (images ET vidéos) et renvoie son id. */
@@ -861,6 +949,46 @@ export function updateAudioSuggestionStatus(
 
 export function clearAudioSuggestionHistory(): void {
   db.prepare('DELETE FROM audio_suggestion_history').run()
+}
+
+function countdownPresetSelect(): string {
+  return `SELECT id, name, duration_seconds AS durationSeconds,
+                 warning_threshold_seconds AS warningThresholdSeconds,
+                 created_at AS createdAt, updated_at AS updatedAt
+          FROM timers
+          WHERE type = 'countdown_duration'`
+}
+
+export function listCountdownPresets(): CountdownPreset[] {
+  return db
+    .prepare(`${countdownPresetSelect()} ORDER BY updated_at DESC, id DESC`)
+    .all() as unknown as CountdownPreset[]
+}
+
+export function createCountdownPreset(draft: CountdownPresetDraft): CountdownPreset {
+  const name = draft.name.trim().slice(0, 120)
+  if (!name) throw new Error('Le nom du compte à rebours est obligatoire.')
+  const requestedDuration = Number(draft.durationSeconds)
+  const requestedThreshold = Number(draft.warningThresholdSeconds)
+  if (!Number.isFinite(requestedDuration) || !Number.isFinite(requestedThreshold)) {
+    throw new Error('La durée et le seuil d’alerte doivent être des nombres valides.')
+  }
+  const durationSeconds = Math.max(60, Math.min(36_000, Math.round(requestedDuration)))
+  const warningThresholdSeconds = Math.max(0, Math.min(7_200, Math.round(requestedThreshold)))
+  const result = db.prepare(
+    `INSERT INTO timers (name, type, duration_seconds, warning_threshold_seconds, display_mode)
+     VALUES (?, 'countdown_duration', ?, ?, 'pastor')`
+  ).run(name, durationSeconds, warningThresholdSeconds)
+  return db
+    .prepare(`${countdownPresetSelect()} AND id = ?`)
+    .get(Number(result.lastInsertRowid)) as unknown as CountdownPreset
+}
+
+export function removeCountdownPreset(id: number): boolean {
+  const result = db
+    .prepare("DELETE FROM timers WHERE id = ? AND type = 'countdown_duration'")
+    .run(Math.round(id))
+  return Number(result.changes) > 0
 }
 
 interface TtsGenerationRow {
@@ -1022,18 +1150,16 @@ export function removeTtsVoiceSample(id: number): string | null {
 }
 
 export function currentDeroule(): DerouleItem[] {
-  const service = db.prepare('SELECT id FROM services ORDER BY created_at DESC LIMIT 1').get() as
-    | { id: number }
-    | undefined
-  if (!service) return []
-  const rows = db
-    .prepare(
-      `SELECT id, item_type AS type, display_order AS "order", COALESCE(notes, item_type) AS label, payload
-       FROM service_items WHERE service_id = ? ORDER BY display_order`
-    )
-    .all(service.id) as unknown as (DerouleItem & { payload: string | null })[]
-  return rows.map(({ payload, ...it }) => (payload ? { ...it, payload: JSON.parse(payload) } : it))
+  return derouleRepository.current()
 }
+
+export const getDerouleDocument = (): ReturnType<typeof derouleRepository.document> => derouleRepository.document()
+export const getDerouleLibrary = (): ReturnType<typeof derouleRepository.library> => derouleRepository.library()
+export const selectDerouleService = (id: number): ReturnType<typeof derouleRepository.selectService> => derouleRepository.selectService(id)
+export const duplicateDerouleService = (title: string): ReturnType<typeof derouleRepository.duplicateService> => derouleRepository.duplicateService(title)
+export const saveDerouleTemplate = (name: string): ReturnType<typeof derouleRepository.saveTemplate> => derouleRepository.saveTemplate(name)
+export const createDerouleFromTemplate = (templateId: number, title: string): ReturnType<typeof derouleRepository.createFromTemplate> => derouleRepository.createFromTemplate(templateId, title)
+export const removeDerouleTemplate = (id: number): void => derouleRepository.removeTemplate(id)
 
 export function getSettingsView(): AppSettingsView {
   const s = db
@@ -1191,18 +1317,8 @@ export function setSongCollections(songId: number, collectionIds: number[]): voi
   })
 }
 
-export function saveDeroule(items: DerouleItem[]): void {
-  let svc = db.prepare('SELECT id FROM services ORDER BY created_at DESC LIMIT 1').get() as { id: number } | undefined
-  if (!svc) {
-    const info = db.prepare("INSERT INTO services (title) VALUES ('Culte du dimanche')").run()
-    svc = { id: Number(info.lastInsertRowid) }
-  }
-  const sid = svc.id
-  txn(() => {
-    db.prepare('DELETE FROM service_items WHERE service_id=?').run(sid)
-    const ins = db.prepare('INSERT INTO service_items (service_id, item_type, item_ref_id, display_order, notes, payload) VALUES (?,?,?,?,?,?)')
-    items.forEach((it, i) => ins.run(sid, it.type, null, i + 1, it.label, it.payload ? JSON.stringify(it.payload) : null))
-  })
+export function saveDeroule(items: DerouleItem[], serviceId?: number): void {
+  derouleRepository.save(items, serviceId)
 }
 
 export function saveSettings(patch: Partial<AppSettingsView>): AppSettingsView {
@@ -1255,11 +1371,7 @@ export function checkpoint(): void {
 }
 
 export function getCurrentService(): CurrentService {
-  const s = db.prepare('SELECT title, service_date FROM services ORDER BY created_at DESC LIMIT 1').get() as
-    | { title: string; service_date: string | null }
-    | undefined
-  const date = s?.service_date ?? new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })
-  return { title: s?.title ?? 'Culte du dimanche', date }
+  return derouleRepository.currentService()
 }
 
 /** Importe (ou remplace) les versets d'une version identifiée par son code. */
@@ -1268,32 +1380,35 @@ export function importBible(code: string, verses: ImportVerse[]): number {
   if (!version) throw new Error(`Version inconnue : ${code}`)
   const vid = version.id
 
-  txn(() => {
-    db.prepare('DELETE FROM bible_verses WHERE version_id = ?').run(vid)
-    const findCanon = db.prepare('SELECT id, default_name_fr, default_name_en, testament, canonical_order FROM canonical_books WHERE osis_code = ?')
-    const findBook = db.prepare('SELECT id FROM bible_books WHERE version_id = ? AND canonical_book_id = ?')
-    const insBook = db.prepare('INSERT INTO bible_books (version_id, canonical_book_id, book_number, name, testament) VALUES (?,?,?,?,?)')
-    const insVerse = db.prepare('INSERT OR REPLACE INTO bible_verses (version_id, book_id, chapter, verse, text, normalized_text) VALUES (?,?,?,?,?,?)')
-    const lang = db.prepare('SELECT language FROM bible_versions WHERE id = ?').get(vid) as { language: string }
-    const bookCache = new Map<string, number>()
-
-    for (const r of verses) {
-      let bookId = bookCache.get(r.osis)
-      if (bookId == null) {
-        const canon = findCanon.get(r.osis) as
-          | { id: number; default_name_fr: string; default_name_en: string; testament: string; canonical_order: number }
-          | undefined
-        if (!canon) continue // livre hors canon : ignoré
-        const existing = findBook.get(vid, canon.id) as { id: number } | undefined
-        bookId = existing
-          ? existing.id
-          : Number(insBook.run(vid, canon.id, canon.canonical_order, lang.language === 'en' ? canon.default_name_en : canon.default_name_fr, canon.testament).lastInsertRowid)
-        bookCache.set(r.osis, bookId)
-      }
-      insVerse.run(vid, bookId, r.chapter, r.verse, r.text, normalize(r.text))
-    }
-  })
+  txn(() => replaceBibleVerses(vid, verses))
   return (db.prepare('SELECT COUNT(*) n FROM bible_verses WHERE version_id = ?').get(vid) as { n: number }).n
+}
+
+/** Shared insertion body; the caller owns the transaction or savepoint. */
+function replaceBibleVerses(vid: number, verses: ImportVerse[]): void {
+  db.prepare('DELETE FROM bible_verses WHERE version_id = ?').run(vid)
+  const findCanon = db.prepare('SELECT id, default_name_fr, default_name_en, testament, canonical_order FROM canonical_books WHERE osis_code = ?')
+  const findBook = db.prepare('SELECT id FROM bible_books WHERE version_id = ? AND canonical_book_id = ?')
+  const insBook = db.prepare('INSERT INTO bible_books (version_id, canonical_book_id, book_number, name, testament) VALUES (?,?,?,?,?)')
+  const insVerse = db.prepare('INSERT OR REPLACE INTO bible_verses (version_id, book_id, chapter, verse, text, normalized_text) VALUES (?,?,?,?,?,?)')
+  const lang = db.prepare('SELECT language FROM bible_versions WHERE id = ?').get(vid) as { language: string }
+  const bookCache = new Map<string, number>()
+
+  for (const r of verses) {
+    let bookId = bookCache.get(r.osis)
+    if (bookId == null) {
+      const canon = findCanon.get(r.osis) as
+        | { id: number; default_name_fr: string; default_name_en: string; testament: string; canonical_order: number }
+        | undefined
+      if (!canon) continue // livre hors canon : ignoré
+      const existing = findBook.get(vid, canon.id) as { id: number } | undefined
+      bookId = existing
+        ? existing.id
+        : Number(insBook.run(vid, canon.id, canon.canonical_order, lang.language === 'en' ? canon.default_name_en : canon.default_name_fr, canon.testament).lastInsertRowid)
+      bookCache.set(r.osis, bookId)
+    }
+    insVerse.run(vid, bookId, r.chapter, r.verse, r.text, normalize(r.text))
+  }
 }
 
 const VIDEO_EXT = /\.(mp4|webm|mov|m4v|ogv|avi|mkv)$/i

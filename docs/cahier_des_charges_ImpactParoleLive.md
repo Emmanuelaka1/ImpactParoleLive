@@ -3,7 +3,8 @@
 **Projet :** ImpactParoleLive — application de projection pour église, culte, conférence et événement chrétien  
 **Version :** 2.0-alpha.5
 **Date :** 2026-07-26
-**Statut :** V2 en cours — Text to Speech local et sondages participants P1 livrés, validations terrain en cours
+**Mise à jour documentaire :** 2026-10-20 — décompteur, revue fonctionnelle de la régie, brouillons et pagination des chants ; version 2.0-alpha.5 inchangée
+**Statut :** V2 en cours — Text to Speech local et sondages participants P1 livrés, validations terrain à planifier et à consigner
 **Langues prévues :** Français et anglais en priorité  
 
 ---
@@ -12,6 +13,11 @@
 
 | Version | Date | Principales évolutions |
 |---|---|---|
+| 2.0-alpha.5 (chants) | 2026-10-20 | **ACT-121** : brouillons retrouvés après changement d'onglet pendant la session de la fenêtre opérateur, suivi d'une sauvegarde en cours et copie proposée en cas de version modifiée/supprimée. Pagination des longues strophes sur six lignes visuelles estimées par page, navigation PageUp/PageDown, conservation de l'emphase et ajustement de taille en sortie ; la source entière reste dans la bibliothèque et le déroulé. La fermeture/recharge ne conserve pas le brouillon. [Périmètre, preuves et limites](livrables/13-chants-brouillons-pagination.md). Recette terrain ouverte ; version inchangée. |
+| 2.0-alpha.5 (revue fonctionnelle) | 2026-10-20 | **ACT-119/120** : décompteur recalé sur le temps écoulé, navigation/comparaison Bible et ajouts rapides au déroulé fiabilisés, priorité des fonds/thèmes live, cible de projection respectée, cycle de vie micro et suivi sondages sécurisés, modèles de description visuelle FR/EN réversibles. Bilan par module, résultats exécutés et limites dans le [livrable 12](livrables/12-revue-fonctionnelle.md). Aucune clôture implicite des 344 exigences ni de la recette terrain. Version inchangée. |
+| 2.0-alpha.5 (démarrage) | 2026-10-19 | **ACT-118** : index SQL des livres, initialisation idempotente, import FTS groupé sur profil neuf et chargement différé des écrans. Réception d'une projection avant montage et après recharge de sortie fiabilisée. 373 tests, 3 parcours Electron, 33 comparaisons visuelles réussis. Mesures et limites dans le livrable 07 ; cible de démarrage < 5 s et recette terrain toujours ouvertes. Version inchangée. |
+| 2.0-alpha.5 (suivi) | 2026-10-19 | **Corrections de régie** : découpage des chants par blocs séparés par une ligne vide, normalisation des anciens paragraphes en lecture sans migration de base, parité bouton/H pour l'accueil sans texte et utilisation du fond d'accueil de la destination. Précisions sur la robustesse des écrans Chants, Médias, Déroulé et les gardes clavier. Les vérifications automatisées sont distinguées de la recette terrain ; aucune nouvelle version n'est déclarée par cette mise à jour. |
+| 2.0-alpha.5 (lot complémentaire) | 2026-10-19 | **Modèles et copies de déroulé, recherche Bible courte, atelier visuels, posters et FR/EN** : noyau fonctionnel vérifié localement (352 tests, 3 parcours Electron, 33 comparaisons visuelles). Banc jusqu'au rendu et ZIP portable contrôlé ; démarrage, NSIS, signature et recette terrain encore ouverts. Version inchangée ; guides et limites mis à jour. |
 | 2.0-alpha.5 | 2026-07-26 | **Text to Speech local avec modèles vocaux audio** : Chatterbox Multilingual V3 devient le fournisseur par défaut sans clé API. Les MP3/WAV importés servent directement de références de timbre, restent sur le poste et produisent des WAV filigranés. Ajout du choix Local/ElevenLabs, de la langue, des réglages Chatterbox, d'une installation Python isolée et d'une confirmation obligatoire des droits et du consentement. ElevenLabs reste un fournisseur cloud optionnel. |
 | 2.0-alpha.4 | 2026-07-25 | **Text to Speech ElevenLabs** : catalogue des voix du compte, choix du modèle, réglages vocaux, génération et lecture MP3, historique SQLite, export et suppression contrôlée. Les exports audio fournis peuvent être importés comme aperçus privés, copiés dans les données locales de l'application sans téléversement ni clonage implicite. La clé API reste dans le processus principal. Une validation avec une vraie clé et les voix du compte cible reste requise avant pilote. |
 | 2.0-alpha.3 | 2026-07-25 | **Sondages participants P1** : mini-serveur HTTP/SSE intégré sur le Wi-Fi local, lien à jeton aléatoire et QR code, page mobile responsive, vote anonyme par cookie technique `HttpOnly` anti double-vote, synchronisation des résultats dans la régie, cinq modes projetés (question, QR, compteur, live, final), exports CSV/JSON et archive agrégée supprimable. Le parcours complet est couvert par tests serveur, composant, projection et Electron ; le scan sur téléphone réel et la cible réseau < 500 ms restent à qualifier sur le site pilote. |
@@ -231,7 +237,7 @@ Elle pourra afficher :
 - le verset actuellement projeté ;
 - le sondage en cours ou le nombre de réponses reçues, si nécessaire.
 
-> ✅ **Écran de retour livré (2026-06-16, ACT-065)** — initialement prévu V3, avancé. Fenêtre Electron dédiée ([return.html](src/renderer/return.html) → [ReturnView.tsx](src/renderer/src/return/ReturnView.tsx)) plein écran sur le moniteur choisi (sélecteur dans Paramètres → `screens:setReturn`), affichant **l'horloge**, le **miroir du contenu projeté** (verset/chant/texte) et le **décompteur de temps de parole** (poussé par l'écran Minuteurs, bascule « écran de retour »). Reçoit aussi le **thème** à chaud. Reste possible : afficher le sondage en cours.
+> ✅ **Écran de retour livré (2026-06-16, ACT-065)** — initialement prévu V3, avancé. Fenêtre Electron dédiée ([return.html](../src/renderer/return.html) → [ReturnView.tsx](../src/renderer/src/return/ReturnView.tsx)) plein écran sur le moniteur choisi (sélecteur dans Paramètres → `screens:setReturn`), affichant **l'horloge**, le **miroir du contenu projeté** (verset/chant/texte) et le **décompteur de temps de parole** (poussé par l'écran Minuteurs, bascule « écran de retour »). Reçoit aussi le **thème** à chaud. Reste possible : afficher le sondage en cours.
 
 ### 4.4. Sélection et duplication des sorties de projection
 
@@ -301,6 +307,17 @@ Les résultats devront afficher :
 - **REQ-BIB-013** — le score de pertinence ;
 - **REQ-BIB-014** — un bouton de prévisualisation ;
 - **REQ-BIB-015** — un bouton de projection.
+
+**Lot du 2026-10-19 — livré et vérifié :** l'écran Bible démarre en mode
+**Référence**, avec une saisie vide. Le mode **Mots-clés** doit être sélectionné
+explicitement. Il accepte **un mot d'au moins deux caractères**, deux mots et les
+expressions : `amour`, `foi`, `grâce`, `car dieu`, `Dieu a tant aimé`. Le seuil
+précédent de trois mots est retiré ; une saisie vide, la ponctuation seule ou des
+mots d'un seul caractère ne lancent pas de recherche. Les résultats de score
+inférieur à **20 %** restent masqués (`MIN_KEYWORD_SCORE = 20`). `REQ-BIB-009`
+conserve son périmètre ; BL-045 est clôturé par les tests composants et le parcours
+Electron réel, consignés dans le [rapport](livrables/01-rapport-couverture-objectifs.md).
+La mesure de performance de bout en bout sur poste cible reste ouverte.
 
 ### 5.3. Projection des versets
 
@@ -732,6 +749,26 @@ L'utilisateur devra pouvoir :
 - **REQ-SONG-009** — ajouter les informations de copyright ;
 - **REQ-SONG-010** — ajouter le numéro CCLI ou équivalent si nécessaire.
 
+**État implémenté au 2026-10-19 — fiabilité de l'édition :** les réponses de recherche
+ou de sélection périmées ne remplacent plus la sélection récente. Les chargements,
+les résultats vides et les erreurs sont visibles, avec relance du chargement.
+Un échec d'enregistrement conserve le brouillon ; les écritures concurrentes sont
+bloquées et un titre vide ne peut pas être enregistré. Les actions internes à Chants
+qui abandonnent une édition demandent confirmation, ainsi que les suppressions.
+À cette date, cette garde n'interceptait pas la navigation vers un autre module
+de l'application.
+
+**Complément implémenté le 2026-10-20 — ACT-121 / BL-046 :** le brouillon est
+désormais conservé lors du changement de module, avec titre, auteur, CCLI, paroles
+exactes et mode Texte complet/Sections. Une sauvegarde en cours poursuit son
+exécution et son résultat est retrouvé au retour ; son échec garde le brouillon.
+Cette conservation reste limitée à la session de la fenêtre opérateur, **sans
+fermeture ni rechargement**. L'action **Enregistrer** reste nécessaire pour
+persister le contenu dans la bibliothèque. Avant l'écriture, une relecture détecte
+un chant modifié ou supprimé depuis le début de l'édition et propose
+**Enregistrer une copie**, sans écraser la version existante. Les confirmations
+d'abandon internes sont conservées.
+
 ### 8.2. Structure d'un chant
 
 **REQ-SONG-011** — Un chant devra pouvoir être organisé par sections :
@@ -746,6 +783,36 @@ Refrain final
 
 **REQ-SONG-012** — Chaque section devra pouvoir être projetée séparément.
 
+**Précision implémentée le 2026-10-19 (`REQ-SONG-011/012`) :** une strophe correspond
+à un **bloc de paroles séparé du suivant par une ligne vide**. Un retour simple reste
+dans le bloc ; le renvoi visuel d'une ligne longue ne crée pas de section. Les titres
+explicites reconnus, notamment Strophe, Couplet, Refrain et Pont, délimitent aussi
+les sections. Les lignes vides répétées et un titre suivi d'une ligne vide ne créent
+pas de strophe vide sans paroles.
+
+L'exemple suivant produit **exactement deux sections** ; la liste reste entièrement
+dans la seconde :
+
+```text
+Strophe 1
+Le mot édifier est le mot grecque "Oikodomeo"
+
+Qui signifie :
+▪ Bâtir, construire (depuis les fondations)
+▪ Remettre en état, rebâtir, réparer
+▪ Fortifier
+```
+
+Les chants existants sont normalisés à leur chargement dans l'écran Chants : les
+paragraphes contenus dans une ancienne section deviennent des sections distinctes,
+sans interpréter les mots de leurs paroles comme des titres. La première partie
+conserve son type nommé (Refrain, Pont, etc.) ; les nouvelles parties reçoivent des
+libellés Strophe et les numéros de strophes/ordres sont rendus cohérents. Une section
+manuelle entièrement vide peut rester comme emplacement d'édition. Cette lecture
+n'effectue **ni migration de schéma ni réécriture automatique de la base** ; seul un
+enregistrement explicite persiste le résultat. Elle ne regroupe pas des sections
+déjà séparées dépourvues de marqueurs permettant de retrouver les blocs d'origine.
+
 ### 8.3. Projection des chants
 
 L'application devra permettre :
@@ -757,6 +824,18 @@ L'application devra permettre :
 - **REQ-SONG-017** — d'afficher ou masquer les informations de copyright.
 
 **REQ-SONG-019** — ✅ implémenté V1 : les sections de chant bénéficient du **même traitement de projection que les versets** — **auto-ajustement** de la taille du texte (`REQ-DISP-005`), **mise en valeur de mots** par position avec **couleur au choix** dans l'aperçu (`REQ-DISP-003`), et **ajout au déroulé** (avec libellé auto, rejouable et **éditable** depuis le déroulé, cf. `REQ-BIB-042`).
+
+**Complément implémenté le 2026-10-20 — ACT-121 / BL-040 :** les longues strophes
+sont réparties en pages d'affichage, avec une cible de six lignes visuelles
+estimées par page. Une ligne de paroles qui tient sur une page reste entière ;
+une ligne très longue peut être répartie sans perte de mots. Le titre et le
+transport indiquent la progression, avec boutons précédente/suivante et touches
+**PageUp/PageDown** hors des champs de saisie. L'emphase est conservée par page et
+la taille du texte s'ajuste à l'espace disponible en sortie. Ces pages ne créent
+**aucune nouvelle strophe enregistrée** : la bibliothèque et l'ajout au déroulé
+conservent la source entière. La qualification de lisibilité sur les écrans et
+formats réels reste à consigner ; le [livrable 13](livrables/13-chants-brouillons-pagination.md)
+détaille le périmètre et les validations.
 
 ### 8.5. Recueils de chants (collections)
 
@@ -777,7 +856,7 @@ JSON         (ultérieur)
 TXT          (ultérieur)
 ```
 
-> ✅ **OpenLyrics implémenté V1** : module [openlyrics.ts](src/main/openlyrics.ts) (parseur léger sans DOM + sérialiseur 0.9, mapping des strophes v/c/b/p…↔Couplet/Refrain/Pont/Pré-refrain). Import par dialogue → nouveau chant (`songs:importFile` → `importSong`) ; export du chant courant en `.xml` (`songs:exportFile` → `toOpenLyrics`). Boutons « Importer (OpenLyrics) » et « Exporter » dans l'écran Chants. Aller-retour testé (titre/auteur/paroles/sections). CSV/JSON/TXT restent ultérieurs.
+> ✅ **OpenLyrics implémenté V1** : module [openlyrics.ts](../src/main/openlyrics.ts) (parseur léger sans DOM + sérialiseur 0.9, mapping des strophes v/c/b/p…↔Couplet/Refrain/Pont/Pré-refrain). Import par dialogue → nouveau chant (`songs:importFile` → `importSong`) ; export du chant courant en `.xml` (`songs:exportFile` → `toOpenLyrics`). Boutons « Importer (OpenLyrics) » et « Exporter » dans l'écran Chants. Aller-retour testé (titre/auteur/paroles/sections). CSV/JSON/TXT restent ultérieurs.
 
 ---
 
@@ -796,6 +875,14 @@ L'utilisateur devra pouvoir :
 - **REQ-MED-005** — créer des catégories : annonces, fonds, événements, prédication ;
 - **REQ-MED-006** — prévisualiser une image avant projection ;
 - **REQ-MED-021** — annoter chaque média de **tags** (mots-clés libres) et de **droits d'utilisation** (licence). ✅ implémenté V1 (images **et** vidéos) — éditeur de métadonnées dans l'aperçu (catégorie, droits via liste de présets, tags) ; stockage `image_assets.category`/`license_status` + table `image_tags` ; `media:update` (IPC).
+
+**Améliorations implémentées au 2026-10-19 :** recherche combinée sur titre,
+catégorie et tags, insensible aux accents ; conservation de la sélection et du
+pilotage vidéo lors d'un changement de filtre ; visibilité du média après import
+par remise à zéro des filtres. Les erreurs de chargement sont relançables, les
+échecs de suppression ou de mise à jour des métadonnées sont signalés et les
+écritures simultanées sont bloquées. Un échec de suppression conserve le média
+sélectionné et le direct.
 
 **REQ-MED-007** — Formats à prévoir :
 
@@ -822,7 +909,7 @@ L'utilisateur devra pouvoir :
 - **REQ-MED-017** — prévisualiser la vidéo dans l'interface opérateur ;
 - **REQ-MED-020** — piloter la vidéo projetée depuis l'aperçu, **curseur de position (seek)** compris.
 
-**REQ-MED-019** — ✅ implémenté V1 (images **et** vidéos) : **import** par dialogue (détection auto image/vidéo selon l'extension) ; **médiathèque** avec **vignettes réelles** (image, ou 1ʳᵉ frame + badge ▶ pour la vidéo) ; **panneau d'aperçu** (image, ou **lecteur vidéo** avec contrôles) ; **projection plein écran** (`<img>` en `cover`, ou `<video>` autoplay/boucle/muet en arrière-plan). Les fichiers sont servis au renderer par un **protocole `media://`** (streaming, requêtes *Range* pour la vidéo) — pas de copie ni de base64. **Contrôles vidéo en projection** (`REQ-MED-010→014`) : depuis le moniteur « en direct », l'opérateur pilote la vidéo projetée — **lecture/pause**, **stop** (retour au début), **muet**, **volume**, **boucle** — via IPC `projection:control` (la fenêtre de projection a `autoplayPolicy: no-user-gesture-required`). **Pilotage depuis l'aperçu** (`REQ-MED-020`) : lorsque le média prévisualisé **est celui qui est projeté**, le lecteur d'aperçu **pilote la projection** via une **barre de transport** (lecture / pause / **déplacement du curseur — action `seek`**). Pour éviter tout doublon, les contrôles sont répartis sur **une seule source d'état partagée** : **lecture/pause** (synchronisés dans les deux sens) et **curseur** sur l'aperçu ; **volume / muet / boucle / stop** sur la barre « en direct ». Le son de l'aperçu est coupé pendant le pilotage (anti-écho), et un indicateur signale l'état « pilote ». Le protocole `media://` répond correctement aux requêtes **Range (`206 Partial Content`, `Accept-Ranges`)** — indispensable pour que la position de lecture (et donc le *seek*) fonctionne. *(Miniature vidéo = 1ʳᵉ frame ; génération de poster dédié (`REQ-MED-016`) via FFmpeg = ultérieur.)*
+**REQ-MED-019** — ✅ implémenté V1 (images **et** vidéos) : **import** par dialogue (détection auto image/vidéo selon l'extension) ; **médiathèque** avec **vignettes réelles** (image, ou 1ʳᵉ frame + badge ▶ pour la vidéo) ; **panneau d'aperçu** (image, ou **lecteur vidéo** avec contrôles) ; **projection plein écran** (`<img>` en `cover`, ou `<video>` autoplay/boucle/muet en arrière-plan). Les fichiers sont servis au renderer par un **protocole `media://`** (streaming, requêtes *Range* pour la vidéo) — pas de copie ni de base64. **Contrôles vidéo en projection** (`REQ-MED-010→014`) : depuis le moniteur « en direct », l'opérateur pilote la vidéo projetée — **lecture/pause**, **stop** (retour au début), **muet**, **volume**, **boucle** — via IPC `projection:control` (la fenêtre de projection a `autoplayPolicy: no-user-gesture-required`). **Pilotage depuis l'aperçu** (`REQ-MED-020`) : lorsque le média prévisualisé **est celui qui est projeté**, le lecteur d'aperçu **pilote la projection** via une **barre de transport** (lecture / pause / **déplacement du curseur — action `seek`**). Pour éviter tout doublon, les contrôles sont répartis sur **une seule source d'état partagée** : **lecture/pause** (synchronisés dans les deux sens) et **curseur** sur l'aperçu ; **volume / muet / boucle / stop** sur la barre « en direct ». Le son de l'aperçu est coupé pendant le pilotage (anti-écho), et un indicateur signale l'état « pilote ». Le protocole `media://` répond correctement aux requêtes **Range (`206 Partial Content`, `Accept-Ranges`)** — indispensable pour que la position de lecture (et donc le *seek*) fonctionne. **Lot du 2026-10-19 (ACT-114)** : poster PNG persistant généré à l’import via Chromium isolé, sans FFmpeg ; cache invalidé lorsque le fichier change, rattrapage des anciens médias et reprise explicite en cas d’échec. La grille affiche le poster sans ouvrir un lecteur par vignette. Pixels et persistance après relance vérifiés en Electron ; compatibilité des codecs utilisateur à qualifier.
 
 **REQ-MED-018** — Formats à prévoir :
 
@@ -836,7 +923,7 @@ MKV si possible
 
 ### 9.3. Écrans rapides
 
-**REQ-MED-019** — L'application devra offrir des actions rapides :
+**REQ-MED-022** — L'application devra offrir des actions rapides :
 
 ```text
 Écran noir
@@ -845,6 +932,20 @@ Masquer texte
 Afficher texte
 Reprendre la projection
 ```
+
+> **Correspondance ACT-112 (2026-10-19) :** cet énoncé de §9.3 portait aussi
+> `REQ-MED-019`. Il devient `REQ-MED-022`, identifiant auparavant libre.
+> `REQ-MED-019` reste réservé à l'import et à l'aperçu des médias en §9.2 ; les
+> références historiques à ces fonctions sont conservées. La portée des deux
+> énoncés ne change pas. Voir [l'inventaire](livrables/10-inventaire-exigences.md).
+
+**Accueil sans texte — correction du 2026-10-19 :** le bouton rapide
+« Accueil assemblée · sans texte » et **H** déclenchent la même action avec le fond
+et le voile dédiés à l'accueil (`home`), y compris après leur modification.
+Depuis l'écran Projection, la commande d'accueil utilise également le réglage
+`home` pour l'assemblée ou `returnHome` pour le pasteur, selon la destination.
+Elle ne réutilise pas le fond du contenu projeté (`projection`/`return`). Un accueil
+réglé sur « Aucun fond » reste sans média, même si un fond de projection existe.
 
 ---
 
@@ -878,7 +979,7 @@ Résultat attendu : l'application génère un ou plusieurs visuels prêts à pr�
 
 ---
 
-> ✅ **Module IA images — OpenAI branché (2026-06-16, ACT-087).** Onglet **IA Visuels** : prompt + **style** + **format**, génération via **OpenAI Image API** si `OPENAI_API_KEY` est défini (`OPENAI_IMAGE_MODEL`, défaut `gpt-image-1-mini`), sauvegarde du PNG dans `userData/generated-images`, inscription automatique dans la médiathèque (`media://`) avec métadonnées, **validation humaine** avant projection (§21.6), projection / + déroulé. Sans clé, le générateur local [visuals.ts](src/renderer/src/lib/visuals.ts) reste disponible comme repli hors-ligne. **Reste V2/V3** : images de référence, intégration logo/identité, édition d'image existante, variantes multiples, éditeur post-génération, historique complet des prompts.
+> ✅ **Atelier IA Visuels — lot du 2026-10-19 (ACT-113).** Génération OpenAI (`OPENAI_IMAGE_MODEL`, défaut `gpt-image-1-mini`) ou repli local ; 1–4 variantes, jusqu’à quatre références style/couleur/base et confirmation des droits. Retouche sur copie via Image API, composition locale texte/logo/cadrage avec aperçu du PNG exact, enregistrement dans les médias et historique SQLite horodaté (prompt, modèle, sources, filiation, droits déclarés). Les originaux sont conservés ; les copies sont aplaties et l’archivage ne supprime pas les médias utilisés. Projection après validation humaine. Tests de stockage, appels JSON/multipart simulés, pixels et persistance Electron réussis ; aucune qualité cloud réelle déduite. **Restent** les modèles de prompts, outils avancés du cahier et qualification cloud. Voir [le guide de l’atelier](livrables/11-atelier-visuels.md).
 
 ### 10.1. Objectifs du module
 
@@ -1801,7 +1902,7 @@ Swahili
 - aide utilisateur ;
 - interface opérateur.
 
-> ✅ **Infrastructure i18n FR/EN livrée V1** : [i18n.ts](src/renderer/src/lib/i18n.ts) (dictionnaire bilingue `DICT`, `LangContext`, hook `useT`, `toLang`) ; **bascule réactive sans redémarrage** depuis Paramètres (`onSaved` → `setUiLang`). **Traduits** : navigation, barre supérieure, moniteurs Aperçu/En direct, écran **Paramètres** (vérifié : FR Chants/Médias/Déroulé… → EN Songs/Media/Service plan/Settings). Les libellés profonds des écrans (Bible/Chants/Médias…) se migrent **incrémentalement** via les mêmes clés `t('…')` — chantier de complétion progressif.
+> ✅ **Infrastructure i18n FR/EN livrée V1** : [i18n.ts](../src/renderer/src/lib/i18n.ts) (dictionnaire bilingue `DICT`, `LangContext`, hook `useT`, `toLang`) ; **bascule réactive sans redémarrage** depuis Paramètres (`onSaved` → `setUiLang`). **Traduits** : navigation, barre supérieure, moniteurs Aperçu/En direct, écran **Paramètres** (vérifié : FR Chants/Médias/Déroulé… → EN Songs/Media/Service plan/Settings). Les libellés profonds des écrans (Bible/Chants/Médias…) se migrent **incrémentalement** via les mêmes clés `t('…')` — chantier de complétion progressif.
 
 ### 13.3. Indépendance des langues
 
@@ -1865,6 +1966,26 @@ L'utilisateur devra pouvoir :
 - **REQ-SVC-007** — sauvegarder un modèle ;
 - **REQ-SVC-008** — lancer la projection depuis le déroulé.
 
+**Améliorations implémentées au 2026-10-19 :** la sélection, l'aperçu et l'élément
+en direct sont distingués ; choisir ou prévisualiser un autre élément ne déplace
+pas l'indicateur du contenu déjà projeté et ne change pas son fond. La navigation
+au clavier (Haut/Bas, Début/Fin), le réordonnancement par Alt + Haut/Bas et le menu
+par Maj + F10 sont disponibles. Les modifications de liste attendent une sauvegarde
+réussie ; en cas d'échec, la liste et la sélection précédentes restent disponibles.
+Les mutations sont bloquées avant le chargement initial et pendant une écriture.
+
+**Lot modèles et copies complètes du 2026-10-19 — livré et vérifié :**
+le programme courant peut être dupliqué intégralement sous un nouveau nom.
+Les modèles nommés conservent dans SQLite une copie des éléments au moment de
+l'enregistrement ; créer depuis un modèle produit un nouveau programme sans
+écraser ni l'original ni le modèle. Chaque copie est indépendante, avec ordre,
+libellés, contenus projetables, fonds/voiles et durées conservés. La bibliothèque
+affiche noms et nombre d'éléments ; le choix du programme courant persiste après
+relance. Les fichiers médias restent référencés. BL-042 est clôturé pour
+`REQ-SVC-006/007` : tests composants, SQLite/mock, parcours Electron avec relance
+et contrôles visuels sont consignés dans le rapport. Les autres critères de
+programme et la recette terrain restent à vérifier.
+
 **REQ-SVC-009** — Types d'éléments supportés :
 
 ```text
@@ -1891,7 +2012,7 @@ Décompteur
 
 L'application devra permettre de créer des thèmes d'affichage.
 
-> ✅ **Thèmes appliqués V1** : 4 thèmes (**Studio / Aurora / Daylight / Sanctuary**) restylent réellement l'interface **et** la fenêtre de projection via des **variables CSS** ([theme.ts](src/renderer/src/lib/theme.ts), `applyTheme`/`resolveTheme`). Bascule **en direct** depuis Paramètres et **persistance** (`app_settings.active_theme`). Les options fines de thème (police/marges/ombre/position par type de contenu) restent un enrichissement progressif.
+> ✅ **Thèmes appliqués V1** : 4 thèmes (**Studio / Aurora / Daylight / Sanctuary**) restylent réellement l'interface **et** la fenêtre de projection via des **variables CSS** ([theme.ts](../src/renderer/src/lib/theme.ts), `applyTheme`/`resolveTheme`). Bascule **en direct** depuis Paramètres et **persistance** (`app_settings.active_theme`). Les options fines de thème (police/marges/ombre/position par type de contenu) restent un enrichissement progressif.
 
 Options :
 
@@ -2430,11 +2551,34 @@ services
 service_items
 - id
 - service_id
+- local_id              -- identifiant de l'élément dans son déroulé
 - item_type
 - item_ref_id
 - display_order
 - notes
+- duration              -- durée affichée
+- payload               -- contenu projetable exact, JSON
+- background            -- fond/voile propre à l'élément, JSON
 ```
+
+Compléments SQLite du lot BL-042 (migration des bases existantes dans
+`src/main/derouleRepository.ts`) :
+
+```sql
+deroule_templates
+- id
+- name
+- items_json            -- copie des éléments au moment de l'enregistrement
+- created_at
+
+deroule_state
+- id                    -- ligne unique, id = 1
+- current_service_id    -- déroulé à reprendre après relance
+```
+
+Créer depuis un modèle ou dupliquer le programme insère un nouveau `services`
+avec ses propres `service_items` ; les programmes d'origine et les modèles ne
+sont pas remplacés. La sauvegarde conserve contenus, fonds/voiles et durées.
 
 ### 19.10. Thèmes
 
@@ -2961,14 +3105,24 @@ Pour les sondages :
 | Élément suivant | Flèche droite |
 | Élément précédent | Flèche gauche |
 | Projeter l'aperçu | Entrée |
-| Écran noir | B |
-| Écran vide | V |
-| Masquer texte | H |
+| Ouvrir Bible | B |
+| Ouvrir Minuteurs | M |
+| Accueil assemblée sans texte, avec son fond dédié | H |
 | Rechercher Bible | Ctrl+B |
 | Rechercher chant | Ctrl+S |
 | Ouvrir module sondage | Ctrl+Alt+S |
 | Lancer/mettre en pause minuteur | Espace |
 | Arrêter média | Échap |
+
+**État de l'implémentation au 2026-10-20 :** cette table conserve les propositions
+de raccourcis du cahier des charges ; elle ne vaut pas livraison de chaque ligne.
+Les raccourcis B/M ouvrent Bible/Minuteurs sans modifier les sorties ni démarrer
+de minuteur ; Écran noir reste disponible dans Projection.
+Les actions globales B/M/H/Entrée ignorent les saisies dans `input`, `textarea`,
+`select` ou un éditeur `contenteditable`, la composition de texte, les combinaisons
+Ctrl/Alt/Meta et les événements déjà consommés par un contrôle. Entrée sur un bouton
+ou un lien conserve son action native sans projeter également l'aperçu.
+Le bouton rapide et H partagent l'action d'accueil décrite en §9.3.
 
 ---
 
@@ -3001,7 +3155,22 @@ Fonctionnalités prioritaires :
 19. décompteur de temps de parole ;
 20. sauvegarde et restauration des données.
 
-> ✅ **Périmètre V1 fonctionnellement complet (2026-06-16, ACT-051→055).** Les 20 fonctionnalités sont implémentées et vérifiées. Derniers écarts clôturés : tags/droits des médias (`REQ-MED-021`), comparaison de versions (`REQ-BIB-023/024`), import/export OpenLyrics (`REQ-SONG-018`), interface bilingue FR/EN (`REQ-I18N-003`, chrome + paramètres réactifs), thèmes appliqués + fond d'image/voile (`REQ-DISP-001/002`). Restent comme **enrichissements progressifs** (non bloquants) : traduction des libellés profonds de chaque écran, options fines de thème (police/marges/ombre par type de contenu), surcharge de fond par élément du déroulé.
+> **Bilan historique du 2026-06-16 (ACT-051→055).** Le socle V1 avait été déclaré
+> « fonctionnellement complet » sur les 20 thèmes ci-dessus. Ce bilan recensait
+> notamment les tags/droits des médias (`REQ-MED-021`), la comparaison de versions
+> (`REQ-BIB-023/024`), l'import/export OpenLyrics (`REQ-SONG-018`), le chrome et les
+> paramètres FR/EN (`REQ-I18N-003`), les thèmes et le fond/voile (`REQ-DISP-001/002`).
+> Il constitue un état historique, pas une preuve de conformité à toutes les
+> exigences détaillées du présent cahier des charges.
+
+**Revue du plan au 2026-10-19 :** le socle de projection V1 est fonctionnel, mais
+la **complétude contractuelle n'est pas acquise**. Le lot courant livre et vérifie les
+modèles et copies de déroulé complet (`REQ-SVC-006/007`, BL-042), ainsi que les
+recherches Bible courtes (`REQ-BIB-009`, BL-045). Ces deux écarts sont clôturés avec
+leurs preuves locales. Posters persistants et libellés FR/EN étendus sont aussi vérifiés (ACT-114/115). Restent
+la relecture linguistique, les réglages fins d’affichage, le démarrage et
+la recette terrain (§32). Ces exigences V1 restent obligatoires ; le bilan
+historique ne constitue pas une dérogation. La version `2.0.0-alpha.5` est conservée.
 
 ### 23.2. Version 2 — IA audio et interaction
 
@@ -3024,7 +3193,7 @@ Ajouter :
 
 ### 23.3. Version 3 — IA avancée et recherche intelligente
 
-Ajouter :
+Cibles V3 historiques, avec état d'avancement précisé au 2026-10-19 :
 
 1. recherche approximative améliorée ;
 2. recherche sémantique par embeddings ;
@@ -3032,7 +3201,9 @@ Ajouter :
 4. génération de variantes visuelles à partir de modèles sauvegardés ;
 5. recherche bilingue avancée ;
 6. mode offline de transcription ;
-7. écran de retour pasteur ;
+7. écran de retour pasteur — **livré par anticipation dans le socle actuel**
+   (fenêtre dédiée, affectation de sortie et accueil pasteur distinct) ; la recette
+   sur les écrans physiques du lieu reste à planifier et à consigner ;
 8. télécommande mobile ;
 9. synchronisation cloud optionnelle (backend **Spring Boot / Java**, voir §17.1) ;
 10. import/export avancé ;
@@ -3079,6 +3250,12 @@ La fonctionnalité chants sera validée si :
 - l'utilisateur peut rechercher un chant ;
 - l'utilisateur peut projeter une section ;
 - l'utilisateur peut passer au couplet ou refrain suivant.
+
+Cas de non-régression précisés au 2026-10-19 : l'exemple de §8.2 donne deux sections,
+avant et après enregistrement/réédition ; la liste à puces reste entière en aperçu
+et en projection. Un ancien chant stocké en une section à deux paragraphes affiche
+deux sections dès son ouverture, sans écriture en base à cette étape. Un échec de
+sauvegarde conserve les modifications saisies.
 
 ### 24.4. Médias et images intelligentes
 
@@ -3149,6 +3326,16 @@ La fonctionnalité déroulé sera validée si (couvre `REQ-SVC-001` à `REQ-SVC-
 - l'utilisateur peut dupliquer un déroulé et l'enregistrer comme modèle réutilisable ;
 - l'utilisateur peut lancer la projection directement depuis le déroulé et passer d'un élément au suivant ;
 - l'élément en cours de projection est clairement indiqué dans l'interface opérateur.
+
+Vérifier également qu'une sélection ou un aperçu différent n'altère pas le direct,
+que le clavier permet de naviguer/réordonner sans projection implicite et qu'une
+sauvegarde échouée conserve la liste précédente. Ces contrôles ne valident pas à
+eux seuls l'ensemble des critères de programme et de modèles réutilisables ci-dessus.
+Vérifier également qu'un modèle produit un nouveau programme sans écrasement,
+que deux créations et la copie complète restent indépendantes après modification,
+et que leurs contenus, fonds/voiles, durées et noms/compteurs sont retrouvés après
+relance, avec le dernier programme choisi toujours courant. Créer ou choisir un
+programme ne doit pas déclencher une projection implicite.
 
 ---
 
@@ -3427,12 +3614,26 @@ Les critères d'acceptation (§24) définissent le « quoi » ; cette section d�
 - **IA audio** : corpus audio de référence (versets explicites, fragments, cas ambigus comme « ne crains point ») pour mesurer le taux de bonne suggestion.
 - **Robustesse live** : tests de coupure (réseau, écran, API) validant la dégradation gracieuse (§21.9).
 
+**Couverture des corrections de régie documentée au 2026-10-19 :** les suites
+`test/songText.test.ts`, `test/ChantsScreen.test.tsx`, `test/MediasScreen.test.tsx`,
+`test/DerouleScreen.test.tsx`, `test/keyboard.test.ts` et
+`test/ProjectionScreenBackground.test.tsx` couvrent les règles et interactions
+décrites en §8, §9, §14 et §22. Le parcours Electron et les scénarios visuels
+complètent ces contrôles pour l'affichage des deux strophes et l'accueil.
+Consulter [SUIVI_ACTIONS.md](../SUIVI_ACTIONS.md) pour les résultats datés des campagnes ; la présente
+mise à jour documentaire ne lance pas de nouveaux tests et ne constitue pas une
+recette terrain. Le poste cible, le projecteur, le retour pasteur et les médias
+réels doivent encore être qualifiés avant un événement.
+
 ### 32.3. Checklist avant événement (pré-vol)
 
 ```text
 □ Médias du déroulé testés (lecture vidéo, images)
 □ Écrans détectés et assignés ; plein écran vérifié
 □ Recherche biblique et projection testées
+□ Chant à deux blocs vérifié : deux strophes, liste à puces entière, réédition correcte
+□ Fond d'accueil distinct vérifié par bouton, H et commande de l'écran Projection
+□ Saisie dans les champs et navigation au clavier sans projection involontaire
 □ Sondage de test : QR code scanné, vote reçu, résultat projeté
 □ (si IA audio) niveau d'entrée console OK, suggestion de test obtenue
 □ Sauvegarde récente effectuée
@@ -3510,7 +3711,7 @@ Relie chaque module à sa plage d'identifiants, sa version MVP cible et son crit
 | IA audio | REQ-AUD | REQ-AUD-001 → 022 (§7) | V2 (offline V3) | §24.2 |
 | Synthèse vocale | REQ-TTS | REQ-TTS-001 → 010 (§7.8) | V2 | §24.2 |
 | Chants | REQ-SONG | REQ-SONG-001 → 022 (§8) | V1 | §24.3 |
-| Médias | REQ-MED | REQ-MED-001 → 019 (§9) | V1 | §24.4 |
+| Médias | REQ-MED | REQ-MED-001 → 022 (§9) | V1 | §24.4 |
 | Images IA | REQ-IMG | REQ-IMG-001 → 047 (§10) | **V2** (édition avancée V3) | §24.4 |
 | Horloge & minuteurs | REQ-TIME | REQ-TIME-001 → 031 (§11) | V1 | §24.7 |
 | Sondages | REQ-POLL | REQ-POLL-001 → 067 (§12) | **V2** (création + vote live) | §24.5 |
@@ -3522,7 +3723,14 @@ Relie chaque module à sa plage d'identifiants, sa version MVP cible et son crit
 | Performance / NFR | REQ-NFR-PERF | REQ-NFR-PERF-001 → 009 (§21.1) | V1 | §21.1 (cibles chiffrées) |
 | RGPD / confidentialité | REQ-NFR-RGPD | REQ-NFR-RGPD-001 → 004 (§29.3) | V1 | §29.3 |
 
-> **Total :** 337 exigences identifiées (324 de module dont 42 `REQ-BIB`, 10 `REQ-TTS`, 43 `REQ-REC`, 6 `REQ-DISP` et 5 `REQ-SCR` + 13 non fonctionnelles transverses). Granularité : un identifiant par exigence atomique vérifiable (un énoncé directeur ou un item de liste « devra/pourra »). Les blocs d'exemples, de formats et de types restent rattachés à l'énoncé directeur qui les introduit.
+> **Inventaire vérifié au 2026-10-19 (ACT-112) : 344 identifiants uniques**, dont
+> **331 fonctionnels et 13 NFR** ; zéro doublon de définition et aucune lacune
+> dans les plages de cette matrice. Les écrans rapides §9.3 deviennent
+> `REQ-MED-022` ; `REQ-MED-019` reste l'import/aperçu §9.2. La méthode, les comptes
+> par module et la correspondance sont dans [l'inventaire](livrables/10-inventaire-exigences.md).
+> Ce total décrit le référentiel, pas le nombre de fonctions livrées. Granularité
+> cible : un identifiant par exigence atomique vérifiable ; les exemples, formats
+> et types restent rattachés à l'énoncé directeur qui les introduit.
 
 ---
 

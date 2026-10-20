@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
-import type { ProjectionBackground } from '@shared/types'
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
+import { LangContext } from '@/lib/i18n'
+import type { ProjectionBackground, ProjectionPayload } from '@shared/types'
+import { api } from '@/lib/api'
 import type { Stage } from '@/operator/stage'
 
 const h = vi.hoisted(() => ({
@@ -12,6 +14,7 @@ const h = vi.hoisted(() => ({
   onProjectionBackgroundChange: vi.fn<(_: ProjectionBackground) => void>(),
   onReturnBackgroundChange: vi.fn<(_: ProjectionBackground) => void>(),
   onReturnContentChange: vi.fn<(_: unknown) => void>(),
+  onOpenTimers: vi.fn<() => void>(),
   media: [
     { id: 1, title: 'Fond principal', type: 'image', src: 'media://main-bg' },
     { id: 2, title: 'Fond pasteur', type: 'image', src: 'media://pastor-bg' }
@@ -64,13 +67,23 @@ describe('ProjectionScreen - fonds par ecran', () => {
     h.onProjectionBackgroundChange.mockClear()
     h.onReturnBackgroundChange.mockClear()
     h.onReturnContentChange.mockClear()
+    h.onOpenTimers.mockClear()
     stage.preview = vi.fn()
     stage.go = vi.fn()
     stage.loadForEdit = vi.fn()
   })
 
+  it('n’affiche et ne projette aucun verset par défaut', async () => {
+    render(<ProjectionScreen stage={stage} live={null} onOpenTimers={h.onOpenTimers} />)
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Aucun contenu sélectionné')
+    expect(screen.queryByText(/Jean 3:16/i)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Projeter ce texte/i })).toBeDisabled()
+    expect(stage.go).not.toHaveBeenCalled()
+  })
+
   it('garde un fond distinct pour la projection et le retour pasteur', async () => {
-    render(<ProjectionScreen stage={stage} live={null} onProjectionBackgroundChange={h.onProjectionBackgroundChange} onReturnBackgroundChange={h.onReturnBackgroundChange} />)
+    render(<ProjectionScreen stage={stage} live={null} onOpenTimers={h.onOpenTimers} onProjectionBackgroundChange={h.onProjectionBackgroundChange} onReturnBackgroundChange={h.onReturnBackgroundChange} />)
 
     const mainBg = await screen.findByRole('button', { name: /Fond principal/ })
     const pastorBg = await screen.findByRole('button', { name: /Fond pasteur/ })
@@ -122,7 +135,7 @@ describe('ProjectionScreen - fonds par ecran', () => {
   })
 
   it('renvoie l’accueil sans texte vers la cible active', async () => {
-    render(<ProjectionScreen stage={stage} live={null} onProjectionBackgroundChange={h.onProjectionBackgroundChange} onReturnBackgroundChange={h.onReturnBackgroundChange} onReturnContentChange={h.onReturnContentChange} />)
+    render(<ProjectionScreen stage={stage} live={null} onOpenTimers={h.onOpenTimers} onProjectionBackgroundChange={h.onProjectionBackgroundChange} onReturnBackgroundChange={h.onReturnBackgroundChange} onReturnContentChange={h.onReturnContentChange} />)
 
     await screen.findByRole('button', { name: /Fond principal/ })
     await waitFor(() => expect(h.setProjectionBackground).toHaveBeenCalledWith({ scrim: 0.45 }))
@@ -144,7 +157,7 @@ describe('ProjectionScreen - fonds par ecran', () => {
   })
 
   it('sépare le fond d’accueil du fond de projection', async () => {
-    render(<ProjectionScreen stage={stage} live={null} onProjectionBackgroundChange={h.onProjectionBackgroundChange} onReturnBackgroundChange={h.onReturnBackgroundChange} />)
+    render(<ProjectionScreen stage={stage} live={null} onOpenTimers={h.onOpenTimers} onProjectionBackgroundChange={h.onProjectionBackgroundChange} onReturnBackgroundChange={h.onReturnBackgroundChange} />)
 
     const mainBg = await screen.findByRole('button', { name: /Fond principal/ })
     const pastorBg = await screen.findByRole('button', { name: /Fond pasteur/ })
@@ -167,4 +180,96 @@ describe('ProjectionScreen - fonds par ecran', () => {
       background: { src: 'media://pastor-bg', mediaType: 'image', scrim: 0.45 }
     }, { title: '', text: '' })
   })
+
+  it('traduit les cibles sans changer leur fond enregistré ni le contenu', async () => {
+    const view = render(<LangContext.Provider value="fr"><ProjectionScreen stage={stage} live={{ title: 'Jean 3:16', text: 'Texte original' }} onOpenTimers={h.onOpenTimers} /></LangContext.Provider>)
+    await screen.findByRole('button', { name: /Fond principal/ })
+    fireEvent.click(screen.getByRole('button', { name: 'Accueil' }))
+    fireEvent.click(screen.getByRole('button', { name: /Fond principal/ }))
+    expect(h.saveSettings).toHaveBeenLastCalledWith({ defaultHomeBackgroundId: 1, defaultHomeScrim: 0.45 })
+    const saved = h.saveSettings.mock.calls.length
+    view.rerender(<LangContext.Provider value="en"><ProjectionScreen stage={stage} live={{ title: 'Jean 3:16', text: 'Texte original' }} onOpenTimers={h.onOpenTimers} /></LangContext.Provider>)
+    expect(screen.getByRole('button', { name: 'Home' })).toHaveClass('on')
+    expect(screen.getByRole('button', { name: /Fond principal/ })).toHaveClass('on')
+    fireEvent.click(screen.getByText('Room home · no text'))
+    expect(stage.go).toHaveBeenLastCalledWith({ kind: 'home', background: { src: 'media://main-bg', mediaType: 'image', scrim: 0.45 } }, { title: '', text: '' })
+    expect(h.saveSettings).toHaveBeenCalledTimes(saved)
+    fireEvent.click(screen.getByRole('button', { name: 'Projection', exact: true }))
+    expect(screen.getByText('Texte original')).toBeInTheDocument()
+  })
+
+  it.each([
+    ['fr', 'Régler le compte à rebours'],
+    ['en', 'Set up the countdown']
+  ] as const)('ouvre les minuteurs sans projeter un décompte figé (%s)', async (lang, label) => {
+    render(<LangContext.Provider value={lang}><ProjectionScreen stage={stage} live={null} onOpenTimers={h.onOpenTimers} /></LangContext.Provider>)
+    await screen.findByRole('button', { name: /Fond principal/ })
+
+    fireEvent.click(screen.getByRole('button', { name: label }))
+
+    expect(h.onOpenTimers).toHaveBeenCalledTimes(1)
+    expect(screen.queryByText('09:58')).not.toBeInTheDocument()
+    expect(stage.go).not.toHaveBeenCalled()
+    expect(h.setReturnContent).not.toHaveBeenCalled()
+  })
+
+  it('envoie le chant exact et l’écran noir au pasteur sans modifier l’assemblée', async () => {
+    const payload: ProjectionPayload = { kind: 'song', text: 'Un chant', title: 'Strophe 2', emphasis: ['0:0'], emphasisColor: '#ffffff' }
+    render(<ProjectionScreen stage={stage} live={{ text: payload.text, title: payload.title }} livePayload={payload} onReturnContentChange={h.onReturnContentChange} onOpenTimers={h.onOpenTimers} />)
+    await screen.findByRole('button', { name: /Fond principal/ })
+    fireEvent.click(screen.getByRole('button', { name: 'Pasteur', exact: true }))
+    fireEvent.click(screen.getByRole('button', { name: 'Projeter ce texte' }))
+    expect(h.setReturnContent).toHaveBeenLastCalledWith(payload)
+    expect(h.onReturnContentChange).toHaveBeenLastCalledWith(payload)
+    fireEvent.click(screen.getByRole('button', { name: 'Écran noir', exact: true }))
+    expect(h.setReturnContent).toHaveBeenLastCalledWith({ kind: 'black' })
+    expect(stage.go).not.toHaveBeenCalled()
+  })
+
+  it('conserve les versets, leur disposition et l’emphase en renvoyant le texte', async () => {
+    const payload: ProjectionPayload = { kind: 'verse', text: 'Dieu est amour', reference: '1 Jean 4:8', verses: [{ n: 8, text: 'Dieu est amour' }], verseLineBreak: true, emphasis: ['8:0'] }
+    const live = { text: payload.text, title: payload.reference, verses: payload.verses }
+    render(<ProjectionScreen stage={stage} live={live} livePayload={payload} onOpenTimers={h.onOpenTimers} />)
+    await screen.findByRole('button', { name: /Fond principal/ })
+    fireEvent.click(screen.getByRole('button', { name: 'Projeter ce texte' }))
+    expect(stage.go).toHaveBeenCalledWith(payload, live)
+  })
+
+  it('ne transforme pas le titre d’un média en texte projetable', async () => {
+    render(<ProjectionScreen stage={stage} live={{ title: 'Vidéo', text: 'Vidéo' }} livePayload={{ kind: 'image', label: 'Vidéo', src: 'media://video', mediaType: 'video' }} onOpenTimers={h.onOpenTimers} />)
+    await screen.findByRole('button', { name: /Fond principal/ })
+    expect(screen.getByRole('button', { name: 'Projeter ce texte' })).toBeDisabled()
+  })
+
+  it('attend les fonds avant de modifier les réglages ou de projeter l’accueil', async () => {
+    const original = await api.settings.get()
+    let resolve!: (value: typeof original) => void
+    vi.mocked(api.settings.get).mockReturnValueOnce(new Promise((done) => { resolve = done }))
+    render(<ProjectionScreen stage={stage} live={null} onOpenTimers={h.onOpenTimers} />)
+    expect(screen.getByRole('slider')).toBeDisabled()
+    expect(screen.getByRole('button', { name: /Accueil assemblée/ })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Aucun fond' }))
+    expect(h.saveSettings).not.toHaveBeenCalled()
+    await act(async () => { resolve(original) })
+    expect(screen.getByRole('slider')).toBeEnabled()
+  })
+
+  it('permet de réessayer après une erreur initiale sans enregistrer de faux réglages', async () => {
+    vi.mocked(api.settings.get).mockRejectedValueOnce(new Error('Offline'))
+    render(<ProjectionScreen stage={stage} live={null} onOpenTimers={h.onOpenTimers} />)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Impossible de charger')
+    expect(h.saveSettings).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Réessayer' }))
+    await screen.findByRole('button', { name: /Fond principal/ })
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByRole('slider')).toBeEnabled()
+  })
+
+  it('signale une erreur de sauvegarde', async () => {
+    h.saveSettings.mockRejectedValueOnce(new Error('Disk full'))
+    render(<ProjectionScreen stage={stage} live={null} onOpenTimers={h.onOpenTimers} />)
+    fireEvent.click(await screen.findByRole('button', { name: /Fond principal/ }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('n’a pas pu être enregistré')
+  })
+
 })

@@ -1,13 +1,16 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Song, SongDetail, SongSection, SongCollection } from '@shared/types'
 import { api } from '@/lib/api'
 import { addToDeroule } from '@/lib/deroule'
 import { useT } from '@/lib/i18n'
-import { parseStructuredSongText, sectionsToStructuredSongText } from '@/lib/songText'
+import { parseStructuredSongText, sectionsToStructuredSongText, splitSongSections } from '@/lib/songText'
+import { sameSongContent, updateSongDraftSession, useSongDraftSession } from '@/lib/songDraftSession'
+import { paginateSongItem } from '@/lib/songPagination'
 import type { Stage, SongNavigator } from '../stage'
 
 const clone = (s: SongDetail): SongDetail => ({ ...s, sections: s.sections.map((x) => ({ ...x })) })
 const withOrders = (sections: SongSection[]): SongSection[] => sections.map((section, i) => ({ ...section, order: i + 1 }))
+const splitSong = (song: SongDetail): SongDetail => ({ ...song, sections: splitSongSections(song.sections) })
 const starterSong = (song: SongDetail): SongDetail => {
   const next = clone(song)
   if (next.sections.length === 1 && !next.sections[0].lyrics.trim()) next.sections[0] = { ...next.sections[0], type: 'Strophe 1' }
@@ -25,28 +28,60 @@ export default function ChantsScreen({ stage }: { stage: Stage }): JSX.Element {
   const [mode, setMode] = useState<'lib' | 'browse'>('lib')
   const [songs, setSongs] = useState<Song[]>([])
   const [query, setQuery] = useState('')
-  const [song, setSong] = useState<SongDetail | null>(null)
-  const [draft, setDraft] = useState<SongDetail | null>(null)
-  const [editMode, setEditMode] = useState<'structured' | 'sections'>('structured')
-  const [structuredText, setStructuredText] = useState('')
+  const { song, draft, editMode, structuredText, saving, working, saveIssue } = useSongDraftSession()
+  const setDraft = (next: SongDetail | null): void => updateSongDraftSession({ draft: next })
+  const setStructuredText = (next: string): void => updateSongDraftSession({ structuredText: next })
+  const setEditMode = (next: 'structured' | 'sections'): void => updateSongDraftSession({ editMode: next })
   const [flash, setFlash] = useState('')
+  const [error, setError] = useState('')
+  const [listError, setListError] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [loadingSong, setLoadingSong] = useState(false)
+  const busy = working || saving
+  const listRequest = useRef(0)
+  const songRequest = useRef(0)
+  const selectedId = useRef<number | null>(song?.id ?? null)
+  useEffect(() => { selectedId.current = song?.id ?? null }, [song?.id])
+  const queryRef = useRef(query)
+  queryRef.current = query
+  const busyRef = useRef(false)
+  busyRef.current = busy
+  const flashTimer = useRef<ReturnType<typeof setTimeout>>()
   // recueils
   const [collections, setCollections] = useState<SongCollection[]>([])
   const [expanded, setExpanded] = useState<Set<number>>(new Set())
   const [colSongs, setColSongs] = useState<Record<number, Song[]>>({})
   const [newRecueil, setNewRecueil] = useState('')
   const [songCols, setSongCols] = useState<number[]>([])
+  const [songColsReady, setSongColsReady] = useState(false)
   const [dzColl, setDzColl] = useState<number | null>(null) // recueil survolé en glisser-déposer
 
   const notify = (m: string): void => {
+    clearTimeout(flashTimer.current)
     setFlash(m)
-    window.setTimeout(() => setFlash(''), 1800)
+    flashTimer.current = setTimeout(() => setFlash(''), 3000)
+  }
+  useEffect(() => () => {
+    listRequest.current++
+    songRequest.current++
+    clearTimeout(flashTimer.current)
+  }, [])
+
+  const run = async (message: string, action: () => Promise<void>): Promise<void> => {
+    if (busyRef.current) return
+    busyRef.current = true
+    updateSongDraftSession({ working: true })
+    setError('')
+    try { await action() } catch { setError(message) }
+    finally { busyRef.current = false; updateSongDraftSession({ working: false }) }
   }
   const addDer = (title: string, lyrics: string): void => {
-    void addToDeroule(title, 'song', { kind: 'song', text: lyrics, title }).then(() => notify(`Ajouté au déroulé : ${title}`))
+    void addToDeroule(title, 'song', { kind: 'song', text: lyrics, title })
+      .then(() => notify(t('core.addedToPlan', { label: title })))
+      .catch(() => setError(t('songs.addSectionError')))
   }
   const sectionTitle = (source: SongDetail, section: SongSection, index: number): string =>
-    `${source.title} — ${section.type || `Strophe ${index + 1}`}`
+    `${source.title} — ${section.type || t('songs.verseNumber', { count: index + 1 })}`
   const songNavigator = (source: SongDetail, idx: number): SongNavigator => ({
     idx,
     items: source.sections.map((section, index) => ({
@@ -56,86 +91,178 @@ export default function ChantsScreen({ stage }: { stage: Stage }): JSX.Element {
   })
 
   const loadCollections = async (): Promise<void> => setCollections(await api.collections.list())
-  useEffect(() => { void loadCollections() }, [])
+  useEffect(() => { void loadCollections().catch(() => setError(t('songs.collectionsError'))) }, [])
 
-  const refresh = async (): Promise<void> => setSongs(await api.songs.list(query))
+  const loadSong = useCallback(async (id: number): Promise<void> => {
+    const request = ++songRequest.current
+    const previousId = selectedId.current
+    selectedId.current = id
+    setLoadingSong(true)
+    setError('')
+    try {
+      const next = await api.songs.get(id)
+      if (request !== songRequest.current) return
+      if (!next) throw new Error('missing-song')
+      updateSongDraftSession({ song: splitSong(next), draft: null, structuredText: '', saveIssue: null })
+    } catch {
+      if (request !== songRequest.current) return
+      selectedId.current = previousId
+      setError(t('songs.openError'))
+    } finally {
+      if (request === songRequest.current) setLoadingSong(false)
+    }
+  }, [t])
+
+  const refresh = useCallback(async (): Promise<Song[] | undefined> => {
+    const request = ++listRequest.current
+    setLoading(true)
+    setListError('')
+    try {
+      const list = await api.songs.list(queryRef.current.trim())
+      if (request !== listRequest.current) return
+      setSongs(list)
+      if (selectedId.current === null && list[0] && !busyRef.current) void loadSong(list[0].id)
+      return list
+    } catch {
+      if (request === listRequest.current) setListError(t('songs.listError'))
+    } finally {
+      if (request === listRequest.current) setLoading(false)
+    }
+  }, [loadSong, t])
   useEffect(() => {
-    const t = setTimeout(() => {
-      api.songs.list(query).then((list) => {
-        setSongs(list)
-        setSong((cur) => {
-          if (!cur && list[0]) void api.songs.get(list[0].id).then(setSong)
-          return cur
-        })
-      })
-    }, 150)
-    return () => clearTimeout(t)
-  }, [query])
+    listRequest.current++
+    setLoading(true)
+    const timer = setTimeout(() => void refresh(), 150)
+    return () => { clearTimeout(timer); listRequest.current++ }
+  }, [query, refresh])
+  const wasSaving = useRef(saving)
+  useEffect(() => {
+    // A save may have started in the previous mounting of this tab.
+    if (wasSaving.current && !saving && !draft) void refresh()
+    wasSaving.current = saving
+  }, [saving, draft, refresh])
 
   // charge les recueils du chant sélectionné
   useEffect(() => {
-    if (song) void api.songs.collections(song.id).then(setSongCols)
-    else setSongCols([])
+    let active = true
+    setSongCols([])
+    setSongColsReady(false)
+    if (song) void api.songs.collections(song.id)
+      .then((ids) => { if (active) { setSongCols(ids); setSongColsReady(true) } })
+      .catch(() => { if (active) setError(t('songs.songCollectionsError')) })
+    return () => { active = false }
   }, [song?.id])
+
+  const dirty = !!draft && !!song && JSON.stringify(draft) !== JSON.stringify(starterSong(song))
+  const canLeaveDraft = (): boolean => !dirty || window.confirm(t('songs.discardConfirm'))
 
   const beginDraft = (source: SongDetail, nextMode: 'structured' | 'sections' = 'structured'): void => {
     const next = starterSong(source)
-    setDraft(next)
-    setEditMode(nextMode)
-    setStructuredText(sectionsToStructuredSongText(next.sections))
+    const emptyStarter = next.sections.length === 1 && !next.sections[0].lyrics.trim()
+    updateSongDraftSession({
+      draft: next, editMode: nextMode, saveIssue: null,
+      structuredText: emptyStarter ? '' : sectionsToStructuredSongText(next.sections)
+    })
   }
 
   const select = async (id: number): Promise<void> => {
-    setDraft(null)
-    setStructuredText('')
-    setSong(await api.songs.get(id))
+    if (busyRef.current || (song?.id === id && !loadingSong) || !canLeaveDraft()) return
+    await loadSong(id)
   }
   const create = async (): Promise<void> => {
-    const s = await api.songs.create('Nouveau chant')
-    await refresh()
-    const next = starterSong(s)
-    setSong(next); beginDraft(next)
+    if (!canLeaveDraft()) return
+    await run(t('songs.createError'), async () => {
+      songRequest.current++
+      const s = await api.songs.create(t('songs.newTitle'))
+      selectedId.current = s.id
+      updateSongDraftSession({ song: splitSong(s) }); beginDraft(s)
+      await refresh()
+    })
   }
   const startEdit = (): void => { if (song) beginDraft(song) }
-  const cancel = (): void => { setDraft(null); setStructuredText('') }
-  const saveEdit = async (): Promise<void> => {
-    if (!draft) return
-    const saved = await api.songs.save({ ...draft, sections: withOrders(draft.sections) })
-    setDraft(null); setSong(saved); await refresh()
+  const cancel = (): void => {
+    if (!canLeaveDraft()) return
+    updateSongDraftSession({ draft: null, structuredText: '', saveIssue: null })
+    setError('')
+    if (saveIssue === 'conflict' && song) void loadSong(song.id)
+  }
+  const saveEdit = async (asCopy = false): Promise<void> => {
+    if (!draft?.title.trim() || !song || busyRef.current) return
+    busyRef.current = true
+    setError('')
+    updateSongDraftSession({ saving: true, saveIssue: null })
+    try {
+      let candidate = draft
+      if (asCopy) {
+        const copy = await api.songs.create(draft.title.trim())
+        candidate = { ...draft, id: copy.id }
+        // If the next write fails, retry this copy rather than creating another.
+        selectedId.current = copy.id
+        updateSongDraftSession({ song: splitSong(copy), draft: candidate })
+      } else {
+        const latest = await api.songs.get(song.id)
+        if (!latest || !sameSongContent(splitSong(latest), song)) {
+          updateSongDraftSession({ saveIssue: 'conflict' })
+          return
+        }
+      }
+      const saved = await api.songs.save({ ...candidate, title: candidate.title.trim(), sections: splitSongSections(candidate.sections) })
+      updateSongDraftSession({ draft: null, song: splitSong(saved), structuredText: '', saveIssue: null })
+      notify(t('songs.saved'))
+      await refreshExpanded().catch(() => setError(t('songs.savedCollectionsError')))
+    } catch {
+      updateSongDraftSession({ saveIssue: 'failed' })
+    } finally {
+      busyRef.current = false
+      updateSongDraftSession({ saving: false })
+    }
   }
   const del = async (): Promise<void> => {
-    if (!song) return
-    await api.songs.remove(song.id)
-    setSong(null); setDraft(null)
-    const list = await api.songs.list(query); setSongs(list)
-    if (list[0]) void select(list[0].id)
+    if (!song || !window.confirm(t('songs.deleteConfirm', { title: song.title }))) return
+    await run(t('songs.deleteError'), async () => {
+      await api.songs.remove(song.id)
+      selectedId.current = null
+      updateSongDraftSession({ song: null, draft: null, structuredText: '', saveIssue: null })
+      const list = await refresh()
+      if (list?.[0]) await loadSong(list[0].id)
+      await loadCollections()
+      await refreshExpanded()
+      notify(t('songs.deleted'))
+    })
   }
 
   const importFile = async (): Promise<void> => {
-    const s = await api.songs.importFile()
-    if (!s) { notify('Import annulé ou fichier OpenLyrics non reconnu.'); return }
-    await refresh()
-    setSong(s); setDraft(null)
-    notify(`Chant importé : ${s.title}`)
+    if (!canLeaveDraft()) return
+    await run(t('songs.importError'), async () => {
+      const s = await api.songs.importFile()
+      if (!s) { notify(t('songs.importCancelled')); return }
+      songRequest.current++
+      selectedId.current = s.id
+      updateSongDraftSession({ song: splitSong(s), draft: null, structuredText: '', saveIssue: null })
+      await refresh()
+      notify(t('songs.imported', { title: s.title }))
+    })
   }
   const exportFile = async (): Promise<void> => {
     if (!song) return
-    const r = await api.songs.exportFile(song.id)
-    notify(r.message)
+    await run(t('songs.exportError'), async () => {
+      const r = await api.songs.exportFile(song.id)
+      if (r.ok) notify(r.message)
+      else setError(r.message)
+    })
   }
 
   const syncSections = (sections: SongSection[]): void => {
     if (!draft) return
     const nextSections = withOrders(sections)
     setDraft({ ...draft, sections: nextSections })
-    if (editMode === 'sections') setStructuredText(sectionsToStructuredSongText(nextSections))
+    setStructuredText(sectionsToStructuredSongText(nextSections))
   }
   const updStructuredText = (value: string): void => {
     setStructuredText(value)
     if (draft) setDraft({ ...draft, sections: parseStructuredSongText(value) })
   }
   const switchEditMode = (nextMode: 'structured' | 'sections'): void => {
-    if (nextMode === 'structured' && draft) setStructuredText(sectionsToStructuredSongText(draft.sections))
     setEditMode(nextMode)
   }
   const upd = (patch: Partial<SongDetail>): void => { if (draft) setDraft({ ...draft, ...patch }) }
@@ -143,50 +270,72 @@ export default function ChantsScreen({ stage }: { stage: Stage }): JSX.Element {
     if (draft) syncSections(draft.sections.map((s, k) => (k === i ? { ...s, ...patch } : s)))
   }
   const addSec = (): void => {
-    if (draft) syncSections([...draft.sections, { type: `Strophe ${draft.sections.length + 1}`, order: draft.sections.length + 1, lyrics: '' }])
+    if (draft) syncSections([...draft.sections, { type: t('songs.verseNumber', { count: draft.sections.length + 1 }), order: draft.sections.length + 1, lyrics: '' }])
   }
   const rmSec = (i: number): void => { if (draft) syncSections(draft.sections.filter((_, k) => k !== i)) }
 
   // --- recueils ---
   const toggleExpand = (id: number): void => {
     setExpanded((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n })
-    if (colSongs[id] === undefined) void api.collections.songs(id).then((list) => setColSongs((m) => ({ ...m, [id]: list })))
+    if (colSongs[id] === undefined) void api.collections.songs(id)
+      .then((list) => setColSongs((m) => ({ ...m, [id]: list })))
+      .catch(() => { setError(t('songs.openCollectionError')); setExpanded((s) => { const next = new Set(s); next.delete(id); return next }) })
   }
   const createRecueil = async (): Promise<void> => {
     if (!newRecueil.trim()) return
-    const c = await api.collections.create(newRecueil)
-    setNewRecueil(''); await loadCollections()
-    setExpanded((s) => new Set(s).add(c.id))
+    await run(t('songs.createCollectionError'), async () => {
+      const c = await api.collections.create(newRecueil.trim())
+      setNewRecueil(''); await loadCollections()
+      setColSongs((m) => ({ ...m, [c.id]: [] }))
+      setExpanded((s) => new Set(s).add(c.id))
+    })
   }
   const removeRecueil = async (id: number): Promise<void> => {
-    await api.collections.remove(id); await loadCollections()
-    setColSongs((m) => { const n = { ...m }; delete n[id]; return n })
+    const name = collections.find((c) => c.id === id)?.name ?? t('songs.thisCollection')
+    if (!window.confirm(t('songs.deleteCollectionConfirm', { name }))) return
+    await run(t('songs.deleteCollectionError'), async () => {
+      await api.collections.remove(id); await loadCollections()
+      setSongCols((ids) => ids.filter((cid) => cid !== id))
+      setExpanded((s) => { const n = new Set(s); n.delete(id); return n })
+      setColSongs((m) => { const n = { ...m }; delete n[id]; return n })
+    })
   }
   const toggleSongCol = async (cid: number): Promise<void> => {
-    if (!song) return
+    if (!song || !songColsReady) return
     const next = songCols.includes(cid) ? songCols.filter((x) => x !== cid) : [...songCols, cid]
-    setSongCols(next)
-    await api.songs.setCollections(song.id, next)
-    await loadCollections()
-    for (const eid of expanded) void api.collections.songs(eid).then((list) => setColSongs((m) => ({ ...m, [eid]: list })))
+    await run(t('songs.updateCollectionError'), async () => {
+      await api.songs.setCollections(song.id, next)
+      setSongCols(next)
+      await loadCollections()
+      await refreshExpanded()
+    })
   }
 
   // --- glisser-déposer ---
-  const refreshExpanded = (): void => {
-    for (const eid of expanded) void api.collections.songs(eid).then((list) => setColSongs((m) => ({ ...m, [eid]: list })))
+  const refreshExpanded = async (): Promise<void> => {
+    await Promise.all([...expanded].map(async (eid) => {
+      const list = await api.collections.songs(eid)
+      setColSongs((m) => ({ ...m, [eid]: list }))
+    }))
   }
   const dragData = (e: React.DragEvent, songId: number, fromColl: number | null): void => {
     e.dataTransfer.setData('text/plain', JSON.stringify({ songId, fromColl }))
     e.dataTransfer.effectAllowed = 'move'
   }
   const readDrag = (e: React.DragEvent): { songId: number; fromColl: number | null } | null => {
-    try { return JSON.parse(e.dataTransfer.getData('text/plain')) } catch { return null }
+    try {
+      const data = JSON.parse(e.dataTransfer.getData('text/plain'))
+      return data && Number.isSafeInteger(data.songId) && data.songId > 0
+        && (data.fromColl === null || (Number.isSafeInteger(data.fromColl) && data.fromColl > 0)) ? data : null
+    } catch { return null }
   }
   const addToColl = async (cid: number, songId: number): Promise<void> => {
-    await api.collections.add(cid, songId)
-    await loadCollections()
-    refreshExpanded()
-    if (song?.id === songId) void api.songs.collections(songId).then(setSongCols)
+    await run(t('songs.addCollectionError'), async () => {
+      await api.collections.add(cid, songId)
+      await loadCollections()
+      await refreshExpanded()
+      if (song?.id === songId) setSongCols(await api.songs.collections(songId))
+    })
   }
   const reorderInColl = async (cid: number, draggedId: number, targetId: number): Promise<void> => {
     if (draggedId === targetId) return
@@ -194,8 +343,10 @@ export default function ChantsScreen({ stage }: { stage: Stage }): JSX.Element {
     const ids = list.map((s) => s.id).filter((id) => id !== draggedId)
     const ti = ids.indexOf(targetId)
     ids.splice(ti < 0 ? ids.length : ti, 0, draggedId)
-    setColSongs((m) => ({ ...m, [cid]: ids.map((id) => list.find((s) => s.id === id)).filter((s): s is Song => !!s) }))
-    await api.collections.reorder(cid, ids)
+    await run(t('songs.reorderError'), async () => {
+      await api.collections.reorder(cid, ids)
+      setColSongs((m) => ({ ...m, [cid]: ids.map((id) => list.find((s) => s.id === id)).filter((s): s is Song => !!s) }))
+    })
   }
   const dropOnColl = (e: React.DragEvent, cid: number): void => {
     e.preventDefault(); setDzColl(null)
@@ -211,13 +362,13 @@ export default function ChantsScreen({ stage }: { stage: Stage }): JSX.Element {
   }
 
   return (
-    <div className="grid2">
-      <div className="card">
+    <div className="grid2 songs-screen">
+      <div className="card song-library">
         <div className="ch"><i className="ti ti-music" /> {t('songs.title')}
           <span className="ch-r">
             <div className="seg">
-              <button className={mode === 'lib' ? 'on' : ''} onClick={() => setMode('lib')}><i className="ti ti-list" /> {t('songs.library')}</button>
-              <button className={mode === 'browse' ? 'on' : ''} onClick={() => setMode('browse')}><i className="ti ti-books" /> {t('bible.browse')}</button>
+              <button className={mode === 'lib' ? 'on' : ''} aria-pressed={mode === 'lib'} onClick={() => setMode('lib')}><i className="ti ti-list" /> {t('songs.library')}</button>
+              <button className={mode === 'browse' ? 'on' : ''} aria-pressed={mode === 'browse'} onClick={() => setMode('browse')}><i className="ti ti-books" /> {t('bible.browse')}</button>
             </div>
           </span>
         </div>
@@ -226,62 +377,73 @@ export default function ChantsScreen({ stage }: { stage: Stage }): JSX.Element {
           <>
             <div className="search">
               <i className="ti ti-search" />
-              <input value={query} placeholder={t('songs.placeholder')} onChange={(e) => setQuery(e.target.value)} />
+              <input value={query} aria-label={t('songs.searchLabel')} placeholder={t('songs.placeholder')} onChange={(e) => setQuery(e.target.value)} />
+              {query && <button className="iconbtn" aria-label={t('core.clearSearch')} onClick={() => setQuery('')}><i className="ti ti-x" /></button>}
             </div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 8 }}>
-              <button className="btn" onClick={() => void importFile()}><i className="ti ti-file-import" /> {t('songs.importOL')}</button>
-              <button className="btn" onClick={() => void create()}><i className="ti ti-plus" /> {t('songs.newSong')}</button>
+            <div className="song-library-actions">
+              <button className="btn" disabled={busy || loadingSong} onClick={() => void importFile()}><i className="ti ti-file-import" /> {t('songs.importOL')}</button>
+              <button className="btn primary" disabled={busy || loadingSong} onClick={() => void create()}><i className="ti ti-plus" /> {t('songs.newSong')}</button>
             </div>
-            <div style={{ marginTop: 8 }}>
-              {songs.map((s) => (
-                <div key={s.id} className={`row${song?.id === s.id ? ' on' : ''}`} style={{ cursor: 'pointer' }} onClick={() => void select(s.id)}>
-                  <i className="ti ti-music" /> {s.title} <span className="meta">{s.language?.toUpperCase()}</span>
-                </div>
-              ))}
+            <div className="song-library-list" aria-busy={loading}>
+              {loading ? <div className="empty" role="status">{t('songs.loading')}</div> : listError ? (
+                <div className="empty"><p role="alert">{listError}</p><button className="btn" onClick={() => void refresh()}>{t('core.retry')}</button></div>
+              ) : songs.length === 0 ? (
+                <div className="empty">{query.trim() ? t('songs.noMatches', { query: query.trim() }) : t('songs.emptyLibrary')}</div>
+              ) : <>
+                <div className="hintline" role="status" style={{ padding: '4px 11px 8px' }}>{t(query.trim() ? (songs.length > 1 ? 'songs.matches' : 'songs.match') : (songs.length > 1 ? 'songs.countMany' : 'songs.countOne'), { count: songs.length })}</div>
+                {songs.map((s) => (
+                  <button key={s.id} className={`row clk${song?.id === s.id ? ' on' : ''}`} aria-label={s.title} aria-pressed={song?.id === s.id} disabled={busy} onClick={() => void select(s.id)}>
+                    <i aria-hidden="true" className="ti ti-music" /> <span className="song-row-title">{s.title}</span> <span className="meta">{s.language?.toUpperCase()}</span>
+                  </button>
+                ))}
+              </>}
             </div>
           </>
         ) : (
           <>
             <div className="search">
               <i className="ti ti-folder-plus" />
-              <input value={newRecueil} placeholder="Nom du nouveau recueil…" onChange={(e) => setNewRecueil(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void createRecueil()} />
-              <button className="btn" onClick={() => void createRecueil()}><i className="ti ti-plus" /> Créer</button>
+              <input value={newRecueil} aria-label={t('songs.collectionName')} disabled={busy} placeholder={t('songs.collectionPlaceholder')} onChange={(e) => setNewRecueil(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void createRecueil()} />
+              <button className="btn" disabled={busy || !newRecueil.trim()} onClick={() => void createRecueil()}><i className="ti ti-plus" /> {t('core.create')}</button>
             </div>
             <div style={{ marginTop: 10 }}>
               {collections.length === 0 ? (
-                <div className="empty">Aucun recueil. Crée-en un ci-dessus, puis ajoute des chants depuis leur fiche.</div>
+                <div className="empty">{t('songs.noCollections')}</div>
               ) : (
                 collections.map((c) => (
                   <div key={c.id}>
                     <div
                       className={`crow${dzColl === c.id ? ' dz' : ''}`}
-                      onClick={() => toggleExpand(c.id)}
                       onDragOver={(e) => { e.preventDefault(); setDzColl(c.id) }}
                       onDragLeave={() => setDzColl((x) => (x === c.id ? null : x))}
                       onDrop={(e) => dropOnColl(e, c.id)}
                     >
-                      <i className={`ti ti-chevron-${expanded.has(c.id) ? 'down' : 'right'}`} />
-                      <i className="ti ti-books" /> <span className="cname">{c.name}</span>
-                      <span className="meta">{c.count} chant{c.count > 1 ? 's' : ''}</span>
-                      <button className="iconbtn" onClick={(e) => { e.stopPropagation(); void removeRecueil(c.id) }} aria-label="Supprimer le recueil"><i className="ti ti-trash" /></button>
+                      <button aria-label={c.name} aria-expanded={expanded.has(c.id)} onClick={() => toggleExpand(c.id)} style={{ display: 'flex', alignItems: 'center', gap: 9, flex: 1, minWidth: 0, textAlign: 'left', border: 0, background: 'transparent', font: 'inherit' }}>
+                        <i className={`ti ti-chevron-${expanded.has(c.id) ? 'down' : 'right'}`} />
+                        <i className="ti ti-books" /> <span className="cname">{c.name}</span>
+                        <span className="meta">{t(c.count > 1 ? 'songs.countMany' : 'songs.countOne', { count: c.count })}</span>
+                      </button>
+                      <button className="iconbtn" disabled={busy} style={{ opacity: 1 }} onClick={(e) => { e.stopPropagation(); void removeRecueil(c.id) }} aria-label={t('songs.deleteCollectionLabel', { name: c.name })}><i className="ti ti-trash" /></button>
                     </div>
                     {expanded.has(c.id) && (
-                      (colSongs[c.id] ?? []).length === 0 ? (
-                        <div className="csub-empty">Glisse un chant ici, ou ouvre un chant et coche ce recueil.</div>
+                      colSongs[c.id] === undefined ? <div className="csub-empty" role="status">{t('songs.collectionLoading')}</div> : colSongs[c.id].length === 0 ? (
+                        <div className="csub-empty">{t('songs.collectionEmpty')}</div>
                       ) : (
                         (colSongs[c.id] ?? []).map((s) => (
-                          <div
+                          <button
                             key={s.id}
                             className={`row sub${song?.id === s.id ? ' on' : ''}`}
-                            style={{ cursor: 'pointer' }}
+                            aria-label={s.title}
+                            aria-pressed={song?.id === s.id}
+                            disabled={busy}
                             onClick={() => void select(s.id)}
                             draggable
                             onDragStart={(e) => dragData(e, s.id, c.id)}
                             onDragOver={(e) => e.preventDefault()}
                             onDrop={(e) => dropOnRow(e, c.id, s.id)}
                           >
-                            <i className="ti ti-grip-vertical grip" /> <i className="ti ti-music" /> {s.title}
-                          </div>
+                            <i aria-hidden="true" className="ti ti-grip-vertical grip" /> <i aria-hidden="true" className="ti ti-music" /> <span className="song-row-title">{s.title}</span>
+                          </button>
                         ))
                       )
                     )}
@@ -293,107 +455,122 @@ export default function ChantsScreen({ stage }: { stage: Stage }): JSX.Element {
         )}
       </div>
 
-      <div className="card">
-        {!song ? (
+      <div className="card song-workspace">
+        {error && <div className="flashline danger" role="alert"><i className="ti ti-alert-triangle" /> {error}</div>}
+        {saveIssue && <div className="flashline danger" role="alert"><i className="ti ti-alert-triangle" /> {t(saveIssue === 'conflict' ? 'songs.draftConflict' : 'songs.saveError')}
+          {saveIssue === 'conflict' && <button className="btn" disabled={busy || !draft?.title.trim()} onClick={() => void saveEdit(true)}>{t('songs.saveCopy')}</button>}
+        </div>}
+        {flash && <div className="flashline" role="status"><i className="ti ti-check" /> {flash}</div>}
+        {loadingSong ? <div className="empty" role="status">{t('songs.songLoading')}</div> : !song ? (
           <div className="empty">{t('songs.empty')}</div>
         ) : draft ? (
-          <>
-            <div className="ch"><i className="ti ti-edit" /> Édition du chant
+          <fieldset disabled={busy} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+            <div className="ch"><i className="ti ti-edit" /> {t('songs.editTitle')}
               <span className="ch-r">
-                <button className="btn" onClick={cancel}>Annuler</button>
-                <button className="btn primary" onClick={() => void saveEdit()}><i className="ti ti-device-floppy" /> Enregistrer</button>
+                <button className="btn" onClick={cancel}>{t('core.cancel')}</button>
+                <button className="btn primary" disabled={!draft.title.trim()} onClick={() => void saveEdit()}><i aria-hidden="true" className="ti ti-device-floppy" /> {busy ? t('core.saving') : t('core.save')}</button>
               </span>
             </div>
-            <input className="ftitle" value={draft.title} placeholder="Titre du chant" onChange={(e) => upd({ title: e.target.value })} />
-            <div style={{ display: 'flex', gap: 8, margin: '10px 0' }}>
-              <input className="finput" style={{ maxWidth: 220, fontFamily: 'var(--font)' }} value={draft.author ?? ''} placeholder="Auteur" onChange={(e) => upd({ author: e.target.value || null })} />
-              <input className="finput" style={{ maxWidth: 120 }} value={draft.ccli ?? ''} placeholder="CCLI" onChange={(e) => upd({ ccli: e.target.value || null })} />
+            <input className="ftitle" aria-label={t('songs.titleLabel')} aria-invalid={!draft.title.trim()} value={draft.title} placeholder={t('songs.titleLabel')} onChange={(e) => upd({ title: e.target.value })} />
+            {!draft.title.trim() && <div className="flashline warn">{t('songs.titleRequired')}</div>}
+            {dirty && <div className="hint">{t('songs.draftKept')}</div>}
+            <div className="song-metadata-fields">
+              <input className="finput" aria-label={t('songs.author')} style={{ maxWidth: 220, fontFamily: 'var(--font)' }} value={draft.author ?? ''} placeholder={t('songs.author')} onChange={(e) => upd({ author: e.target.value || null })} />
+              <input className="finput" aria-label="CCLI" style={{ maxWidth: 120 }} value={draft.ccli ?? ''} placeholder="CCLI" onChange={(e) => upd({ ccli: e.target.value || null })} />
             </div>
             <div className="song-editbar">
               <div className="seg">
-                <button className={editMode === 'structured' ? 'on' : ''} onClick={() => switchEditMode('structured')}><i className="ti ti-file-text" /> Texte complet</button>
-                <button className={editMode === 'sections' ? 'on' : ''} onClick={() => switchEditMode('sections')}><i className="ti ti-list-details" /> Sections</button>
+                <button className={editMode === 'structured' ? 'on' : ''} aria-pressed={editMode === 'structured'} onClick={() => switchEditMode('structured')}><i className="ti ti-file-text" /> {t('songs.fullText')}</button>
+                <button className={editMode === 'sections' ? 'on' : ''} aria-pressed={editMode === 'sections'} onClick={() => switchEditMode('sections')}><i className="ti ti-list-details" /> {t('songs.sections')}</button>
               </div>
               <span className="song-section-count">{draft.sections.length} section{draft.sections.length > 1 ? 's' : ''}</span>
             </div>
             {editMode === 'structured' ? (
+              <>
+              <p id="song-text-help" className="hintline" style={{ marginBottom: 10 }}>
+                {t('songs.paragraphHelp')}
+              </p>
               <div className="song-structured-grid">
                 <textarea
                   className="ftext song-bulk-text"
+                  aria-label={t('songs.lyricsLabel')}
+                  aria-describedby="song-text-help"
                   value={structuredText}
-                  placeholder={'Strophe 1\nÔ mon Dieu, mon Sauveur!\nTa céleste faveur\n\nStrophe 2\nToujours quand j’ai prié,\nToujours quand j’ai crié,'}
+                  placeholder={t('songs.lyricsPlaceholder')}
                   onChange={(e) => updStructuredText(e.target.value)}
                 />
-                <div className="song-parse-preview" aria-label="Sections détectées">
-                  <div className="song-preview-title"><i className="ti ti-list-check" /> Sections détectées</div>
+                <div className="song-parse-preview" aria-label={t('songs.detectedSections')}>
+                  <div className="song-preview-title"><i className="ti ti-list-check" /> {t('songs.detectedSections')}</div>
                   {draft.sections.length === 0 ? (
-                    <div className="empty">Aucune section.</div>
+                    <div className="empty">{t('songs.noSections')}</div>
                   ) : (
                     draft.sections.map((sec, i) => (
                       <div className="song-preview-section" key={`${sec.type}-${i}`}>
-                        <div className="song-preview-label">{sec.type || `Strophe ${i + 1}`}</div>
-                        <div className="song-preview-lines">{sec.lyrics || <span>(vide)</span>}</div>
+                        <div className="song-preview-label">{sec.type || t('songs.verseNumber', { count: i + 1 })}</div>
+                        <div className="song-preview-lines">{sec.lyrics || <span>{t('songs.emptySection')}</span>}</div>
                       </div>
                     ))
                   )}
                 </div>
               </div>
+              </>
             ) : (
               draft.sections.map((sec, i) => (
               <div className="res" key={i}>
                 <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
-                  <input className="finput" style={{ maxWidth: 160, fontFamily: 'var(--font)' }} value={sec.type} onChange={(e) => updSec(i, { type: e.target.value })} />
-                  <button className="iconbtn" style={{ marginLeft: 'auto' }} onClick={() => rmSec(i)} aria-label="Supprimer la section"><i className="ti ti-trash" /></button>
+                  <input className="finput" aria-label={t('songs.sectionName', { count: i + 1 })} style={{ maxWidth: 160, fontFamily: 'var(--font)' }} value={sec.type} onChange={(e) => updSec(i, { type: e.target.value })} />
+                  <button className="iconbtn" style={{ marginLeft: 'auto' }} onClick={() => rmSec(i)} aria-label={t('songs.removeSection')}><i className="ti ti-trash" /></button>
                 </div>
-                <textarea className="ftext" value={sec.lyrics} placeholder="Paroles…" onChange={(e) => updSec(i, { lyrics: e.target.value })} />
+                <textarea className="ftext" aria-label={t('songs.sectionLyrics', { count: i + 1 })} value={sec.lyrics} placeholder={t('songs.sectionPlaceholder')} onChange={(e) => updSec(i, { lyrics: e.target.value })} />
               </div>
               ))
             )}
-            <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 10 }}>
-              <button className="btn" onClick={addSec}><i className="ti ti-plus" /> Ajouter une section</button>
-              <button className="btn" onClick={() => void del()} style={{ color: 'var(--danger, #e24b4a)' }}><i className="ti ti-trash" /> Supprimer le chant</button>
+            <div className="song-edit-footer">
+              <button className="btn" onClick={addSec}><i className="ti ti-plus" /> {t('songs.addSection')}</button>
+              <button className="btn" onClick={() => void del()} style={{ color: 'var(--danger, #e24b4a)' }}><i className="ti ti-trash" /> {t('songs.deleteSong')}</button>
             </div>
-          </>
+          </fieldset>
         ) : (
           <>
-            <div className="ch">
-              <i className="ti ti-grip-vertical" draggable onDragStart={(e) => dragData(e, song.id, null)} title="Glisser vers un recueil pour l'ajouter" style={{ cursor: 'grab', color: 'var(--muted)', fontSize: 16 }} />
-              <i className="ti ti-layout-list" /> {song.title}
+            <div className="ch song-detail-head">
+              <i className="ti ti-grip-vertical" draggable onDragStart={(e) => dragData(e, song.id, null)} title={t('songs.dragCollection')} style={{ cursor: 'grab', color: 'var(--muted)', fontSize: 16 }} />
+              <span className="song-detail-title">{song.title}</span>
               <span className="ch-r">
-                {[song.author, song.ccli && `CCLI ${song.ccli}`].filter(Boolean).join(' · ')}
-                <button className="btn" onClick={() => void exportFile()}><i className="ti ti-file-export" /> {t('btn.export')}</button>
-                <button className="btn" onClick={startEdit}><i className="ti ti-edit" /> {t('btn.edit')}</button>
+                <button className="btn" disabled={busy} onClick={() => void exportFile()}><i className="ti ti-file-export" /> {t('btn.export')}</button>
+                <button className="btn" disabled={busy} onClick={startEdit}><i className="ti ti-edit" /> {t('btn.edit')}</button>
               </span>
+              {(song.author || song.ccli) && <span className="song-detail-meta">{[song.author, song.ccli && `CCLI ${song.ccli}`].filter(Boolean).join(' · ')}</span>}
             </div>
             <div className="recueil-chips">
               <span className="rc-lbl"><i className="ti ti-books" /> {t('songs.collections')}</span>
               {collections.length === 0 ? (
-                <span className="hint">aucun — crée-en dans « Parcourir ».</span>
+                <span className="hint">{t('songs.noAssignedCollections')}</span>
               ) : (
                 collections.map((c) => (
-                  <button key={c.id} className={`cp${songCols.includes(c.id) ? ' on' : ''}`} onClick={() => void toggleSongCol(c.id)}>{c.name}</button>
+                  <button key={c.id} className={`cp${songCols.includes(c.id) ? ' on' : ''}`} aria-pressed={songCols.includes(c.id)} disabled={busy || !songColsReady} onClick={() => void toggleSongCol(c.id)}>{c.name}</button>
                 ))
               )}
             </div>
-            {flash && <div className="flashline"><i className="ti ti-check" /> {flash}</div>}
             {song.sections.length === 0 ? (
-              <div className="empty">Aucune section. Clique « Modifier » pour en ajouter.</div>
+              <div className="empty">{t('songs.addSectionsHint')}</div>
             ) : (
               <div className="song-reader">
                 {song.sections.map((sec, i) => {
                 const title = sectionTitle(song, sec, i)
                 const nav = songNavigator(song, i)
+                const pages = paginateSongItem({ title, text: sec.lyrics }).length
                 return (
                   <section className={`song-display-section${sectionKindClass(sec.type)}`} key={i}>
                     <div className="song-display-heading">
-                      <span className="song-display-label">{sec.type || `Strophe ${i + 1}`}</span>
+                      <span className="song-display-label">{sec.type || t('songs.verseNumber', { count: i + 1 })}</span>
+                      {pages > 1 && <span className="hintline">{t('songs.projectionPages', { count: pages })}</span>}
                       <div className="song-display-actions">
-                      <button className="btn icon-only" title="Aperçu" aria-label="Aperçu" onClick={() => stage.preview({ title, text: sec.lyrics }, { kind: 'song', text: sec.lyrics, title }, nav)}><i className="ti ti-eye" /></button>
-                      <button className="btn icon-only" title="Ajouter au déroulé" aria-label="Ajouter au déroulé" onClick={() => addDer(title, sec.lyrics)}><i className="ti ti-list-check" /></button>
-                      <button className="btn primary icon-only" title="Projeter" aria-label="Projeter" onClick={() => stage.go({ kind: 'song', text: sec.lyrics, title }, { title, text: sec.lyrics }, nav)}><i className="ti ti-device-tv" /></button>
+                      <button className="btn icon-only" title={t('core.preview')} aria-label={t('core.preview')} onClick={() => stage.preview({ title, text: sec.lyrics }, { kind: 'song', text: sec.lyrics, title }, nav)}><i className="ti ti-eye" /></button>
+                      <button className="btn icon-only" title={t('core.addToPlan')} aria-label={t('core.addToPlan')} onClick={() => addDer(title, sec.lyrics)}><i className="ti ti-list-check" /></button>
+                      <button className="btn primary icon-only" title={t('core.project')} aria-label={t('core.project')} onClick={() => stage.go({ kind: 'song', text: sec.lyrics, title }, { title, text: sec.lyrics }, nav)}><i className="ti ti-device-tv" /></button>
                       </div>
                     </div>
-                    <div className="song-display-lines">{sec.lyrics || <span>(vide)</span>}</div>
+                    <div className="song-display-lines">{sec.lyrics || <span>{t('songs.emptySection')}</span>}</div>
                   </section>
                 )
                 })}

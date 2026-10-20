@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type {
   AiStatus,
   AiTtsEnhanceResult,
@@ -82,7 +82,7 @@ function SpeechSpeedControl({
     <section className="tts-speed-control" aria-labelledby="tts-speed-title">
       <div className="tts-speed-head">
         <span>
-          <i className="ti ti-gauge" />
+          <i aria-hidden="true" className="ti ti-gauge" />
           <span><strong id="tts-speed-title">{t('tts.speechRate')}</strong><small>{t('tts.speedPitchHint')}</small></span>
         </span>
         <output aria-live="polite">{value.toFixed(2)}×</output>
@@ -112,7 +112,7 @@ function SpeechSpeedControl({
           onChange={(event) => onChange(Number(event.target.value))}
         />
       </label>
-      <p><i className="ti ti-clock" /> {t('tts.estimatedDuration')} <strong>{durationLabel}</strong></p>
+      <p><i aria-hidden="true" className="ti ti-clock" /> {t('tts.estimatedDuration')} <strong>{durationLabel}</strong></p>
     </section>
   )
 }
@@ -148,6 +148,16 @@ export default function TTSScreen(): JSX.Element {
   const [importing, setImporting] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const enhancementAttempt = useRef(0)
+
+  // A response belongs to the exact text and synthesis settings it improved.
+  // Editing while it runs also releases the UI for a new request.
+  useEffect(() => {
+    enhancementAttempt.current += 1
+    setEnhancement(null)
+    setEnhancing(false)
+    return () => { enhancementAttempt.current += 1 }
+  }, [text, language, provider, modelId])
 
   useEffect(() => {
     let active = true
@@ -274,7 +284,8 @@ export default function TTSScreen(): JSX.Element {
   }
 
   const improveText = async (): Promise<void> => {
-    if (!aiConfigured || !text.trim() || aiTextTooLong) return
+    if (!aiConfigured || !text.trim() || aiTextTooLong || enhancing || busy) return
+    const attempt = ++enhancementAttempt.current
     setEnhancing(true)
     setEnhancement(null)
     setError('')
@@ -287,11 +298,11 @@ export default function TTSScreen(): JSX.Element {
         modelId,
         maxCharacters
       })
-      setEnhancement(result)
+      if (attempt === enhancementAttempt.current) setEnhancement(result)
     } catch (caught) {
-      setError((caught as Error).message)
+      if (attempt === enhancementAttempt.current) setError((caught as Error).message)
     } finally {
-      setEnhancing(false)
+      if (attempt === enhancementAttempt.current) setEnhancing(false)
     }
   }
 
@@ -352,10 +363,10 @@ export default function TTSScreen(): JSX.Element {
     <div className="grid2 tts-screen">
       <section className="card tts-compose-card">
         <div className="ch">
-          <span><i className="ti ti-wave-sine" /> {t('tts.title')}</span>
+          <span><i aria-hidden="true" className="ti ti-wave-sine" /> {t('tts.title')}</span>
           {status && (
             <span className={`tts-provider ${providerConfigured ? 'ready' : 'missing'}`}>
-              <i className={`ti ${provider === 'local' ? 'ti-device-desktop' : 'ti-cloud'}`} />
+              <i aria-hidden="true" className={`ti ${provider === 'local' ? 'ti-device-desktop' : 'ti-cloud'}`} />
               {provider === 'local'
                 ? (status.local.configured ? `${t('tts.localReady')} · ${status.local.device.toUpperCase()}` : t('tts.localMissing'))
                 : (status.elevenLabsConfigured ? 'ElevenLabs' : t('tts.notConfigured'))}
@@ -364,36 +375,36 @@ export default function TTSScreen(): JSX.Element {
         </div>
 
         <div className="seg tts-provider-switch" aria-label={t('tts.provider')}>
-          <button type="button" className={provider === 'local' ? 'on' : ''} onClick={() => chooseProvider('local')}>
-            <i className="ti ti-cpu" /> {t('tts.providerLocal')}
+          <button type="button" aria-pressed={provider === 'local'} className={provider === 'local' ? 'on' : ''} onClick={() => chooseProvider('local')}>
+            <i aria-hidden="true" className="ti ti-cpu" /> {t('tts.providerLocal')}
           </button>
-          <button type="button" className={provider === 'elevenlabs' ? 'on' : ''} onClick={() => chooseProvider('elevenlabs')}>
-            <i className="ti ti-cloud" /> ElevenLabs
+          <button type="button" aria-pressed={provider === 'elevenlabs'} className={provider === 'elevenlabs' ? 'on' : ''} onClick={() => chooseProvider('elevenlabs')}>
+            <i aria-hidden="true" className="ti ti-cloud" /> ElevenLabs
           </button>
         </div>
 
-        {loading && <div className="tts-loading"><i className="ti ti-loader-2" /> {t('tts.loading')}</div>}
+        {loading && <div className="tts-loading"><i aria-hidden="true" className="ti ti-loader-2" /> {t('tts.loading')}</div>}
         {!loading && provider === 'local' && !status?.local.configured && (
           <div className="flashline warn tts-config-note tts-local-setup">
-            <i className="ti ti-package" />
+            <i aria-hidden="true" className="ti ti-package" />
             <span>
               <strong>{t('tts.localEngineMissing')}</strong>
               {t('tts.localInstallHint')} <code>npm run tts:local:setup</code>
             </span>
             <button type="button" className="btn" disabled={checkingEngine} onClick={() => void refreshEngine()}>
-              <i className={`ti ${checkingEngine ? 'ti-loader-2' : 'ti-refresh'}`} />
+              <i aria-hidden="true" className={`ti ${checkingEngine ? 'ti-loader-2' : 'ti-refresh'}`} />
               {t('tts.checkEngine')}
             </button>
           </div>
         )}
         {!loading && provider === 'elevenlabs' && !status?.elevenLabsConfigured && (
           <div className="flashline warn tts-config-note">
-            <i className="ti ti-key" />
+            <i aria-hidden="true" className="ti ti-key" />
             <span><strong>{t('tts.keyMissing')}</strong>{t('tts.keyHint')}</span>
           </div>
         )}
-        {error && <div className="flashline warn"><i className="ti ti-alert-triangle" /> {error}</div>}
-        {notice && <div className="flashline success"><i className="ti ti-check" /> {notice}</div>}
+        {error && <div className="flashline warn"><i aria-hidden="true" className="ti ti-alert-triangle" /> {error}</div>}
+        {notice && <div className="flashline success"><i aria-hidden="true" className="ti ti-check" /> {notice}</div>}
 
         <div className="tts-field">
           <div className="tts-text-head">
@@ -401,7 +412,7 @@ export default function TTSScreen(): JSX.Element {
             <div className="tts-text-actions">
               {previousText != null && (
                 <button type="button" className="btn" onClick={undoEnhancement}>
-                  <i className="ti ti-arrow-back-up" /> {t('tts.undoEnhancement')}
+                  <i aria-hidden="true" className="ti ti-arrow-back-up" /> {t('tts.undoEnhancement')}
                 </button>
               )}
               <button
@@ -411,7 +422,7 @@ export default function TTSScreen(): JSX.Element {
                 title={!aiConfigured ? t('tts.aiMissingHint') : t('tts.enhancePrivacy')}
                 onClick={() => void improveText()}
               >
-                <i className={`ti ${enhancing ? 'ti-loader-2' : 'ti-sparkles'}`} />
+                <i aria-hidden="true" className={`ti ${enhancing ? 'ti-loader-2' : 'ti-sparkles'}`} />
                 {enhancing ? t('tts.enhancing') : t('tts.enhanceText')}
               </button>
             </div>
@@ -429,7 +440,7 @@ export default function TTSScreen(): JSX.Element {
           />
           <div className="tts-text-meta">
             <span className={`tts-ai-state ${aiConfigured ? 'ready' : 'missing'}`}>
-              <i className={`ti ${aiConfigured ? 'ti-sparkles' : 'ti-plug-off'}`} />
+              <i aria-hidden="true" className={`ti ${aiConfigured ? 'ti-sparkles' : 'ti-plug-off'}`} />
               {aiConfigured ? `${t('tts.aiReady')} · ${aiStatus?.textModel}` : t('tts.aiMissing')}
             </span>
             <small className={overLimit ? 'over' : ''}>
@@ -443,7 +454,7 @@ export default function TTSScreen(): JSX.Element {
           <section className="tts-enhancement-panel" aria-live="polite">
             <div className="tts-enhancement-head">
               <span>
-                <i className="ti ti-sparkles" />
+                <i aria-hidden="true" className="ti ti-sparkles" />
                 <span>
                   <strong>{t('tts.enhancementPreview')}</strong>
                   <small>{enhancement.summary}</small>
@@ -459,13 +470,13 @@ export default function TTSScreen(): JSX.Element {
               </div>
             )}
             <pre>{enhancement.text}</pre>
-            <p><i className="ti ti-shield-lock" /> {t('tts.enhancePrivacy')}</p>
+            <p><i aria-hidden="true" className="ti ti-shield-lock" /> {t('tts.enhancePrivacy')}</p>
             <div className="tts-enhancement-actions">
               <button type="button" className="btn" onClick={() => setEnhancement(null)}>
                 {t('tts.cancelEnhancement')}
               </button>
               <button type="button" className="btn primary" onClick={applyEnhancement}>
-                <i className="ti ti-check" /> {t('tts.applyEnhancement')}
+                <i aria-hidden="true" className="ti ti-check" /> {t('tts.applyEnhancement')}
               </button>
             </div>
           </section>
@@ -473,17 +484,17 @@ export default function TTSScreen(): JSX.Element {
 
         {hasBracketDirections && !modelSupportsAudioTags && (
           <div className="flashline warn tts-tag-warning">
-            <i className="ti ti-alert-triangle" />
+            <i aria-hidden="true" className="ti ti-alert-triangle" />
             <span><strong>{t('tts.tagsUnsupported')}</strong>{t('tts.tagsUnsupportedHint')}</span>
           </div>
         )}
 
         <div className="tts-section-head">
-          <span><i className="ti ti-user-sound" /> {provider === 'local' ? t('tts.referenceVoice') : t('tts.voice')}</span>
+          <span><i aria-hidden="true" className="ti ti-user-sound" /> {provider === 'local' ? t('tts.referenceVoice') : t('tts.voice')}</span>
           <span>{provider === 'local' ? samples.length : voices.length} {t('tts.available')}</span>
         </div>
         <label className="search tts-search">
-          <i className="ti ti-search" />
+          <i aria-hidden="true" className="ti ti-search" />
           <input
             value={voiceSearch}
             onChange={(event) => setVoiceSearch(event.target.value)}
@@ -506,7 +517,7 @@ export default function TTSScreen(): JSX.Element {
                 <strong>{sample.name}</strong>
                 <small>{t('tts.localVoice')} · {sample.fileName}</small>
               </span>
-              {sample.id === sampleId && <i className="ti ti-check" />}
+              {sample.id === sampleId && <i aria-hidden="true" className="ti ti-check" />}
             </button>
           ))}
           {provider === 'elevenlabs' && filteredVoices.map((voice) => (
@@ -523,7 +534,7 @@ export default function TTSScreen(): JSX.Element {
                 <strong>{voice.name}</strong>
                 <small>{voice.description || voice.labels.accent || voice.category || t('tts.elevenVoice')}</small>
               </span>
-              {voice.id === voiceId && <i className="ti ti-check" />}
+              {voice.id === voiceId && <i aria-hidden="true" className="ti ti-check" />}
             </button>
           ))}
           {!loading && provider === 'local' && filteredSamples.length === 0 && (
@@ -540,7 +551,7 @@ export default function TTSScreen(): JSX.Element {
         {provider === 'local' && (
           <>
             <label className="tts-language">
-              <span><i className="ti ti-language" /> {t('tts.language')}</span>
+              <span><i aria-hidden="true" className="ti ti-language" /> {t('tts.language')}</span>
               <select
                 value={language}
                 onChange={(event) => {
@@ -548,8 +559,8 @@ export default function TTSScreen(): JSX.Element {
                   setEnhancement(null)
                 }}
               >
-                <option value="fr">Français</option>
-                <option value="en">English</option>
+                <option value="fr">{t('tts.lang.fr')}</option>
+                <option value="en">{t('tts.lang.en')}</option>
               </select>
             </label>
             <SpeechSpeedControl
@@ -559,26 +570,27 @@ export default function TTSScreen(): JSX.Element {
           </>
         )}
 
-        <div className="tts-section-head"><span><i className="ti ti-cpu" /> {t('tts.model')}</span></div>
+        <div className="tts-section-head"><span><i aria-hidden="true" className="ti ti-cpu" /> {t('tts.model')}</span></div>
         <div className="tts-models">
           {providerModels.map((model) => (
             <button
               type="button"
               key={model.id}
+              aria-pressed={model.id === modelId}
               className={model.id === modelId ? 'on' : ''}
               onClick={() => {
                 setModelId(model.id)
                 setEnhancement(null)
               }}
             >
-              <strong>{model.name}</strong>
-              <small>{model.description}</small>
+              <strong>{t(`tts.model.${model.id}.name`)}</strong>
+              <small>{t(`tts.model.${model.id}.description`)}</small>
             </button>
           ))}
         </div>
 
         <details className="tts-settings">
-          <summary><i className="ti ti-adjustments-horizontal" /> {t('tts.settings')}</summary>
+          <summary><i aria-hidden="true" className="ti ti-adjustments-horizontal" /> {t('tts.settings')}</summary>
           <div className="tts-settings-grid">
             <Slider
               label={provider === 'local' ? t('tts.localTemperature') : t('tts.stability')}
@@ -635,7 +647,7 @@ export default function TTSScreen(): JSX.Element {
 
         <div className="tts-generate-row">
           <p>
-            <i className="ti ti-shield-lock" />
+            <i aria-hidden="true" className="ti ti-shield-lock" />
             {provider === 'local' ? t('tts.localPrivacy') : t('tts.privacy')}
           </p>
           <button
@@ -644,7 +656,7 @@ export default function TTSScreen(): JSX.Element {
             disabled={busy || enhancing || !canGenerate}
             onClick={() => void generate()}
           >
-            <i className={`ti ${busy ? 'ti-loader-2' : 'ti-player-play'}`} />
+            <i aria-hidden="true" className={`ti ${busy ? 'ti-loader-2' : 'ti-player-play'}`} />
             {busy
               ? (provider === 'local' ? t('tts.localGenerating') : t('tts.generating'))
               : (provider === 'local' ? t('tts.generateLocal') : t('tts.generate'))}
@@ -654,7 +666,7 @@ export default function TTSScreen(): JSX.Element {
 
       <section className="card tts-library-card">
         <div className="ch tts-library-head">
-          <span><i className="ti ti-library" /> {t('tts.library')}</span>
+          <span><i aria-hidden="true" className="ti ti-library" /> {t('tts.library')}</span>
           <span className="seg" role="tablist" aria-label={t('tts.library')}>
             <button type="button" role="tab" aria-selected={tab === 'samples'} className={tab === 'samples' ? 'on' : ''} onClick={() => setTab('samples')}>
               {t('tts.samples')} <b>{samples.length}</b>
@@ -668,13 +680,13 @@ export default function TTSScreen(): JSX.Element {
         {tab === 'samples' && (
           <>
             <div className="tts-sample-intro">
-              <span><i className="ti ti-lock" /></span>
+              <span><i aria-hidden="true" className="ti ti-lock" /></span>
               <div>
                 <strong>{t('tts.privateSamples')}</strong>
                 <p>{t('tts.sampleExplanation')}</p>
               </div>
               <button type="button" className="btn" disabled={importing} onClick={() => void importSamples()}>
-                <i className={`ti ${importing ? 'ti-loader-2' : 'ti-upload'}`} />
+                <i aria-hidden="true" className={`ti ${importing ? 'ti-loader-2' : 'ti-upload'}`} />
                 {t('tts.importSamples')}
               </button>
             </div>
@@ -700,10 +712,10 @@ export default function TTSScreen(): JSX.Element {
                           setSampleId(sample.id)
                         }}
                       >
-                        <i className="ti ti-sparkles" />
+                        <i aria-hidden="true" className="ti ti-sparkles" />
                       </button>
                       <button className="btn danger icon-only" type="button" aria-label={t('tts.removeSample')} title={t('tts.removeSample')} onClick={() => void removeSample(sample)}>
-                        <i className="ti ti-trash" />
+                        <i aria-hidden="true" className="ti ti-trash" />
                       </button>
                     </div>
                     <audio controls preload="metadata" src={sample.src} />
@@ -722,21 +734,21 @@ export default function TTSScreen(): JSX.Element {
               {history.map((generation) => (
                 <article className="tts-audio-item" key={generation.id}>
                   <div className="tts-audio-meta">
-                    <span className="tts-voice-avatar"><i className="ti ti-volume" /></span>
+                    <span className="tts-voice-avatar"><i aria-hidden="true" className="ti ti-volume" /></span>
                     <span>
                       <strong>{generation.voiceName}</strong>
                       <small>
                         {generation.provider === 'local' ? t('tts.providerLocal') : 'ElevenLabs'}
-                        {' · '}{status?.models.find((model) => model.id === generation.modelId)?.name ?? generation.modelId}
+                        {' · '}{t(`tts.model.${generation.modelId}.name`)}
                         {' · '}{generation.settings.speed.toFixed(2)}×
                         {' · '}{new Date(generation.createdAt).toLocaleString()}
                       </small>
                     </span>
                     <button className="btn icon-only" type="button" aria-label={t('tts.export')} title={t('tts.export')} onClick={() => void exportGeneration(generation)}>
-                      <i className="ti ti-download" />
+                      <i aria-hidden="true" className="ti ti-download" />
                     </button>
                     <button className="btn danger icon-only" type="button" aria-label={t('tts.removeGeneration')} title={t('tts.removeGeneration')} onClick={() => void removeGeneration(generation)}>
-                      <i className="ti ti-trash" />
+                      <i aria-hidden="true" className="ti ti-trash" />
                     </button>
                   </div>
                   <p className="tts-generation-text">{generation.text}</p>

@@ -1,0 +1,46 @@
+.visual-studio { min-width: 0; }
+.visual-studio .grid2 { align-items: start; }
+.visual-fields { border: 0; padding: 0; margin: 0; min-width: 0; }
+.visual-fields .ftext { min-height: 86px; width: 100%; }
+.visual-label { display: block; font-weight: 600; margin: 10px 0 7px; }
+.visual-inline { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin: 12px 0; }
+.visual-inline > label { display: grid; gap: 6px; min-width: 0; }
+.visual-grow { flex: 1; min-width: 0; }
+.visual-inline .fselect { max-width: 100%; }
+.visual-details { margin: 12px 0; padding: 10px 0; border-block: 1px solid var(--line); }
+.visual-details summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+.visual-details .hintline { margin: 8px 0; }
+.visual-references { display: grid; gap: 8px; }
+.visual-reference { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.visual-reference img { width: 44px; height: 36px; object-fit: cover; border-radius: 5px; }
+.visual-reference strong { overflow-wrap: anywhere; font-size: 12px; }
+.visual-reference small { display: block; color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+.visual-reference .fselect { width: 135px; }
+.visual-consent { display: flex; gap: 8px; align-items: start; margin: 12px 0; font-size: 12px; line-height: 1.5; }
+.visual-consent input { flex-shrink: 0; margin-top: 3px; }
+.visual-history-head { display: flex; align-items: center; gap: 8px; margin-top: 20px; border-top: 1px solid var(--line); padding-top: 14px; }
+.visual-history-head h3 { font: 600 13px var(--font); margin: 0; }
+.visual-history { display: grid; gap: 7px; margin-top: 10px; max-height: 380px; overflow: auto; }
+.visual-history-item { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 7px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--txt); cursor: pointer; font: inherit; }
+.visual-history-item.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.visual-history-item img, .visual-history-item > i { width: 80px; height: 50px; object-fit: contain; background: var(--bg); border-radius: 4px; flex-shrink: 0; }
+.visual-history-item span { min-width: 0; }
+.visual-history-item strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.visual-history-item small { display: block; color: var(--muted); font-size: 10px; margin-top: 4px; overflow-wrap: anywhere; }
+.visual-preview { position: relative; background: var(--bg); border: 1px solid var(--line); border-radius: 9px; overflow: hidden; max-height: 440px; margin: 0 auto; }
+.visual-preview img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.visual-preview-status { position: absolute; bottom: 8px; left: 8px; background: var(--bg2); border: 1px solid var(--line); padding: 5px 8px; border-radius: 6px; font-size: 11px; }
+.visual-caption { overflow-wrap: anywhere; }
+.visual-actions { flex-wrap: wrap; gap: 7px; }
+.visual-composer .ftext { min-height: 64px; }
+.visual-numbers { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 12px 0; }
+.visual-number { display: grid; gap: 5px; min-width: 0; font-size: 11px; }
+.visual-number input, .visual-number select { min-width: 0; width: 100%; }
+.visual-number input[type=color] { min-height: 32px; background: transparent; border: 1px solid var(--line); border-radius: 6px; }
+.visual-confirm { margin-top: 12px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 12px; }
+.visual-confirm .btn + .btn { margin-left: 8px; }
+@media (max-width: 1150px) { .visual-studio .grid2 { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 520px) { .visual-numbers { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.visual-error details { margin: 0 0 12px; padding: 0 10px; font-size: 12px; color: var(--muted); }
+.visual-error details p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.visual-source-list { overflow-wrap: anywhere; }

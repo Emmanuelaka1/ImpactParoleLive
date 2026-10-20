@@ -93,6 +93,7 @@ export default function IAAudioScreen({ stage }: { stage: Stage }): JSX.Element 
   const [realtimeLatency, setRealtimeLatency] = useState<RealtimeLatencySample | null>(null)
   const [suggestionLatencies, setSuggestionLatencies] = useState<number[]>([])
   const [cloudRecording, setCloudRecording] = useState(false)
+  const [cloudOpening, setCloudOpening] = useState(false)
   const [cloudBusy, setCloudBusy] = useState(false)
   const [cloudError, setCloudError] = useState('')
   const [browserSpeechError, setBrowserSpeechError] = useState('')
@@ -123,6 +124,10 @@ export default function IAAudioScreen({ stage }: { stage: Stage }): JSX.Element 
   const realtimeConnection = useRef<RealtimeTranscriptionConnection | null>(null)
   const realtimeAttempt = useRef(0)
   const pendingSpeechEnd = useRef<number | null>(null)
+  const mounted = useRef(true)
+  const cloudAttempt = useRef(0)
+  const cloudStarting = useRef(false)
+  const micTestAttempt = useRef(0)
 
   const refreshHistory = async (): Promise<void> => {
     setHistoryBusy(true)
@@ -245,11 +250,15 @@ export default function IAAudioScreen({ stage }: { stage: Stage }): JSX.Element 
     }
   }
   const stopListening = (): void => { reco.current?.stop(); setListening(false); setBrowserSpeechError('') }
-  useEffect(() => () => {
-    reco.current?.stop()
-    stopRealtime()
-    stopCloudRecording()
-    stopMicTest()
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      reco.current?.stop()
+      stopRealtime()
+      stopCloudRecording()
+      stopMicTest()
+    }
   }, [])
 
   const appendTranscript = (s: string): void => {
@@ -259,10 +268,19 @@ export default function IAAudioScreen({ stage }: { stage: Stage }): JSX.Element 
   }
 
   const startCloudRecording = async (): Promise<void> => {
-    if (!aiConfigured || cloudRecording || cloudBusy || realtimeState !== 'idle') return
+    if (!mounted.current || !aiConfigured || cloudStarting.current || recorder.current || cloudRecording || cloudBusy || realtimeState !== 'idle') return
+    const attempt = ++cloudAttempt.current
+    cloudStarting.current = true
+    setCloudOpening(true)
     setCloudError('')
+    let stream: MediaStream | null = null
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: micConstraints() })
+      stream = await navigator.mediaDevices.getUserMedia({ audio: micConstraints() })
+      if (!mounted.current || attempt !== cloudAttempt.current) {
+        stream.getTracks().forEach((track) => track.stop())
+        return
+      }
+      const activeStream = stream
       setMicStatus('ready')
       void refreshMics(false)
       const mimeType = preferredMimeType()
@@ -273,22 +291,39 @@ export default function IAAudioScreen({ stage }: { stage: Stage }): JSX.Element 
       }
       rec.onstop = (): void => {
         stopRecordingMeter()
-        stream.getTracks().forEach((track) => track.stop())
+        activeStream.getTracks().forEach((track) => track.stop())
         const blob = new Blob(cloudChunks.current, { type: rec.mimeType || 'audio/webm' })
         cloudChunks.current = []
-        void transcribeBlob(blob)
+        // Leaving the screen cancels the capture; it is not a request to upload.
+        if (mounted.current) void transcribeBlob(blob)
       }
+      recorder.current = rec
       rec.start()
       startRecordingMeter(stream)
-      recorder.current = rec
       setCloudRecording(true)
     } catch (e) {
+      stream?.getTracks().forEach((track) => track.stop())
+      if (!mounted.current || attempt !== cloudAttempt.current) return
+      if (recorder.current) {
+        recorder.current.onstop = null
+        if (recorder.current.state !== 'inactive') recorder.current.stop()
+        recorder.current = null
+      }
+      stopRecordingMeter()
       setCloudRecording(false)
       setCloudError((e as Error).message)
+    } finally {
+      if (attempt === cloudAttempt.current) {
+        cloudStarting.current = false
+        setCloudOpening(false)
+      }
     }
   }
 
   function stopCloudRecording(): void {
+    cloudAttempt.current += 1
+    cloudStarting.current = false
+    setCloudOpening(false)
     const rec = recorder.current
     if (rec && rec.state !== 'inactive') rec.stop()
     else stopRecordingMeter()
@@ -297,7 +332,7 @@ export default function IAAudioScreen({ stage }: { stage: Stage }): JSX.Element 
   }
 
   async function startRealtime(): Promise<void> {
-    if (!aiConfigured || realtimeState !== 'idle' || typeof RTCPeerConnection === 'undefined') return
+    if (!mounted.current || cloudStarting.current || recorder.current || !aiConfigured || realtimeState !== 'idle' || typeof RTCPeerConnection === 'undefined') return
     const attempt = ++realtimeAttempt.current
     let stream: MediaStream | null = null
     setRealtimeError('')
@@ -375,6 +410,7 @@ export default function IAAudioScreen({ stage }: { stage: Stage }): JSX.Element 
     const Ctx = window.AudioContext || (window as any).webkitAudioContext
     if (!Ctx) return
     const ctx = new Ctx() as AudioContext
+    recordingMeterAudio.current = ctx
     const analyser = ctx.createAnalyser()
     analyser.fftSize = 256
     ctx.createMediaStreamSource(stream).connect(analyser)
@@ -389,7 +425,6 @@ export default function IAAudioScreen({ stage }: { stage: Stage }): JSX.Element 
       setMicLevel(Math.min(100, Math.round(Math.sqrt(sum / data.length) * 160)))
       recordingMeterFrame.current = requestAnimationFrame(loop)
     }
-    recordingMeterAudio.current = ctx
     loop()
   }
 
@@ -437,6 +472,7 @@ export default function IAAudioScreen({ stage }: { stage: Stage }): JSX.Element 
   }
 
   function stopMicTest(): void {
+    micTestAttempt.current += 1
     if (meterFrame.current != null) cancelAnimationFrame(meterFrame.current)
     meterFrame.current = null
     meterStream.current?.getTracks().forEach((track) => track.stop())
@@ -449,18 +485,29 @@ export default function IAAudioScreen({ stage }: { stage: Stage }): JSX.Element 
   }
 
   const startMicTest = async (): Promise<void> => {
+    if (!mounted.current || cloudStarting.current || recorder.current) return
     if (!navigator.mediaDevices?.getUserMedia) {
       setMicStatus('unsupported')
       setMicError(t('audio.micUnsupported'))
       return
     }
     stopMicTest()
+    const attempt = micTestAttempt.current
     setMicError('')
+    let stream: MediaStream | null = null
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: micConstraints() })
+      stream = await navigator.mediaDevices.getUserMedia({ audio: micConstraints() })
+      if (!mounted.current || attempt !== micTestAttempt.current) {
+        stream.getTracks().forEach((track) => track.stop())
+        return
+      }
+      // Register resources before constructing the meter so failure also closes
+      // the stream and any partially initialized AudioContext.
+      meterStream.current = stream
       const Ctx = window.AudioContext || (window as any).webkitAudioContext
       if (!Ctx) throw new Error(t('audio.micUnsupported'))
       const ctx = new Ctx() as AudioContext
+      meterAudio.current = ctx
       const analyser = ctx.createAnalyser()
       analyser.fftSize = 256
       ctx.createMediaStreamSource(stream).connect(analyser)
@@ -475,13 +522,15 @@ export default function IAAudioScreen({ stage }: { stage: Stage }): JSX.Element 
         setMicLevel(Math.min(100, Math.round(Math.sqrt(sum / data.length) * 160)))
         meterFrame.current = requestAnimationFrame(loop)
       }
-      meterStream.current = stream
-      meterAudio.current = ctx
       setMicStatus('ready')
       setMicTesting(true)
       loop()
       void refreshMics(false)
     } catch (e) {
+      if (!mounted.current || attempt !== micTestAttempt.current) {
+        stream?.getTracks().forEach((track) => track.stop())
+        return
+      }
       setMicStatus('blocked')
       setMicError((e as Error).message || t('audio.micBlocked'))
       stopMicTest()
@@ -499,17 +548,18 @@ export default function IAAudioScreen({ stage }: { stage: Stage }): JSX.Element 
   const latencySummary = summarizeRealtimeLatencies(suggestionLatencies)
 
   const transcribeBlob = async (blob: Blob): Promise<void> => {
-    if (!blob.size) return
+    if (!mounted.current || !blob.size) return
     setCloudBusy(true)
     setCloudError('')
     try {
       const audioBase64 = await blobToBase64(blob)
+      if (!mounted.current) return
       const res = await api.ai.transcribeAudio({ audioBase64, mimeType: blob.type || 'audio/webm' })
-      appendTranscript(res.text)
+      if (mounted.current) appendTranscript(res.text)
     } catch (e) {
-      setCloudError((e as Error).message)
+      if (mounted.current) setCloudError((e as Error).message)
     } finally {
-      setCloudBusy(false)
+      if (mounted.current) setCloudBusy(false)
     }
   }
 
@@ -560,18 +610,18 @@ export default function IAAudioScreen({ stage }: { stage: Stage }): JSX.Element 
   }
 
   return (
-    <div className="grid2">
-      <div className="card">
-        <div className="ch"><i className="ti ti-microphone" /> {t('audio.title')}
-          <span className="ch-r">
+    <div className="grid2 audio-screen">
+      <div className="card audio-input-card">
+        <div className="ch audio-input-head"><span><i aria-hidden="true" className="ti ti-microphone" /> {t('audio.title')}</span></div>
+          <div className="audio-capture-actions">
             {aiConfigured ? (
               <>
                 {realtimeBusy
                   ? <button className="btn primary" onClick={stopRealtime}><i className="ti ti-player-stop" /> {t('audio.realtimeStop')}</button>
-                  : <button className="btn primary" onClick={() => void startRealtime()} disabled={!realtimeSupported || cloudRecording || cloudBusy} title={!realtimeSupported ? t('audio.realtimeUnsupported') : undefined}><i className="ti ti-broadcast" /> {t('audio.realtimeStart')}</button>}
+                  : <button className="btn primary" onClick={() => void startRealtime()} disabled={!realtimeSupported || cloudRecording || cloudOpening || cloudBusy} title={!realtimeSupported ? t('audio.realtimeUnsupported') : undefined}><i className="ti ti-broadcast" /> {t('audio.realtimeStart')}</button>}
                 {cloudRecording
                   ? <button className="btn" onClick={stopCloudRecording}><i className="ti ti-player-stop" /> {t('audio.stopOpenAI')}</button>
-                  : <button className="btn" onClick={() => void startCloudRecording()} disabled={cloudBusy || realtimeBusy}><i className="ti ti-cloud-upload" /> {cloudBusy ? t('audio.transcribing') : t('audio.recordOpenAI')}</button>}
+                  : <button className="btn" onClick={() => void startCloudRecording()} disabled={cloudOpening || cloudBusy || realtimeBusy}><i className="ti ti-cloud-upload" /> {cloudBusy ? t('audio.transcribing') : t('audio.recordOpenAI')}</button>}
               </>
             ) : (
               <span className="hint">{t('audio.openaiMissing')}</span>
@@ -583,8 +633,7 @@ export default function IAAudioScreen({ stage }: { stage: Stage }): JSX.Element 
             ) : (
               <span className="hint">{t('audio.noSpeech')}</span>
             )}
-          </span>
-        </div>
+          </div>
         {listening && <div className="flashline"><span className="rec-dot" /> {t('audio.listening')}</div>}
         {browserSpeechError && !(browserSpeechError === 'network' && cloudRecording) && <div className="flashline warn"><i className="ti ti-alert-circle" /> {t('audio.browserSpeechError')} {browserSpeechError}. {t('audio.browserSpeechFallback')}</div>}
         {cloudRecording && <div className="flashline"><span className="rec-dot" /> {t('audio.openaiRecording')} · {transcriptionModel}</div>}
@@ -610,15 +659,15 @@ export default function IAAudioScreen({ stage }: { stage: Stage }): JSX.Element 
               id="audio-input-device"
               className="fselect micselect"
               value={selectedMic}
-              disabled={cloudRecording || micTesting || realtimeBusy}
+              disabled={cloudRecording || cloudOpening || micTesting || realtimeBusy}
               onChange={(e) => { stopMicTest(); setSelectedMic(e.target.value) }}
             >
               <option value="">{t('audio.defaultMic')}</option>
               {audioInputs.map((device) => <option key={device.deviceId} value={device.deviceId}>{device.label}</option>)}
             </select>
-            <button className="btn" type="button" onClick={() => void refreshMics(true)} disabled={cloudRecording || micTesting || realtimeBusy}><i className="ti ti-key" /> {t('audio.allowMic')}</button>
-            <button className="btn" type="button" onClick={() => void refreshMics(false)} disabled={cloudRecording || realtimeBusy}><i className="ti ti-refresh" /> {t('audio.refreshMics')}</button>
-            <button className={micTesting ? 'btn primary' : 'btn'} type="button" onClick={() => micTesting ? stopMicTest() : void startMicTest()} disabled={cloudRecording || realtimeBusy}>
+            <button className="btn" type="button" onClick={() => void refreshMics(true)} disabled={cloudRecording || cloudOpening || micTesting || realtimeBusy}><i className="ti ti-key" /> {t('audio.allowMic')}</button>
+            <button className="btn" type="button" onClick={() => void refreshMics(false)} disabled={cloudRecording || cloudOpening || realtimeBusy}><i className="ti ti-refresh" /> {t('audio.refreshMics')}</button>
+            <button className={micTesting ? 'btn primary' : 'btn'} type="button" onClick={() => micTesting ? stopMicTest() : void startMicTest()} disabled={cloudRecording || cloudOpening || realtimeBusy}>
               <i className={micTesting ? 'ti ti-player-stop' : 'ti ti-wave-sine'} /> {micTesting ? t('audio.stopTest') : t('audio.testMic')}
             </button>
           </div>
@@ -626,19 +675,21 @@ export default function IAAudioScreen({ stage }: { stage: Stage }): JSX.Element 
             <label><input type="checkbox" checked={echoCancellation} onChange={(e) => setEchoCancellation(e.target.checked)} /> {t('audio.echoCancel')}</label>
             <label><input type="checkbox" checked={noiseSuppression} onChange={(e) => setNoiseSuppression(e.target.checked)} /> {t('audio.noiseSuppression')}</label>
             <label><input type="checkbox" checked={autoGainControl} onChange={(e) => setAutoGainControl(e.target.checked)} /> {t('audio.autoGain')}</label>
-            <span className={`micstatus ${micStatus}`}><i className="ti ti-point-filled" /> {micStatusText}</span>
-            <span className="micmeter" aria-label={t('audio.micLevel')}><span style={{ width: `${micLevel}%` }} /></span>
-            <span className="micpct">{micLevel}%</span>
+            <div className="mic-level-row">
+              <span className={`micstatus ${micStatus}`}><i className="ti ti-point-filled" /> {micStatusText}</span>
+              <span className="micmeter" aria-label={t('audio.micLevel')}><span style={{ width: `${micLevel}%` }} /></span>
+              <span className="micpct">{micLevel}%</span>
+            </div>
           </div>
           {micError && <div className="flashline danger"><i className="ti ti-alert-triangle" /> {micError}</div>}
         </div>
         <p className="pcap"><i className="ti ti-info-circle" /> {t('audio.micScope')}</p>
         <div className="transcript-block">
           <div className="transcript-meta">
-            <span><i className="ti ti-wave-sine" /> {t('audio.transcript')}</span>
+            <label htmlFor="audio-transcript"><i aria-hidden="true" className="ti ti-wave-sine" /> {t('audio.transcript')}</label>
             <span className={transcriptWordCount ? 'active' : ''}>{transcriptWordCount ? `${transcriptWordCount} ${t('audio.words')}` : t('audio.waiting')}</span>
           </div>
-          <textarea className="ftext transcript-input" value={transcript} placeholder={t('audio.placeholder')} onChange={(e) => setTranscript(e.target.value)} />
+          <textarea id="audio-transcript" className="ftext transcript-input" value={transcript} placeholder={t('audio.placeholder')} onChange={(e) => setTranscript(e.target.value)} />
           {realtimePartial && <div className="realtime-partial" aria-live="polite"><i className="ti ti-wave-sine" /> {realtimePartial}</div>}
         </div>
         <p className="pcap"><i className="ti ti-shield-check" /> {t('audio.safety')}</p>

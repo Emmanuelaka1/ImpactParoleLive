@@ -21,9 +21,13 @@
     "test:all": "npm run typecheck && npm run test:coverage && npm run test:golden && npm run test:e2e",
     "preflight": "node --no-warnings scripts/preflight.mjs",
     "bench:core": "node --no-warnings scripts/bench-core.mjs",
+    "bench:electron": "npm run build && node --no-warnings scripts/bench-electron.mjs",
+    "bench:startup": "npm run build && node --no-warnings scripts/bench-startup.mjs",
+    "test:packaged": "node --no-warnings scripts/smoke-packaged.mjs",
     "tts:local:setup": "powershell -ExecutionPolicy Bypass -File scripts/setup-local-tts.ps1",
     "dist": "electron-vite build && electron-builder",
     "dist:unsigned": "electron-vite build && electron-builder --win nsis --x64 --config.win.signAndEditExecutable=false",
+    "dist:portable": "electron-vite build && electron-builder --win dir --x64 --config.win.signAndEditExecutable=false && node scripts/package-portable.mjs",
     "prepare": "git config core.hooksPath .githooks || exit 0"
   },
   "devDependencies": {

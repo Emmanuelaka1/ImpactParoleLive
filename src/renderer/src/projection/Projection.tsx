@@ -1,58 +1,24 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { ProjectionPayload, ProjectionBackground } from '@shared/types'
+import { useEffect, useRef, useState } from 'react'
+import type { ProjectionPayload } from '@shared/types'
 import { api } from '@/lib/api'
-import { applyTheme } from '@/lib/theme'
 import { renderEmphasis as renderVerse } from '@/lib/emphasis'
-import { backgroundFromSettings } from '@/lib/backgrounds'
+import { useOutputSettings } from '@/lib/useOutputSettings'
+import { useOutputTextFit } from '@/lib/useOutputTextFit'
 import { stageReference } from '@/lib/format'
 
 export default function Projection(): JSX.Element {
   const [payload, setPayload] = useState<ProjectionPayload | null>(null)
-  const [bg, setBg] = useState<ProjectionBackground>({ scrim: 0.45 })
-  const [verseLineBreak, setVerseLineBreak] = useState(false)
+  const { bg, verseLineBreak } = useOutputSettings('projection')
   useEffect(() => api.projection.onUpdate(setPayload), [])
-  useEffect(() => api.projection.onBackground(setBg), [])
-  useEffect(() => {
-    void Promise.all([api.settings.get(), api.media.list('Tous')]).then(([s, media]) => {
-      applyTheme(s.theme)
-      setVerseLineBreak(s.verseLineBreak)
-      setBg(backgroundFromSettings(s, media, 'projection'))
-    })
-  }, [])
-  useEffect(() => api.projection.onTheme(applyTheme), [])
   const isVersePayload = payload?.kind === 'verse'
   const effectiveVerseLineBreak = isVersePayload ? payload.verseLineBreak ?? verseLineBreak : verseLineBreak
 
-  // Auto-ajustement : réduit la taille du texte (verset, chant, texte) pour que tout
-  // tienne à l'écran sans être tronqué ; recalcul au redimensionnement.
-  const pcRef = useRef<HTMLDivElement>(null)
-  const txtRef = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => {
-    if (!payload || !['verse', 'song', 'text'].includes(payload.kind)) return
-    const pc = pcRef.current
-    const txt = txtRef.current
-    if (!pc || !txt) return
-    const fit = (): void => {
-      const target = window.innerHeight * 0.94
-      let lo = 22
-      let hi = 64
-      let best = 22
-      while (lo <= hi) {
-        const mid = (lo + hi) >> 1
-        txt.style.fontSize = `${mid}px`
-        if (pc.scrollHeight <= target) {
-          best = mid
-          lo = mid + 1
-        } else {
-          hi = mid - 1
-        }
-      }
-      txt.style.fontSize = `${best}px`
-    }
-    fit()
-    window.addEventListener('resize', fit)
-    return () => window.removeEventListener('resize', fit)
-  }, [payload, effectiveVerseLineBreak])
+  const { frameRef: pcRef, textRef: txtRef, titleRef } = useOutputTextFit({
+    enabled: !!payload && ['verse', 'song', 'text'].includes(payload.kind),
+    content: payload,
+    layout: effectiveVerseLineBreak,
+    maxFontSize: 64
+  })
 
   // Contrôle de la vidéo projetée depuis l'opérateur.
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -134,7 +100,7 @@ export default function Projection(): JSX.Element {
       )}
 
       {payload?.kind === 'verse' && (
-        <div className="pc" ref={pcRef} style={{ '--emph': payload.emphasisColor ?? '#f1c875' } as React.CSSProperties}>
+        <div className="pc text-fit" ref={pcRef} style={{ '--emph': payload.emphasisColor ?? '#f1c875' } as React.CSSProperties}>
           {payload.verses ? (
             <div className="pverse vlines" ref={txtRef}>
               {payload.verses.map((v) => (
@@ -144,14 +110,14 @@ export default function Projection(): JSX.Element {
           ) : (
             <div className="pverse" ref={txtRef}>{renderVerse(payload.text, 0, payload.emphasis ? new Set(payload.emphasis) : undefined)}</div>
           )}
-          <div className="pref verse-ref">{stageReference(payload.reference)}</div>
+          <div className="pref verse-ref" ref={titleRef}>{stageReference(payload.reference)}</div>
         </div>
       )}
 
       {payload?.kind === 'song' && (
-        <div className="pc" ref={pcRef} style={{ '--emph': payload.emphasisColor ?? '#f1c875' } as React.CSSProperties}>
+        <div className="pc text-fit" ref={pcRef} style={{ '--emph': payload.emphasisColor ?? '#f1c875' } as React.CSSProperties}>
           <div className="pverse" ref={txtRef} style={{ whiteSpace: 'pre-line' }}>{renderVerse(payload.text, 0, payload.emphasis ? new Set(payload.emphasis) : undefined)}</div>
-          <div className="pref">{payload.title}</div>
+          <div className="pref" ref={titleRef}>{payload.title}</div>
         </div>
       )}
 
@@ -173,7 +139,7 @@ export default function Projection(): JSX.Element {
       )}
 
       {payload?.kind === 'text' && (
-        <div className="pc" ref={pcRef}><div className="pverse" ref={txtRef} style={{ whiteSpace: 'pre-line' }}>{payload.text}</div></div>
+        <div className="pc text-fit" ref={pcRef}><div className="pverse" ref={txtRef} style={{ whiteSpace: 'pre-line' }}>{payload.text}</div></div>
       )}
 
       {payload?.kind === 'poll' && (

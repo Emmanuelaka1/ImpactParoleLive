@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act, fireEvent, render, screen } from '@testing-library/react'
-import type { AppSettingsView, BibleBook, DerouleItem, VerseResult } from '@shared/types'
+import type { AppSettingsView, BibleBook, DerouleItem, VerseComparison, VerseResult } from '@shared/types'
 
 vi.mock('@/lib/api', () => ({
   api: {
@@ -15,6 +15,7 @@ vi.mock('@/lib/api', () => ({
     },
     deroule: {
       current: vi.fn(),
+      document: vi.fn(),
       save: vi.fn()
     },
     media: {
@@ -29,6 +30,7 @@ vi.mock('@/lib/api', () => ({
   }
 }))
 
+import { LangContext } from '@/lib/i18n'
 import { api } from '@/lib/api'
 import BibleScreen from '@/operator/screens/BibleScreen'
 import type { Stage } from '@/operator/stage'
@@ -107,6 +109,12 @@ const flush = async (): Promise<void> => {
   })
 }
 const searchInput = (): HTMLElement => screen.queryByRole('textbox') ?? screen.getByRole('combobox')
+const deferred = <T,>() => {
+  let resolve!: (value: T) => void
+  let reject!: (reason?: unknown) => void
+  const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no })
+  return { promise, resolve, reject }
+}
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -119,6 +127,7 @@ beforeEach(() => {
   bibleChapterVerses.mockResolvedValue([chapterVerse(16, 'Car Dieu a tant aimé le monde')])
   derouleCurrent.mockResolvedValue([])
   derouleSave.mockResolvedValue(undefined)
+  vi.mocked(api.deroule.document).mockImplementation(async () => ({ id: 1, title: 'Culte', date: '2026-10-19', items: await derouleCurrent() }))
   mediaList.mockResolvedValue([])
   settingsGet.mockResolvedValue(settings)
   projectionSetBackground.mockResolvedValue(undefined)
@@ -129,14 +138,73 @@ afterEach(() => {
 })
 
 describe('BibleScreen — recherche mots-clés', () => {
-  it('utilise LSG comme version biblique par défaut', async () => {
+  it('conserve uniquement la dernière comparaison quand les réponses arrivent hors ordre', async () => {
+    const older = deferred<VerseComparison[]>()
+    const newer = deferred<VerseComparison[]>()
+    bibleCompare.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise)
+    const controls = fakeStage()
+    render(<BibleScreen stage={controls} />)
+    await flush()
+    fireEvent.click(screen.getByRole('button', { name: /^comparer$/i }))
+    fireEvent.change(searchInput(), { target: { value: 'Jean 3:16' } })
+    act(() => vi.advanceTimersByTime(200))
+    fireEvent.change(searchInput(), { target: { value: 'Jean 14:6' } })
+    expect(screen.queryByRole('button', { name: 'Projeter cette version' })).not.toBeInTheDocument()
+    act(() => vi.advanceTimersByTime(200))
+    await act(async () => newer.resolve([{ reference: 'Jean 14:6', rows: [{ versionCode: 'LSG', language: 'fr', text: 'Dernière comparaison' }] }]))
+    await act(async () => older.resolve([{ reference: 'Jean 3:16', rows: [{ versionCode: 'LSG', language: 'fr', text: 'Ancienne comparaison' }] }]))
+
+    expect(screen.queryByText('Ancienne comparaison')).not.toBeInTheDocument()
+    expect(screen.getByText('Dernière comparaison')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Projeter cette version' }))
+    expect(controls.go).toHaveBeenCalledWith(
+      { kind: 'verse', text: 'Dernière comparaison', reference: 'Jean 14:6 · LSG' },
+      { title: 'Jean 14:6 · LSG', text: 'Dernière comparaison' }
+    )
+  })
+
+  it('annule une comparaison en cours si la référence est effacée', async () => {
+    const pending = deferred<VerseComparison[]>()
+    bibleCompare.mockReturnValueOnce(pending.promise)
+    render(<BibleScreen stage={fakeStage()} />)
+    await flush()
+    fireEvent.click(screen.getByRole('button', { name: /^comparer$/i }))
+    fireEvent.change(searchInput(), { target: { value: 'Jean 3:16' } })
+    act(() => vi.advanceTimersByTime(200))
+    fireEvent.change(searchInput(), { target: { value: '' } })
+    await act(async () => pending.resolve([{ reference: 'Jean 3:16', rows: [{ versionCode: 'LSG', language: 'fr', text: 'Ancienne comparaison' }] }]))
+    expect(screen.queryByText('Ancienne comparaison')).not.toBeInTheDocument()
+    expect(screen.queryByText('Recherche en cours…')).not.toBeInTheDocument()
+  })
+
+  it('permet de relancer la comparaison après une erreur sans modifier la référence', async () => {
+    bibleCompare.mockRejectedValueOnce(new Error('busy')).mockResolvedValueOnce([
+      { reference: 'Jean 3:16', rows: [{ versionCode: 'LSG', language: 'fr', text: 'Comparaison rétablie' }] }
+    ])
+    render(<BibleScreen stage={fakeStage()} />)
+    await flush()
+    fireEvent.click(screen.getByRole('button', { name: /^comparer$/i }))
+    fireEvent.change(searchInput(), { target: { value: 'Jean 3:16' } })
+    act(() => vi.advanceTimersByTime(200))
+    await flush()
+    expect(screen.getByRole('alert')).toHaveTextContent('Recherche interrompue')
+    fireEvent.click(screen.getByRole('button', { name: 'Réessayer' }))
+    act(() => vi.advanceTimersByTime(200))
+    await flush()
+    expect(screen.getByText('Comparaison rétablie')).toBeInTheDocument()
+    expect(searchInput()).toHaveValue('Jean 3:16')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('utilise LSG comme version biblique par défaut sans préremplir de verset', async () => {
     const { container } = render(<BibleScreen stage={fakeStage()} />)
     await flush()
 
     const chips = [...container.querySelectorAll('.bible-head .chips .cp')].map((b) => b.textContent?.trim())
     expect(chips).toEqual(['LSG', 'DRB'])
+    expect(searchInput()).toHaveValue('')
     act(() => vi.advanceTimersByTime(200))
-    expect(bibleSearchReference).toHaveBeenCalledWith('Jean 3:16', 1)
+    expect(bibleSearchReference).not.toHaveBeenCalled()
     expect(bibleSearch).not.toHaveBeenCalled()
   })
 
@@ -154,6 +222,7 @@ describe('BibleScreen — recherche mots-clés', () => {
     const { container } = render(<BibleScreen stage={stage} />)
     await flush()
 
+    fireEvent.change(searchInput(), { target: { value: 'Jean 3:16' } })
     fireEvent.click(screen.getByRole('button', { name: /^comparer$/i }))
     act(() => vi.advanceTimersByTime(250))
     await flush()
@@ -183,7 +252,7 @@ describe('BibleScreen — recherche mots-clés', () => {
     const chips = [...container.querySelectorAll('.bible-head .chips .cp')].map((b) => b.textContent?.trim())
     expect(chips).toEqual(['DRB'])
     act(() => vi.advanceTimersByTime(200))
-    expect(bibleSearchReference).toHaveBeenCalledWith('Jean 3:16', 2)
+    expect(bibleSearchReference).not.toHaveBeenCalled()
   })
 
   it('affiche les références multi-versets en liste compacte', async () => {
@@ -195,6 +264,7 @@ describe('BibleScreen — recherche mots-clés', () => {
     const { container } = render(<BibleScreen stage={stage} />)
     await flush()
 
+    fireEvent.change(searchInput(), { target: { value: 'Jean 3:1-2' } })
     act(() => vi.advanceTimersByTime(200))
     await flush()
 
@@ -323,11 +393,12 @@ describe('BibleScreen — recherche mots-clés', () => {
     vi.clearAllTimers()
 
     const input = searchInput() as HTMLInputElement
-    expect(input.value).toBe('Jean 3:16')
+    expect(input.value).toBe('')
+    fireEvent.change(input, { target: { value: 'Jean 3:16' } })
 
     fireEvent.click(screen.getByRole('button', { name: /mots-clés/i }))
     expect(input.value).toBe('')
-    expect(screen.getByText(/0\/3/i)).toBeInTheDocument()
+    expect(screen.getByText(/saisis un mot ou une expression/i)).toBeInTheDocument()
 
     fireEvent.change(input, { target: { value: 'car Dieu tant' } })
     expect(input.value).toBe('car Dieu tant')
@@ -337,7 +408,7 @@ describe('BibleScreen — recherche mots-clés', () => {
     expect(screen.getByText(/mode référence par défaut/i)).toBeInTheDocument()
   })
 
-  it("attend l'activation du mode mots-clés et au moins 3 mots", async () => {
+  it.each(['amour', 'foi', 'Jésus chemin'])("recherche « %s » dès un ou deux mots en mode mots-clés", async (query) => {
     render(<BibleScreen stage={fakeStage()} />)
     await flush()
     vi.clearAllTimers()
@@ -345,16 +416,35 @@ describe('BibleScreen — recherche mots-clés', () => {
     bibleSearchReference.mockClear()
 
     fireEvent.click(screen.getByRole('button', { name: /mots-clés/i }))
-    fireEvent.change(searchInput(), { target: { value: 'Jésus chemin' } })
-
-    act(() => vi.advanceTimersByTime(500))
+    fireEvent.change(searchInput(), { target: { value: query } })
+    act(() => vi.advanceTimersByTime(100))
     expect(bibleSearch).not.toHaveBeenCalled()
-    expect(screen.getByText(/2\/3/i)).toBeInTheDocument()
-
-    fireEvent.change(searchInput(), { target: { value: 'Jésus chemin vérité' } })
-    act(() => vi.advanceTimersByTime(500))
-    expect(bibleSearch).toHaveBeenCalledWith('Jésus chemin vérité', 1)
+    act(() => vi.advanceTimersByTime(50))
+    await flush()
+    expect(bibleSearch).toHaveBeenCalledWith(query, 1)
     expect(bibleSearchReference).not.toHaveBeenCalled()
+  })
+
+  it('lance une référence sans attente de debounce avant le résultat', async () => {
+    bibleSearchReference.mockResolvedValueOnce([chapterVerse(16, 'Car Dieu a tant aimé le monde')])
+    render(<BibleScreen stage={fakeStage()} />)
+    await flush()
+    fireEvent.change(searchInput(), { target: { value: 'Jean 3:16' } })
+    await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+    expect(bibleSearchReference).toHaveBeenCalledWith('Jean 3:16', 1)
+    expect(screen.getByText('Car Dieu a tant aimé le monde')).toBeInTheDocument()
+  })
+
+  it.each(['', '   ', '… --', "a'", 'a b'])("ne recherche pas la saisie insuffisante « %s »", async (query) => {
+    render(<BibleScreen stage={fakeStage()} />)
+    await flush()
+    bibleSearch.mockClear()
+    fireEvent.click(screen.getByRole('button', { name: /mots-clés/i }))
+    fireEvent.change(searchInput(), { target: { value: query } })
+    act(() => vi.advanceTimersByTime(500))
+    await flush()
+    expect(bibleSearch).not.toHaveBeenCalled()
+    expect(screen.getByText(/saisis un mot ou une expression/i)).toBeInTheDocument()
   })
 
   it('affiche les mots-clés en liste triée par score à partir de 20%', async () => {
@@ -488,5 +578,40 @@ describe('BibleScreen — recherche mots-clés', () => {
     })
     expect(screen.queryByText('Ancien résultat Jésus')).not.toBeInTheDocument()
     expect(screen.getByText('Amour patient')).toBeInTheDocument()
+  })
+})
+
+
+describe('BibleScreen — interface anglaise', () => {
+  it('traduit résultats, menu contextuel et navigateur sans traduire le texte biblique', async () => {
+    bibleSearch.mockResolvedValue([keywordVerse('Jean 3:16', 92, 'Car Dieu a tant aimé le monde')])
+    render(<LangContext.Provider value="en"><BibleScreen stage={fakeStage()} /></LangContext.Provider>)
+    await flush()
+    fireEvent.click(screen.getByRole('button', { name: 'Reference mode active. Click to switch to keywords.' }))
+    fireEvent.change(screen.getByPlaceholderText('Search for a word or phrase…'), { target: { value: 'amour' } })
+    await act(async () => { await vi.advanceTimersByTimeAsync(500) })
+    expect(screen.getByText('Keyword results')).toBeInTheDocument()
+    expect(screen.getByText('Highest to lowest score.')).toBeInTheDocument()
+    expect(screen.getByText('Car Dieu a tant aimé le monde')).toBeInTheDocument()
+    fireEvent.contextMenu(screen.getByRole('group', { name: 'Jean 3:16 · score 92%' }))
+    expect(screen.getByRole('menu', { name: 'Actions for Jean 3:16 · LSG' })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: 'Add to service plan' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Browse chapter' }))
+    await flush()
+    expect(screen.getByText('Books')).toBeInTheDocument()
+    expect(screen.getByText('Chapter')).toBeInTheDocument()
+    expect(screen.getByText('Verse')).toBeInTheDocument()
+    expect(screen.getByTitle('Jean · 21 chapters')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Project', exact: true })).toBeInTheDocument()
+  })
+
+  it('traduit les erreurs de recherche dans la langue courante', async () => {
+    bibleSearch.mockRejectedValueOnce(new Error('database unavailable'))
+    render(<LangContext.Provider value="en"><BibleScreen stage={fakeStage()} /></LangContext.Provider>)
+    await flush()
+    fireEvent.click(screen.getByRole('button', { name: 'Reference mode active. Click to switch to keywords.' }))
+    fireEvent.change(screen.getByPlaceholderText('Search for a word or phrase…'), { target: { value: 'faith' } })
+    await act(async () => { await vi.advanceTimersByTimeAsync(500) })
+    expect(screen.getByText('Search interrupted. Shorten the query or retry.')).toBeInTheDocument()
   })
 })

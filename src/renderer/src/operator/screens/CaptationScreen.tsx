@@ -15,47 +15,69 @@ interface Recording { id: number; url: string; seconds: number; label: string }
 export default function CaptationScreen(): JSX.Element {
   const t = useT()
   const [recording, setRecording] = useState(false)
+  const [starting, setStarting] = useState(false)
   const [elapsed, setElapsed] = useState(0)
   const [recordings, setRecordings] = useState<Recording[]>([])
   const [error, setError] = useState('')
   const recorder = useRef<MediaRecorder | null>(null)
-  const chunks = useRef<Blob[]>([])
   const startedAt = useRef(0)
-  const recRef = useRef<Recording[]>([])
+  const audioRequest = useRef(0)
+  const audioPending = useRef(false)
+  const mounted = useRef(false)
+  const recordingUrls = useRef(new Set<string>())
   const [shareKind, setShareKind] = useState<'screen' | 'window'>('screen')
   const [shareSources, setShareSources] = useState<DesktopCaptureSource[]>([])
   const [shareLoading, setShareLoading] = useState(false)
   const [selectedSource, setSelectedSource] = useState('')
   const [broadcastUrl, setBroadcastUrl] = useState('')
+  const [broadcastStarting, setBroadcastStarting] = useState(false)
   const [broadcastError, setBroadcastError] = useState('')
   const [viewerCount, setViewerCount] = useState(0)
   const sharedStream = useRef<MediaStream | null>(null)
   const previewVideo = useRef<HTMLVideoElement | null>(null)
   const peers = useRef(new Map<string, RTCPeerConnection>())
-  recRef.current = recordings // pour révoquer les blob URLs au démontage
+  const sourceRequest = useRef(0)
+  const broadcastRequest = useRef(0)
+  const broadcastPending = useRef(false)
 
   useEffect(() => {
     if (!recording) return
-    const id = setInterval(() => setElapsed((e) => e + 1), 1000)
+    const id = setInterval(() => setElapsed(Math.floor((performance.now() - startedAt.current) / 1000)), 250)
     return () => clearInterval(id)
   }, [recording])
-  useEffect(() => () => {
-    recRef.current.forEach((r) => URL.revokeObjectURL(r.url))
-    recorder.current?.stream.getTracks().forEach((tr) => tr.stop())
-    void stopBroadcast()
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      audioRequest.current++
+      audioPending.current = false
+      const current = recorder.current
+      if (current) {
+        current.ondataavailable = null
+        current.onstop = null
+        if (current.state !== 'inactive') current.stop()
+        current.stream.getTracks().forEach((tr) => tr.stop())
+        recorder.current = null
+      }
+      recordingUrls.current.forEach((url) => URL.revokeObjectURL(url))
+      recordingUrls.current.clear()
+      void stopBroadcast()
+    }
   }, [])
 
   const refreshShareSources = async (kind: 'screen' | 'window' = shareKind): Promise<void> => {
+    const request = ++sourceRequest.current
     setShareLoading(true)
     setBroadcastError('')
     try {
       const sources = await api.capture.sources(kind)
+      if (!mounted.current || request !== sourceRequest.current) return
       setShareSources(sources)
       setSelectedSource((current) => sources.some((source) => source.id === current) ? current : (sources[0]?.id ?? ''))
     } catch (e) {
-      setBroadcastError((e as Error).message || 'Impossible de lister les sources à partager.')
+      if (mounted.current && request === sourceRequest.current) setBroadcastError((e as Error).message || t('capture.loadError'))
     } finally {
-      setShareLoading(false)
+      if (mounted.current && request === sourceRequest.current) setShareLoading(false)
     }
   }
 
@@ -99,9 +121,10 @@ export default function CaptationScreen(): JSX.Element {
         const stream = sharedStream.current
         if (!active || !stream) return
         const offers = await api.broadcast.offers()
+        if (!active || sharedStream.current !== stream) return
         await Promise.all(offers.map((offer) => answerOffer(offer, stream)))
       } catch (e) {
-        if (active) setBroadcastError((e as Error).message || 'Connexion spectateur impossible.')
+        if (active) setBroadcastError((e as Error).message || t('capture.viewerError'))
       }
     }
     void poll()
@@ -111,66 +134,115 @@ export default function CaptationScreen(): JSX.Element {
 
   const startBroadcast = async (): Promise<void> => {
     const source = shareSources.find((item) => item.id === selectedSource)
-    if (!source) return
+    if (!source || broadcastPending.current || sharedStream.current) return
+    broadcastPending.current = true
+    const request = ++broadcastRequest.current
+    const current = (): boolean => mounted.current && request === broadcastRequest.current
+    setBroadcastStarting(true)
     setBroadcastError('')
+    let stream: MediaStream | undefined
     try {
       const desktopVideo = { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: source.id, maxFrameRate: 30 } }
       const desktopAudio = { mandatory: { chromeMediaSource: 'desktop' } }
-      let stream: MediaStream
       try {
         stream = await navigator.mediaDevices.getUserMedia({ video: desktopVideo, audio: desktopAudio } as unknown as MediaStreamConstraints)
       } catch {
+        if (!current()) return
         stream = await navigator.mediaDevices.getUserMedia({ video: desktopVideo, audio: false } as unknown as MediaStreamConstraints)
+      }
+      if (!current()) {
+        stream.getTracks().forEach((track) => track.stop())
+        return
       }
       stream.getVideoTracks()[0]?.addEventListener('ended', () => void stopBroadcast(), { once: true })
       sharedStream.current = stream
       if (previewVideo.current) { previewVideo.current.srcObject = stream; void previewVideo.current.play().catch(() => undefined) }
       const session = await api.broadcast.start()
+      if (!current()) {
+        await api.broadcast.stop().catch(() => undefined)
+        return
+      }
       setBroadcastUrl(session.url)
     } catch (e) {
-      sharedStream.current?.getTracks().forEach((track) => track.stop())
-      sharedStream.current = null
-      setBroadcastError((e as Error).message || 'Le partage a été annulé ou refusé.')
+      stream?.getTracks().forEach((track) => track.stop())
+      if (sharedStream.current === stream) sharedStream.current = null
+      if (current()) {
+        if (previewVideo.current) previewVideo.current.srcObject = null
+        setBroadcastError((e as Error).message || t('capture.startError'))
+      }
+    } finally {
+      broadcastPending.current = false
+      if (current()) setBroadcastStarting(false)
     }
   }
 
   async function stopBroadcast(): Promise<void> {
+    broadcastRequest.current++
     sharedStream.current?.getTracks().forEach((track) => track.stop())
     sharedStream.current = null
     if (previewVideo.current) previewVideo.current.srcObject = null
     peers.current.forEach((pc) => pc.close())
     peers.current.clear()
-    setViewerCount(0)
-    setBroadcastUrl('')
+    if (mounted.current) {
+      setViewerCount(0)
+      setBroadcastUrl('')
+      setBroadcastStarting(false)
+    }
     await api.broadcast.stop().catch(() => undefined)
   }
 
   const start = async (): Promise<void> => {
+    if (audioPending.current || recorder.current) return
+    audioPending.current = true
+    const request = ++audioRequest.current
+    setStarting(true)
     setError('')
+    let stream: MediaStream | undefined
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
-      const mr = new MediaRecorder(stream)
-      chunks.current = []
-      mr.ondataavailable = (e) => { if (e.data.size) chunks.current.push(e.data) }
-      mr.onstop = () => {
-        const url = URL.createObjectURL(new Blob(chunks.current, { type: mr.mimeType || 'audio/webm' }))
-        const seconds = Math.round((performance.now() - startedAt.current) / 1000)
-        setRecordings((r) => [{ id: Date.now(), url, seconds, label: `Enregistrement ${r.length + 1}` }, ...r])
-        stream.getTracks().forEach((tr) => tr.stop())
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      if (!mounted.current || request !== audioRequest.current) {
+        stream.getTracks().forEach((track) => track.stop())
+        return
       }
-      startedAt.current = performance.now()
+      const mr = new MediaRecorder(stream)
+      const chunks: Blob[] = []
+      const started = performance.now()
+      mr.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data) }
+      mr.onstop = () => {
+        mr.stream.getTracks().forEach((tr) => tr.stop())
+        if (recorder.current === mr) recorder.current = null
+        if (!mounted.current || request !== audioRequest.current) return
+        const url = URL.createObjectURL(new Blob(chunks, { type: mr.mimeType || 'audio/webm' }))
+        recordingUrls.current.add(url)
+        const seconds = Math.round((performance.now() - started) / 1000)
+        setRecordings((r) => [{ id: Date.now(), url, seconds, label: t('capture.recordingName', { count: r.length + 1 }) }, ...r])
+        setRecording(false)
+      }
+      startedAt.current = started
       mr.start()
       recorder.current = mr
       setElapsed(0)
       setRecording(true)
     } catch {
-      setError(t('rec.noMic'))
+      stream?.getTracks().forEach((track) => track.stop())
+      if (mounted.current && request === audioRequest.current) setError(t('rec.noMic'))
+    } finally {
+      if (mounted.current && request === audioRequest.current) {
+        audioPending.current = false
+        setStarting(false)
+      }
     }
   }
-  const stop = (): void => { recorder.current?.stop(); setRecording(false) }
+  const stop = (): void => {
+    const current = recorder.current
+    if (current && current.state !== 'inactive') current.stop()
+  }
   const remove = (id: number): void => setRecordings((r) => {
     const rec = r.find((x) => x.id === id)
-    if (rec) URL.revokeObjectURL(rec.url)
+    if (rec) {
+      URL.revokeObjectURL(rec.url)
+      recordingUrls.current.delete(rec.url)
+    }
     return r.filter((x) => x.id !== id)
   })
 
@@ -178,40 +250,40 @@ export default function CaptationScreen(): JSX.Element {
     <div className="capture-page">
       <section className={`card browser-broadcast${broadcastUrl ? ' live' : ''}`} aria-labelledby="browser-broadcast-title">
         <div className="ch">
-          <span id="browser-broadcast-title"><i className="ti ti-device-desktop-share" /> Diffusion navigateur</span>
-          <span className={`broadcast-status${broadcastUrl ? ' live' : ''}`}><span className="status-dot" /> {broadcastUrl ? `EN DIRECT · ${viewerCount} spectateur${viewerCount > 1 ? 's' : ''}` : 'Hors ligne'}</span>
+          <span id="browser-broadcast-title"><i aria-hidden="true" className="ti ti-device-desktop-share" /> {t('capture.title')}</span>
+          <span className={`broadcast-status${broadcastUrl ? ' live' : ''}`}><span className="status-dot" /> {broadcastUrl ? t(viewerCount > 1 ? 'capture.liveMany' : 'capture.liveOne', { count: viewerCount }) : t('capture.offline')}</span>
         </div>
         <div className="broadcast-layout">
           <div className="broadcast-setup">
-            <div className="share-kind" role="tablist" aria-label="Type de source à partager">
-              <button type="button" role="tab" aria-selected={shareKind === 'screen'} className={shareKind === 'screen' ? 'on' : ''} disabled={!!broadcastUrl} onClick={() => setShareKind('screen')}><i className="ti ti-device-desktop" /> Écran complet</button>
-              <button type="button" role="tab" aria-selected={shareKind === 'window'} className={shareKind === 'window' ? 'on' : ''} disabled={!!broadcastUrl} onClick={() => setShareKind('window')}><i className="ti ti-app-window" /> Fenêtre précise</button>
-              <button type="button" className="iconbtn" title="Actualiser les sources" disabled={shareLoading || !!broadcastUrl} onClick={() => void refreshShareSources()}><i className="ti ti-refresh" /></button>
+            <div className="share-kind" role="tablist" aria-label={t('capture.sourceType')}>
+              <button type="button" role="tab" aria-selected={shareKind === 'screen'} className={shareKind === 'screen' ? 'on' : ''} disabled={!!broadcastUrl || broadcastStarting} onClick={() => setShareKind('screen')}><i aria-hidden="true" className="ti ti-device-desktop" /> {t('capture.fullScreen')}</button>
+              <button type="button" role="tab" aria-selected={shareKind === 'window'} className={shareKind === 'window' ? 'on' : ''} disabled={!!broadcastUrl || broadcastStarting} onClick={() => setShareKind('window')}><i aria-hidden="true" className="ti ti-app-window" /> {t('capture.window')}</button>
+              <button type="button" className="iconbtn" title={t('capture.refresh')} disabled={shareLoading || !!broadcastUrl || broadcastStarting} onClick={() => void refreshShareSources()}><i aria-hidden="true" className="ti ti-refresh" /></button>
             </div>
-            {!broadcastUrl && <div className="share-source-grid" aria-label="Sources disponibles">
-              {shareLoading ? <div className="share-source-empty">Recherche des sources…</div> : shareSources.length === 0 ? <div className="share-source-empty">Aucune source disponible.</div> : shareSources.map((source) => (
-                <button type="button" key={source.id} className={`share-source${selectedSource === source.id ? ' selected' : ''}`} aria-pressed={selectedSource === source.id} onClick={() => setSelectedSource(source.id)}>
-                  <img src={source.thumbnail} alt="" /><span><i className={`ti ${source.kind === 'screen' ? 'ti-device-desktop' : 'ti-app-window'}`} /> {source.name}</span>
+            {!broadcastUrl && <div className="share-source-grid" aria-label={t('capture.available')}>
+              {shareLoading ? <div className="share-source-empty">{t('capture.loading')}</div> : shareSources.length === 0 ? <div className="share-source-empty">{t('capture.empty')}</div> : shareSources.map((source) => (
+                <button type="button" key={source.id} disabled={broadcastStarting} className={`share-source${selectedSource === source.id ? ' selected' : ''}`} aria-pressed={selectedSource === source.id} onClick={() => setSelectedSource(source.id)}>
+                  <img src={source.thumbnail} alt="" /><span><i aria-hidden="true" className={`ti ${source.kind === 'screen' ? 'ti-device-desktop' : 'ti-app-window'}`} /> {source.name}</span>
                 </button>
               ))}
             </div>}
-            {broadcastUrl ? <div className="broadcast-link-block"><span>Lien à ouvrir sur le même Wi-Fi</span><div><input readOnly value={broadcastUrl} aria-label="Lien de diffusion" /><button type="button" className="btn" onClick={() => void navigator.clipboard.writeText(broadcastUrl)}><i className="ti ti-copy" /> Copier</button></div></div> : <button type="button" className="btn primary broadcast-start" disabled={!selectedSource || shareLoading} onClick={() => void startBroadcast()}><i className="ti ti-broadcast" /> Démarrer la diffusion</button>}
-            {broadcastUrl && <button type="button" className="btn capture-stop broadcast-stop" onClick={() => void stopBroadcast()}><i className="ti ti-player-stop" /> Arrêter la diffusion</button>}
-            {broadcastError && <div className="flashline danger"><i className="ti ti-alert-triangle" /> {broadcastError}</div>}
+            {broadcastUrl ? <div className="broadcast-link-block"><span>{t('capture.linkHint')}</span><div><input readOnly value={broadcastUrl} aria-label={t('capture.link')} /><button type="button" className="btn" onClick={() => void navigator.clipboard.writeText(broadcastUrl).catch(() => setBroadcastError(t('poll.copyFailed')))}><i aria-hidden="true" className="ti ti-copy" /> {t('capture.copy')}</button></div></div> : <button type="button" className="btn primary broadcast-start" disabled={!selectedSource || shareLoading || broadcastStarting} aria-busy={broadcastStarting} onClick={() => void startBroadcast()}><i aria-hidden="true" className="ti ti-broadcast" /> {t('capture.start')}</button>}
+            {broadcastUrl && <button type="button" className="btn capture-stop broadcast-stop" onClick={() => void stopBroadcast()}><i aria-hidden="true" className="ti ti-player-stop" /> {t('capture.stop')}</button>}
+            {broadcastError && <div className="flashline danger"><i aria-hidden="true" className="ti ti-alert-triangle" /> {broadcastError}</div>}
           </div>
           <div className="broadcast-preview">
-            <div className="broadcast-preview-label"><i className="ti ti-eye" /> Aperçu de la diffusion</div>
+            <div className="broadcast-preview-label"><i aria-hidden="true" className="ti ti-eye" /> {t('capture.preview')}</div>
             <video ref={previewVideo} muted playsInline autoPlay />
-            {!broadcastUrl && <div className="broadcast-preview-empty"><i className="ti ti-device-desktop-share" /><span>Sélectionnez une source puis démarrez la diffusion.</span></div>}
+            {!broadcastUrl && <div className="broadcast-preview-empty"><i aria-hidden="true" className="ti ti-device-desktop-share" /><span>{t('capture.selectHint')}</span></div>}
           </div>
         </div>
       </section>
     <div className="grid2">
-      <div className="card">
-        <div className="ch"><i className="ti ti-microphone-2" /> {t('rec.audioTitle')}</div>
+      <div className="card capture-audio-card">
+        <div className="ch"><i aria-hidden="true" className="ti ti-microphone-2" /> {t('rec.audioTitle')}</div>
         <div className={`capture-console${recording ? ' recording' : ''}`}>
           <div className="capture-state" role="status" aria-live="polite">
-            <span className="capture-state-mark"><i className="ti ti-microphone" /></span>
+            <span className="capture-state-mark"><i aria-hidden="true" className="ti ti-microphone" /></span>
             <span className="capture-state-copy">
               <strong>{recording ? t('rec.recording') : t('rec.ready')}</strong>
               <small>{t('rec.source')}</small>
@@ -225,16 +297,16 @@ export default function CaptationScreen(): JSX.Element {
           </div>
           <div className="timer-ctrls">
             {recording
-              ? <button className="btn capture-stop" aria-pressed="true" onClick={stop}><i className="ti ti-player-stop" /> {t('rec.stop')}</button>
-              : <button className="btn primary" aria-pressed="false" onClick={() => void start()}><i className="ti ti-player-record" /> {t('rec.start')}</button>}
+              ? <button className="btn capture-stop" aria-pressed="true" onClick={stop}><i aria-hidden="true" className="ti ti-player-stop" /> {t('rec.stop')}</button>
+              : <button className="btn primary" aria-pressed="false" disabled={starting} aria-busy={starting} onClick={() => void start()}><i aria-hidden="true" className="ti ti-player-record" /> {t('rec.start')}</button>}
           </div>
         </div>
-        {error && <div className="flashline" style={{ color: 'var(--danger, #e24b4a)' }}><i className="ti ti-alert-triangle" /> {error}</div>}
-        <p className="pcap"><i className="ti ti-device-mobile" /> {t('rec.cameraNote')}</p>
+        {error && <div className="flashline" style={{ color: 'var(--danger, #e24b4a)' }}><i aria-hidden="true" className="ti ti-alert-triangle" /> {error}</div>}
+        <p className="pcap"><i aria-hidden="true" className="ti ti-device-mobile" /> {t('rec.cameraNote')}</p>
       </div>
 
-      <div className="card">
-        <div className="ch"><i className="ti ti-microphone-2" /> {t('rec.recordings')}</div>
+      <div className="card capture-recordings-card">
+        <div className="ch"><i aria-hidden="true" className="ti ti-microphone-2" /> {t('rec.recordings')}<span className="ch-r badge">{recordings.length}</span></div>
         {recordings.length === 0 ? (
           <EmptyState icon="ti-wave-sine" title={t('rec.emptyTitle')} description={t('rec.empty')} fill />
         ) : (
@@ -243,8 +315,8 @@ export default function CaptationScreen(): JSX.Element {
               <div className="r">{r.label} <span className="meta">{fmt(r.seconds)}</span></div>
               <audio controls src={r.url} style={{ width: '100%', marginTop: 8 }} />
               <div className="acts" style={{ marginTop: 8 }}>
-                <a className="btn" href={r.url} download={`${r.label}.webm`}><i className="ti ti-download" /> {t('rec.download')}</a>
-                <button className="btn" onClick={() => remove(r.id)} style={{ color: 'var(--danger, #e24b4a)' }}><i className="ti ti-trash" /> {t('poll.delete')}</button>
+                <a className="btn" href={r.url} download={`${r.label}.webm`}><i aria-hidden="true" className="ti ti-download" /> {t('rec.download')}</a>
+                <button className="btn" onClick={() => remove(r.id)} style={{ color: 'var(--danger, #e24b4a)' }}><i aria-hidden="true" className="ti ti-trash" /> {t('poll.delete')}</button>
               </div>
             </div>
           ))

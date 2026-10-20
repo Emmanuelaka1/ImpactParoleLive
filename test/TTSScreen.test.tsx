@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { LangContext } from '@/lib/i18n'
+import type { AiTtsEnhanceResult } from '@shared/types'
 
 const h = vi.hoisted(() => ({
   status: vi.fn(),
@@ -199,4 +201,74 @@ describe('TTSScreen', () => {
     expect(await screen.findByText('IA texte non configurée')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Améliorer avec l’IA' })).toBeDisabled()
   })
+
+  it.each(['texte', 'langue', 'fournisseur', 'modèle'])('ignore une proposition tardive après changement de %s', async (change) => {
+    let resolve!: (value: AiTtsEnhanceResult) => void
+    ai.enhanceTtsText.mockReturnValueOnce(new Promise((done) => { resolve = done }))
+    render(<TTSScreen />)
+    await screen.findByRole('radio', { name: /Audrey/ })
+    if (change === 'modèle') fireEvent.click(screen.getByRole('button', { name: 'ElevenLabs' }))
+    const improve = screen.getByRole('button', { name: 'Améliorer avec l’IA' })
+    await waitFor(() => expect(improve).toBeEnabled())
+    fireEvent.click(improve)
+    expect(ai.enhanceTtsText).toHaveBeenCalledOnce()
+
+    if (change === 'texte') fireEvent.change(screen.getByRole('textbox', { name: 'Texte à interpréter' }), { target: { value: 'Mon nouveau texte à conserver.' } })
+    if (change === 'langue') fireEvent.change(screen.getByRole('combobox', { name: 'Langue du texte' }), { target: { value: 'en' } })
+    if (change === 'fournisseur') fireEvent.click(screen.getByRole('button', { name: 'ElevenLabs' }))
+    if (change === 'modèle') fireEvent.click(screen.getByRole('button', { name: /Expressif/ }))
+    await act(async () => resolve({
+      text: 'Proposition devenue obsolète.', summary: 'Ancienne requête', tags: [],
+      mode: 'natural_punctuation', model: 'test'
+    }))
+
+    expect(screen.queryByText('Proposition de l’IA')).not.toBeInTheDocument()
+    expect(screen.queryByText('Proposition devenue obsolète.')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Améliorer avec l’IA' })).toBeEnabled()
+    if (change === 'texte') expect(screen.getByRole('textbox', { name: 'Texte à interpréter' })).toHaveValue('Mon nouveau texte à conserver.')
+    expect(h.generate).not.toHaveBeenCalled()
+  })
+
+  it('une ancienne erreur ne perturbe pas la nouvelle amélioration en cours', async () => {
+    let rejectFirst!: (reason: Error) => void
+    let resolveSecond!: (value: AiTtsEnhanceResult) => void
+    ai.enhanceTtsText
+      .mockReturnValueOnce(new Promise((_resolve, reject) => { rejectFirst = reject }))
+      .mockReturnValueOnce(new Promise((resolve) => { resolveSecond = resolve }))
+    render(<TTSScreen />)
+    await screen.findByRole('radio', { name: /Audrey/ })
+    const improve = screen.getByRole('button', { name: 'Améliorer avec l’IA' })
+    await waitFor(() => expect(improve).toBeEnabled())
+    fireEvent.click(improve)
+    fireEvent.change(screen.getByRole('textbox', { name: 'Texte à interpréter' }), { target: { value: 'Version actuelle.' } })
+    fireEvent.click(improve)
+    expect(ai.enhanceTtsText).toHaveBeenCalledTimes(2)
+
+    await act(async () => rejectFirst(new Error('Erreur de la requête obsolète')))
+    expect(improve).toBeDisabled()
+    expect(screen.queryByText('Erreur de la requête obsolète')).not.toBeInTheDocument()
+    await act(async () => resolveSecond({
+      text: 'Version actuelle améliorée.', summary: 'Dernière requête', tags: [],
+      mode: 'natural_punctuation', model: 'test'
+    }))
+    expect(screen.getByText('Version actuelle améliorée.')).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'Texte à interpréter' })).toHaveValue('Version actuelle.')
+  })
+
+  it('traduit modèles et réglages sans toucher au texte, à la voix ou à la langue de synthèse', async () => {
+    const view = render(<LangContext.Provider value="fr"><TTSScreen /></LangContext.Provider>)
+    await screen.findByRole('radio', { name: /Audrey/ })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Texte à interpréter' }), { target: { value: 'Bonjour, contenu à conserver.' } })
+    fireEvent.change(screen.getByRole('slider', { name: 'Débit de parole' }), { target: { value: '0.9' } })
+    view.rerender(<LangContext.Provider value="en"><TTSScreen /></LangContext.Provider>)
+    expect(screen.getByRole('radio', { name: /Audrey/ })).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getByRole('combobox', { name: 'Text language' })).toHaveValue('fr')
+    expect(screen.getByRole('slider', { name: 'Speech rate' })).toHaveValue('0.9')
+    expect(screen.getByRole('button', { name: /Local multilingual AI/ })).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'Text to perform' })).toHaveValue('Bonjour, contenu à conserver.')
+    fireEvent.click(screen.getByRole('checkbox', { name: /I confirm/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Generate locally' }))
+    await waitFor(() => expect(h.generate).toHaveBeenCalledWith(expect.objectContaining({ text: 'Bonjour, contenu à conserver.', language: 'fr', modelId: 'chatterbox_multilingual_v3', sampleId: 1, settings: expect.objectContaining({ speed: 0.9 }) })))
+  })
+
 })

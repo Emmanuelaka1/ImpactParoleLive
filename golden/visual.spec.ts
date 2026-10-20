@@ -65,6 +65,9 @@ async function expectGolden(page: Page, name: string, fullPage = true): Promise<
 }
 
 async function sendProjection(page: Page, payload: object): Promise<void> {
+  // Le mock BroadcastChannel n'a pas le cache de rejeu du preload Electron :
+  // laisser les effets React s'abonner avant le premier message du scénario.
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
   await page.evaluate((value) => {
     const channel = new BroadcastChannel('ipl-projection')
     channel.postMessage(value)
@@ -77,7 +80,8 @@ test('golden - console opérateur Bible', async ({ page }) => {
 
   await expect(page.locator('[data-tab="bible"]')).toHaveClass(/on/)
   await expect(page.locator('.content-bible')).toBeVisible()
-  await expect(page.getByRole('combobox', { name: /Jean 3:16/ })).toHaveValue('Jean 3:16')
+  await expect(page.getByRole('combobox', { name: /Jean 3:16/ })).toHaveValue('')
+  await expect(page.locator('.content-bible .res')).toHaveCount(0)
 
   await expectGolden(page, 'operator-bible.png')
 })
@@ -88,8 +92,8 @@ test('golden - console opérateur Bible compacte', async ({ page }) => {
 
   await expect(page.locator('[data-tab="bible"]')).toHaveClass(/on/)
   await expect(page.locator('.quickbar')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Afficher un écran noir' })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Afficher un écran vide' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Ouvrir la Bible' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Ouvrir les minuteurs' })).toBeVisible()
 
   await expectGolden(page, 'operator-bible-compact.png', false)
 })
@@ -97,11 +101,14 @@ test('golden - console opérateur Bible compacte', async ({ page }) => {
 test('golden - régie Bible avec projection active', async ({ page }) => {
   await openStablePage(page)
 
+  await page.getByRole('combobox', { name: /Jean 3:16/ }).fill('Jean 3:16')
   const verseResult = page.locator('.content-bible .res').filter({ hasText: 'Jean 3:16' }).first()
   await expect(verseResult).toContainText('Car Dieu a tant aimé le monde')
+  await verseResult.getByRole('button', { name: 'Aperçu', exact: true }).click()
   await verseResult.getByRole('button', { name: 'Projeter' }).click()
   await expect(page.locator('.nav-status')).toHaveClass(/on/)
   await expect(page.locator('.monitor-assembly .monitor-live')).toHaveClass(/has-signal/)
+  await page.getByRole('button', { name: 'Mettre en valeur', exact: true }).click()
 
   await expectGolden(page, 'operator-bible-live.png')
 })
@@ -117,6 +124,45 @@ test('golden - dock de retour pasteur', async ({ page }) => {
   await expectGolden(page, 'operator-pastor-dock.png')
 })
 
+for (const compact of [false, true]) {
+  test(`golden - navigateur Bible avec sélection${compact ? ' compacte' : ''}`, async ({ page }) => {
+    if (compact) await page.setViewportSize({ width: 1024, height: 768 })
+    await openStablePage(page)
+    await page.getByRole('button', { name: 'Parcourir', exact: true }).click()
+    const browser = page.locator('.browser')
+    await browser.getByRole('button', { name: '1 Samuel', exact: true }).click()
+    await browser.locator('.bcol.nums').first().getByRole('button', { name: '1', exact: true }).click()
+    await browser.locator('.bcol.nums').last().getByRole('button', { name: '2', exact: true }).click()
+
+    const header = browser.locator('.refpick-head')
+    await expect(header.locator('.bch')).toHaveText('1 Samuel 1')
+    await expect(header.locator('.selcount')).toHaveText('1 verset · 2')
+    await header.getByRole('button', { name: 'Aperçu', exact: true }).click()
+    await expect(page.locator('.monitor-assembly .monitor-preview')).toHaveClass(/has-signal/)
+    await header.getByRole('button', { name: 'Ajouter au déroulé', exact: true }).click()
+    await expect(header.getByRole('status')).toContainText('1 Samuel 1:2')
+    await expect(header.getByRole('status')).toHaveCount(0)
+    await header.getByRole('button', { name: 'Projeter', exact: true }).click()
+    await expect(page.locator('.nav-status')).toContainText('1 Samuel 1:2')
+    await expect(page.locator('.monitor-assembly .monitor-live')).toHaveClass(/has-signal/)
+
+    const headBox = (await header.boundingBox())!
+    const readingBox = (await browser.locator('.chapterread').boundingBox())!
+    const browserBox = (await browser.boundingBox())!
+    // La lecture conserve la majorité de la largeur, même en petite fenêtre.
+    expect(readingBox.width / browserBox.width).toBeGreaterThan(compact ? .57 : .68)
+    expect(readingBox.y).toBeGreaterThanOrEqual(headBox.y + headBox.height - 1)
+    expect(readingBox.height).toBeGreaterThan(100)
+    for (const item of await header.locator('.bch, .selcount, button').all()) {
+      const box = (await item.boundingBox())!
+      expect(box.x).toBeGreaterThanOrEqual(headBox.x)
+      expect(box.x + box.width).toBeLessThanOrEqual(headBox.x + headBox.width)
+      expect(Math.abs(box.y + box.height / 2 - headBox.y - headBox.height / 2)).toBeLessThan(2)
+    }
+    await expectGolden(page, `operator-bible-browse${compact ? '-compact' : ''}.png`)
+  })
+}
+
 test('golden - bibliothèque de chants', async ({ page }) => {
   await openStablePage(page)
 
@@ -125,6 +171,19 @@ test('golden - bibliothèque de chants', async ({ page }) => {
   await expect(page.getByText('À toi la gloire', { exact: true }).first()).toBeVisible()
 
   await expectGolden(page, 'operator-chants.png')
+})
+
+test('golden - nouveau chant avec deux strophes séparées par une ligne vide', async ({ page }) => {
+  await openStablePage(page)
+  await page.locator('[data-tab="chants"]').click()
+  const songs = page.locator('.content-chants')
+  await songs.getByRole('button', { name: 'Nouveau chant' }).click()
+  const lyrics = songs.getByRole('textbox', { name: 'Paroles du chant' })
+  await expect(lyrics).toHaveValue('')
+  await lyrics.fill('Strophe 1\nLe mot édifier est le mot grecque "Oikodomeo"\n\nQui signifie :\n▪ Bâtir, construire (depuis les fondations)\n▪ Remettre en état, rebâtir, réparer\n▪ Fortifier\n')
+  await expect(songs.getByLabel('Sections détectées').locator('.song-preview-section')).toHaveCount(2)
+  await expect(songs.getByLabel('Sections détectées').locator('.song-preview-section').last()).toContainText('▪ Fortifier')
+  await expectGolden(page, 'operator-chants-lines.png')
 })
 
 test('golden - médiathèque avec média sélectionné', async ({ page }) => {
@@ -151,12 +210,58 @@ test('golden - déroulé avec direct et élément suivant', async ({ page }) => 
   await expectGolden(page, 'operator-deroule-live.png')
 })
 
+test('golden - médiathèque compacte avec recherche', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await openStablePage(page)
+  await page.locator('[data-tab="medias"]').click()
+  const media = page.locator('.content-medias')
+  await media.getByRole('searchbox').fill('bordeaux')
+  await expect(media.locator('.mtile')).toHaveCount(2)
+  await media.locator('.mtile').first().click()
+  await expect(media.locator('.mpreview')).toBeVisible()
+  await expect(media.getByRole('searchbox')).toBeInViewport()
+  await expect(media.getByRole('button', { name: 'Projeter', exact: true })).toBeInViewport()
+  await expectGolden(page, 'operator-medias-compact.png', false)
+})
+
+test('golden - déroulé compact avec aperçu au clavier', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await openStablePage(page)
+  await page.locator('[data-tab="deroule"]').click()
+  const rows = page.locator('.content-deroule .drow')
+  await rows.first().locator('.lab').focus()
+  await page.keyboard.press('ArrowDown')
+  await expect(rows.nth(1).locator('.lab')).toBeFocused()
+  await rows.nth(1).getByRole('button', { name: /^Aperçu / }).click()
+  await expect(page.locator('.content-deroule .dstate.live')).toHaveCount(0)
+  await expect(page.locator('.monitor-assembly .monitor-preview')).toContainText('Compte à rebours')
+  await expectGolden(page, 'operator-deroule-compact.png', false)
+})
+
+for (const compact of [false, true]) {
+  test(`golden - modèles de déroulé${compact ? ' compact' : ''}`, async ({ page }) => {
+    if (compact) await page.setViewportSize({ width: 1024, height: 768 })
+    await openStablePage(page)
+    await page.locator('[data-tab="deroule"]').click()
+    const plan = page.locator('.content-deroule')
+    await plan.getByRole('button', { name: /^Modèles/ }).click()
+    await plan.getByLabel('Nom du modèle', { exact: true }).fill('Culte du dimanche — louange et prédication')
+    await plan.getByRole('button', { name: 'Enregistrer comme modèle', exact: true }).click()
+    await plan.getByRole('button', { name: /^Créer depuis le modèle / }).click()
+    const form = plan.getByRole('form', { name: 'Créer depuis le modèle', exact: true })
+    await expect(form.getByLabel('Nom du nouveau déroulé')).toBeVisible()
+    await expect(form.getByRole('button', { name: 'Créer un déroulé', exact: true })).toBeInViewport()
+    await expectGolden(page, `operator-deroule-modeles${compact ? '-compact' : ''}.png`, !compact)
+  })
+}
+
 const OPERATOR_VIEWS = [
   { tab: 'medias', name: 'operator-medias' },
   { tab: 'deroule', name: 'operator-deroule' },
   { tab: 'audio', name: 'operator-ia-audio' },
   { tab: 'tts', name: 'operator-tts' },
   { tab: 'captation', name: 'operator-captation' },
+  { tab: 'direct', name: 'operator-direct' },
   { tab: 'minuteurs', name: 'operator-minuteurs' },
   { tab: 'projection', name: 'operator-projection' },
   { tab: 'parametres', name: 'operator-parametres' }
@@ -169,10 +274,53 @@ for (const view of OPERATOR_VIEWS) {
     await page.locator(`[data-tab="${view.tab}"]`).click()
     await expect(page.locator(`.content-${view.tab}`)).toBeVisible()
     await expect(page.locator(`.content-${view.tab} .card, .content-${view.tab} .ch`).first()).toBeVisible()
+    if (view.tab === 'minuteurs') {
+      await expect(page.locator('.timer-library-card')).toBeVisible()
+      await expect(page.locator('.timer-preset-list')).toBeVisible()
+      await expect(page.getByText('Prédication', { exact: true })).toBeVisible()
+    }
 
     await expectGolden(page, `${view.name}.png`)
   })
 }
+
+for (const tab of ['captation', 'direct', 'minuteurs', 'projection', 'parametres', 'sondages']) {
+  test(`golden - design menu compact ${tab}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1024, height: 768 })
+    await openStablePage(page)
+    await page.locator(`[data-tab="${tab}"]`).click()
+    await expect(page.locator(`.content-${tab} .ch, .content-${tab} .sectitle`).first()).toBeVisible()
+    await expect(page.locator(`[data-tab="${tab}"]`)).toHaveAttribute('aria-current', 'page')
+    expect(await page.locator('.main').evaluate((main) => main.scrollWidth <= main.clientWidth + 1)).toBe(true)
+    if (tab === 'captation') await expect(page.locator('.capture-console').getByRole('button', { name: 'Démarrer', exact: true })).toBeInViewport({ ratio: .95 })
+    if (tab === 'projection') for (const tile of ['home', 'timer', 'black']) await expect(page.locator(`.qtile-${tile}`)).toBeInViewport({ ratio: .95 })
+    if (tab === 'parametres') await expect(page.getByRole('button', { name: 'Enregistrer les paramètres', exact: true })).toBeInViewport({ ratio: .95 })
+    await expectGolden(page, `operator-${tab}-compact.png`, false)
+  })
+}
+
+for (const theme of ['Daylight', 'Contraste']) {
+  test(`golden - design menu thème ${theme}`, async ({ page }) => {
+    await openStablePage(page)
+    await page.locator('[data-tab="chants"]').click()
+    await expect(page.locator('.song-display-section').first()).toBeVisible()
+    await page.getByRole('combobox', { name: 'Thème', exact: true }).selectOption(theme)
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
+    await expectGolden(page, `operator-design-${theme.toLowerCase()}.png`)
+  })
+}
+
+test('golden - design navigation réduite', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await openStablePage(page)
+  await page.getByRole('button', { name: 'Réduire le menu latéral', exact: true }).click()
+  await page.getByRole('button', { name: 'Chants', exact: true }).click()
+  await expect(page.locator('.song-display-section').first()).toBeVisible()
+  await expect(page.locator('.op')).toHaveClass(/nav-collapsed/)
+  await expect(page.locator('[data-tab="chants"]')).toHaveAttribute('aria-current', 'page')
+  await page.evaluate(() => document.fonts.ready)
+  await expect(page.locator('.op')).toHaveScreenshot('operator-navigation-collapsed.png')
+})
 
 test('golden - Text to Speech compact avec débit visible', async ({ page }) => {
   await page.setViewportSize({ width: 960, height: 780 })
@@ -232,9 +380,39 @@ test('golden - IA Audio V2 compacte', async ({ page }) => {
   await expect(content.getByRole('button', { name: /Direct Realtime|Realtime live/ })).toBeVisible()
   await content.locator('textarea').fill('Le message cite Jean 3:16.')
   await expect(content.getByText('100%', { exact: true })).toBeVisible()
+  await expect(content.locator('.audio-suggestion').getByRole('button', { name: 'Projeter', exact: true }).first()).toBeInViewport({ ratio: .95 })
 
   await expectGolden(page, 'operator-ia-audio-v2-compact.png', false)
 })
+
+for (const compact of [false, true]) {
+  test(`golden - IA visuels modèles de description${compact ? ' compacts' : ''}`, async ({ page }) => {
+    if (compact) await page.setViewportSize({ width: 1024, height: 768 })
+    await openStablePage(page)
+    await page.locator('[data-tab="visuels"]').click()
+    const content = page.locator('.content-visuels')
+    const prompt = content.getByRole('textbox', { name: 'Description du visuel' })
+    await expect(prompt).toBeEnabled()
+    await prompt.fill('Une description personnelle à conserver')
+    await content.getByText('Modèles de description', { exact: true }).click()
+    const templates = content.locator('details').filter({ hasText: 'Modèles de description' })
+    await expect(templates).toHaveAttribute('open', '')
+    await templates.getByRole('combobox', { name: 'Modèle', exact: true }).selectOption('announcement')
+    await templates.getByRole('button', { name: 'Appliquer ce modèle' }).click()
+
+    await expect(prompt).toHaveValue(/^Un visuel pour annoncer un événement,/)
+    await expect(content.getByRole('combobox', { name: 'Format', exact: true })).toHaveValue('1:1')
+    await expect(content.getByRole('button', { name: 'Abstrait', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await expect(templates.getByRole('button', { name: 'Restaurer ma description' })).toBeVisible()
+    await expect(content.getByRole('button', { name: 'Générer', exact: true })).toBeEnabled()
+    await expect(content.locator('.visual-preview img')).toHaveCount(0)
+    await templates.scrollIntoViewIfNeeded()
+    await expect(templates.getByRole('combobox', { name: 'Modèle', exact: true })).toBeInViewport()
+    await expect(templates.getByRole('button', { name: 'Appliquer ce modèle' })).toBeInViewport()
+
+    await expectGolden(page, `operator-ia-visuels-templates${compact ? '-compact' : ''}.png`, !compact)
+  })
+}
 
 test('golden - IA visuels après génération locale', async ({ page }) => {
   await openStablePage(page)
@@ -243,10 +421,28 @@ test('golden - IA visuels après génération locale', async ({ page }) => {
   const content = page.locator('.content-visuels')
   await expect(content).toBeVisible()
   await content.getByRole('button', { name: /Générer|Generate/ }).click()
-  await expect(content.locator('.mpreview img')).toBeVisible()
+  await expect(content.locator('.visual-preview img')).toBeVisible()
 
   await expectGolden(page, 'operator-ia-visuels-generated.png')
 })
+
+for (const compact of [false, true]) {
+  test(`golden - IA visuels composition locale${compact ? ' compacte' : ''}`, async ({ page }) => {
+    if (compact) await page.setViewportSize({ width: 1024, height: 768 })
+    await openStablePage(page)
+    await page.locator('[data-tab="visuels"]').click()
+    const content = page.locator('.content-visuels')
+    await content.getByRole('button', { name: 'Générer', exact: true }).click()
+    await content.getByRole('button', { name: 'Texte, logo et cadrage' }).click()
+    await content.getByRole('textbox', { name: 'Texte à afficher' }).fill('Bienvenue à tous')
+    await content.getByText('Logo', { exact: true }).click()
+    await content.getByRole('combobox', { name: 'Image du logo' }).selectOption({ label: 'Logo église' })
+    await content.getByRole('checkbox', { name: 'Je dispose des droits nécessaires pour utiliser ce logo.' }).check()
+    await expect(content.getByRole('button', { name: 'Enregistrer une copie PNG' })).toBeEnabled()
+    if (compact) await content.locator('.visual-composer').scrollIntoViewIfNeeded()
+    await expectGolden(page, `operator-ia-visuels-composition${compact ? '-compact' : ''}.png`, !compact)
+  })
+}
 
 test('golden - sondage ouvert avec QR et résultats', async ({ page }) => {
   await openStablePage(page)
@@ -282,7 +478,8 @@ test('golden - paramètres avancés et sauvegarde', async ({ page }) => {
   await page.locator('[data-tab="parametres"]').click()
   const save = page.getByRole('button', { name: /Enregistrer les paramètres|Save settings/ })
   await expect(save).toBeVisible()
-  await save.scrollIntoViewIfNeeded()
+  await page.locator('#settings-data-title').scrollIntoViewIfNeeded()
+  await expect(page.locator('#settings-data-title')).toBeInViewport()
   await expect(page.locator('.content-parametres')).toBeVisible()
 
   await expectGolden(page, 'operator-parametres-advanced.png', false)
@@ -291,6 +488,12 @@ test('golden - paramètres avancés et sauvegarde', async ({ page }) => {
 test('golden - sortie de projection verset', async ({ page }) => {
   await page.setViewportSize({ width: 1600, height: 900 })
   await openStablePage(page, '/projection.html')
+  await sendProjection(page, {
+    kind: 'verse',
+    text: "Car Dieu a tant aimé le monde qu'il a donné son Fils unique, afin que quiconque croit en lui ne périsse point, mais qu'il ait la vie éternelle.",
+    reference: 'Jean 3:16 · LSG',
+    emphasis: ['Dieu', 'aimé', 'vie', 'éternelle']
+  })
 
   await expect(page.locator('.pscreen.verse-inline')).toBeVisible()
   await expect(page.getByText(/Car Dieu a tant aimé le monde/)).toBeVisible()
@@ -334,6 +537,11 @@ test('golden - sortie de sondage QR puis résultat final', async ({ page }) => {
 test('golden - écran de retour pasteur avec verset', async ({ page }) => {
   await page.setViewportSize({ width: 1600, height: 900 })
   await openStablePage(page, '/return.html')
+  await sendProjection(page, {
+    kind: 'verse',
+    text: "Car Dieu a tant aimé le monde qu'il a donné son Fils unique, afin que quiconque croit en lui ne périsse point, mais qu'il ait la vie éternelle.",
+    reference: 'Jean 3:16 · LSG'
+  })
 
   await expect(page.locator('.rscreen.verse-mode')).toBeVisible()
   await expect(page.getByText(/Car Dieu a tant aimé le monde/)).toBeVisible()
@@ -341,3 +549,51 @@ test('golden - écran de retour pasteur avec verset', async ({ page }) => {
 
   await expectGolden(page, 'return-verse.png', false)
 })
+
+test('golden - chant long paginé en régie compacte', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await openStablePage(page)
+  await page.locator('[data-tab="chants"]').click()
+  const songs = page.locator('.content-chants')
+  await songs.getByRole('button', { name: 'Nouveau chant' }).click()
+  await songs.getByRole('textbox', { name: 'Titre du chant' }).fill('Ta fidélité')
+  const text = Array.from({ length: 13 }, (_, i) => `Parole ${i + 1} — Nous chantons ta fidélité`).join('\n')
+  await songs.getByRole('textbox', { name: 'Paroles du chant' }).fill(text)
+  await page.locator('[data-tab="bible"]').click()
+  await page.locator('[data-tab="chants"]').click()
+  await expect(songs.getByRole('textbox', { name: 'Paroles du chant' })).toHaveValue(text)
+  await songs.getByRole('button', { name: 'Enregistrer', exact: true }).click()
+  await expect(songs.locator('.song-display-section')).toHaveCount(1)
+  await page.locator('[data-tab="bible"]').click()
+  await page.locator('[data-tab="chants"]').click()
+  await songs.locator('.song-display-section').first().getByRole('button', { name: 'Projeter', exact: true }).click()
+  await page.keyboard.press('PageDown')
+  await expect(page.locator('.pageind')).toHaveText('2/3')
+  await expect(songs).toContainText('3 pages en projection')
+  await expectGolden(page, 'operator-song-pages-compact.png', false)
+})
+
+for (const target of ['projection', 'return'] as const) {
+  test(`golden - longue strophe lisible ${target}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1024, height: 768 })
+    await openStablePage(page, `/${target}.html`)
+    const text = Array.from({ length: 6 }, (_, i) => `Parole ${i + 1} — Nous chantons ta fidélité`).join('\n')
+    await sendProjection(page, { kind: 'song', title: 'Ta fidélité — Strophe 1 · 1/4', text, emphasis: ['0:8'] })
+    if (target === 'return') {
+      await page.evaluate(() => {
+        const channel = new BroadcastChannel('ipl-return')
+        channel.postMessage({ text: '09:58', label: 'Prédication', alert: null })
+        channel.close()
+      })
+      await expect(page.locator('.rtimer-v')).toHaveText('09:58')
+    }
+    const lyrics = page.locator(target === 'projection' ? '.pverse' : '.rtext')
+    await expect(lyrics).toHaveText(text)
+    await expect.poll(() => lyrics.evaluate((node) => {
+      const rect = node.getBoundingClientRect()
+      return rect.top >= 0 && rect.bottom <= innerHeight && rect.left >= 0 && rect.right <= innerWidth
+        && node.scrollWidth <= node.clientWidth + 1 && parseFloat(getComputedStyle(node).fontSize) >= 32
+    })).toBe(true)
+    await expectGolden(page, `${target}-song-pages.png`, false)
+  })
+}

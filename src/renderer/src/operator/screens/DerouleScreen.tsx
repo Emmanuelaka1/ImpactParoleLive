@@ -1,5 +1,5 @@
-import { Fragment, useEffect, useState } from 'react'
-import type { DerouleItem, MediaItem } from '@shared/types'
+import { Fragment, useEffect, useRef, useState, type FormEvent } from 'react'
+import type { DerouleDocument, DerouleItem, DerouleLibrary, DerouleTemplateSummary, MediaItem } from '@shared/types'
 import { api } from '@/lib/api'
 import { useT } from '@/lib/i18n'
 import { previewDerouleItem, projectDerouleItem, type Stage } from '../stage'
@@ -10,14 +10,14 @@ const ICON: Record<DType, string> = {
   verse: 'ti-book', song: 'ti-music', image: 'ti-photo', video: 'ti-video',
   announcement: 'ti-speakerphone', timer: 'ti-hourglass', black: 'ti-square-x'
 }
-const ADD: { type: DType; label: string }[] = [
-  { type: 'verse', label: 'Nouveau verset' },
-  { type: 'song', label: 'Nouveau chant' },
-  { type: 'image', label: 'Image' },
-  { type: 'video', label: 'Vidéo' },
-  { type: 'announcement', label: 'Annonce' },
-  { type: 'timer', label: 'Compte à rebours' },
-  { type: 'black', label: 'Écran noir' }
+const ADD: { type: DType; labelKey: string }[] = [
+  { type: 'verse', labelKey: 'deroule.newVerse' },
+  { type: 'song', labelKey: 'songs.newTitle' },
+  { type: 'image', labelKey: 'deroule.image' },
+  { type: 'video', labelKey: 'deroule.video' },
+  { type: 'announcement', labelKey: 'deroule.announcement' },
+  { type: 'timer', labelKey: 'deroule.countdown' },
+  { type: 'black', labelKey: 'deroule.black' }
 ]
 const PER_PAGE_OPTIONS: PerPage[] = ['auto', 1, 2, 3, 4, 5, 6]
 
@@ -25,16 +25,43 @@ export default function DerouleScreen({
   stage,
   refreshKey,
   perPage,
-  onPerPageChange
+  onPerPageChange,
+  onServiceChange
 }: {
   stage: Stage
   refreshKey?: number
   perPage: PerPage
   onPerPageChange: (value: PerPage) => void
+  onServiceChange?: () => void
 }): JSX.Element {
   const t = useT()
   const [items, setItems] = useState<DerouleItem[]>([])
+  const [library, setLibrary] = useState<DerouleLibrary | null>(null)
+  const serviceIdRef = useRef<number | null>(null)
+  const onServiceChangeRef = useRef(onServiceChange)
+  onServiceChangeRef.current = onServiceChange
+  const operationQueue = useRef<Promise<unknown>>(Promise.resolve())
+  const loadingRef = useRef(true)
+  const [templatesOpen, setTemplatesOpen] = useState(false)
+  const [templateName, setTemplateName] = useState('')
+  const [serviceDraft, setServiceDraft] = useState<{ template: DerouleTemplateSummary | null; title: string } | null>(null)
+  const [deleteTemplateId, setDeleteTemplateId] = useState<number | null>(null)
+  const [operationError, setOperationError] = useState('')
+  const [needsReload, setNeedsReload] = useState(false)
+  const [notice, setNotice] = useState('')
   const [active, setActive] = useState<number | null>(null)
+  const [projected, setProjected] = useState<number | null>(null)
+  const projectedRef = useRef<number | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [loadError, setLoadError] = useState(false)
+  const [saveError, setSaveError] = useState(false)
+  const [backgroundError, setBackgroundError] = useState(false)
+  const [backgroundApplyError, setBackgroundApplyError] = useState(false)
+  const [reload, setReload] = useState(0)
+  const savingRef = useRef(false)
+  const menuRef = useRef<HTMLDivElement>(null)
+  const menuTriggerRef = useRef<HTMLElement | null>(null)
   const [newType, setNewType] = useState<DType>('verse')
   const [dragIdx, setDragIdx] = useState<number | null>(null)
   const [overIdx, setOverIdx] = useState<number | null>(null)
@@ -42,41 +69,217 @@ export default function DerouleScreen({
   const [bgPickFor, setBgPickFor] = useState<number | null>(null)
   const [contextMenu, setContextMenu] = useState<{ id: number; x: number; y: number } | null>(null)
 
+  const enqueue = <T,>(action: () => Promise<T>): Promise<T> => {
+    const pending = operationQueue.current.then(action)
+    operationQueue.current = pending.catch(() => undefined)
+    return pending
+  }
+  const resetServiceSelection = (): void => {
+    setActive(null)
+    setProjected(null)
+    projectedRef.current = null
+    setBgPickFor(null)
+    setContextMenu(null)
+    setDragIdx(null)
+    setOverIdx(null)
+    setServiceDraft(null)
+    setDeleteTemplateId(null)
+    setBackgroundApplyError(false)
+    menuTriggerRef.current = null
+  }
+
   // Recharge à l'ouverture et à chaque mutation externe (ex. « Mettre à jour » depuis l'aperçu).
   useEffect(() => {
-    api.deroule.current().then(setItems)
-  }, [refreshKey])
-  useEffect(() => { api.media.list('Tous').then((m) => setFonds(m.filter((x) => x.type === 'image' || x.type === 'video'))) }, [])
+    let cancelled = false
+    loadingRef.current = true
+    setLoading(true)
+    setLoadError(false)
+    void enqueue(async () => {
+      if (cancelled) return
+      const document = await api.deroule.document()
+      const nextLibrary = await api.deroule.library()
+      if (document.id !== nextLibrary.currentServiceId) throw new Error('service-changed')
+      if (cancelled) return
+      const changed = serviceIdRef.current != null && serviceIdRef.current !== nextLibrary.currentServiceId
+      serviceIdRef.current = nextLibrary.currentServiceId
+      setItems(document.items)
+      setLibrary(nextLibrary)
+      setNeedsReload(false)
+      setOperationError('')
+      setSaveError(false)
+      if (changed) {
+        resetServiceSelection()
+        onServiceChangeRef.current?.()
+      }
+    })
+      .catch(() => { if (!cancelled) setLoadError(true) })
+      .finally(() => {
+        if (!cancelled) {
+          loadingRef.current = false
+          setLoading(false)
+        }
+      })
+    return () => { cancelled = true }
+  }, [refreshKey, reload])
+  useEffect(() => {
+    let cancelled = false
+    void api.media.list('Tous')
+      .then((media) => { if (!cancelled) setFonds(media.filter((item) => item.type === 'image' || item.type === 'video')) })
+      .catch(() => { if (!cancelled) setBackgroundError(true) })
+    return () => { cancelled = true }
+  }, [])
+  useEffect(() => {
+    if (active != null && !items.some((item) => item.id === active)) setActive(null)
+    if (projected != null && !items.some((item) => item.id === projected)) {
+      setProjected(null)
+      projectedRef.current = null
+    }
+    if (bgPickFor != null && !items.some((item) => item.id === bgPickFor)) setBgPickFor(null)
+  }, [items, active, projected, bgPickFor])
   useEffect(() => {
     if (!contextMenu) return undefined
+    // A focus-induced scroll would immediately dismiss the menu via the scroll listener.
+    menuRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true })
     const close = (): void => setContextMenu(null)
+    // Scrolling the trigger into view can leave a queued scroll event behind
+    // the contextmenu event. Only a new movement should dismiss the open menu.
+    const scrollPositions = new Map<Element, { top: number; left: number }>()
+    for (let element = menuTriggerRef.current; element; element = element.parentElement) {
+      scrollPositions.set(element, { top: element.scrollTop, left: element.scrollLeft })
+    }
+    const viewportPosition = { top: window.scrollY, left: window.scrollX }
+    const closeOnScroll = (event: Event): void => {
+      if (event.target instanceof Element) {
+        const position = scrollPositions.get(event.target)
+        if (position?.top === event.target.scrollTop && position.left === event.target.scrollLeft) return
+      } else if (viewportPosition.top === window.scrollY && viewportPosition.left === window.scrollX) {
+        return
+      }
+      close()
+    }
     const closeOnEscape = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') close()
+      if (event.key === 'Escape') {
+        close()
+        menuTriggerRef.current?.focus({ preventScroll: true })
+      }
     }
     window.addEventListener('click', close)
     window.addEventListener('resize', close)
-    window.addEventListener('scroll', close, true)
+    window.addEventListener('scroll', closeOnScroll, true)
     window.addEventListener('keydown', closeOnEscape)
     return () => {
       window.removeEventListener('click', close)
       window.removeEventListener('resize', close)
-      window.removeEventListener('scroll', close, true)
+      window.removeEventListener('scroll', closeOnScroll, true)
       window.removeEventListener('keydown', closeOnEscape)
     }
   }, [contextMenu])
 
   /** Affecte (ou retire) un fond propre à un élément du déroulé. */
-  const setItemBg = (d: DerouleItem, m: MediaItem | null): void => {
+  const setItemBg = async (d: DerouleItem, m: MediaItem | null): Promise<void> => {
     const background = m ? { src: m.src, mediaType: m.type === 'video' ? ('video' as const) : ('image' as const), scrim: 0.45 } : undefined
-    commit(items.map((it) => (it.id === d.id ? { ...it, background } : it)))
-    if (active === d.id && background) void api.projection.setBackground(background)
+    if (!await commit(items.map((it) => (it.id === d.id ? { ...it, background } : it)))) return
+    if (projectedRef.current === d.id && background) {
+      try { await api.projection.setBackground(background) }
+      catch { setBackgroundApplyError(true) }
+    }
     setBgPickFor(null)
   }
 
-  const commit = (next: DerouleItem[]): void => {
+  const mutationDisabled = loading || saving || loadError || needsReload || !library
+  const mutate = async (action: (serviceId: number) => Promise<void>, errorKey: string): Promise<boolean> => {
+    const expectedServiceId = serviceIdRef.current
+    if (loadingRef.current || loadError || needsReload || savingRef.current || expectedServiceId == null) return false
+    savingRef.current = true
+    setSaving(true)
+    setSaveError(false)
+    setBackgroundApplyError(false)
+    setOperationError('')
+    setNotice('')
+    try {
+      await enqueue(async () => {
+        const latest = await api.deroule.library()
+        if (latest.currentServiceId !== expectedServiceId) {
+          setNeedsReload(true)
+          throw new Error('service-changed')
+        }
+        await action(expectedServiceId)
+      })
+      return true
+    } catch (error) {
+      if (error instanceof Error && error.message === 'service-changed') setOperationError('deroule.serviceChanged')
+      else if (errorKey === 'deroule.saveError') setSaveError(true)
+      else setOperationError(errorKey)
+      return false
+    } finally {
+      savingRef.current = false
+      setSaving(false)
+    }
+  }
+  const commit = async (next: DerouleItem[]): Promise<boolean> => {
     const renum = next.map((it, i) => ({ ...it, order: i + 1 }))
-    setItems(renum)
-    void api.deroule.save(renum)
+    return mutate(async (serviceId) => {
+      await api.deroule.save(renum, serviceId)
+      setItems(renum)
+      setLibrary((previous) => previous && ({
+        ...previous,
+        services: previous.services.map((service) => service.id === serviceId ? { ...service, itemCount: renum.length } : service)
+      }))
+    }, 'deroule.saveError')
+  }
+  const acceptDocument = (document: DerouleDocument): void => {
+    serviceIdRef.current = document.id
+    setItems(document.items)
+    setLibrary((previous) => {
+      if (!previous) return previous
+      const summary = { id: document.id, title: document.title, date: document.date, itemCount: document.items.length }
+      return {
+        ...previous,
+        currentServiceId: document.id,
+        services: previous.services.some((service) => service.id === document.id)
+          ? previous.services.map((service) => service.id === document.id ? summary : service)
+          : [summary, ...previous.services]
+      }
+    })
+    resetServiceSelection()
+    setNotice(t('deroule.serviceOpened').replace('{name}', document.title))
+    onServiceChangeRef.current?.()
+  }
+  const selectService = (id: number): void => {
+    if (id === serviceIdRef.current) return
+    void mutate(async () => acceptDocument(await api.deroule.selectService(id)), 'deroule.selectError')
+  }
+  const createService = (event: FormEvent): void => {
+    event.preventDefault()
+    if (!serviceDraft) return
+    const title = serviceDraft.title.trim()
+    if (!title || title.length > 120) { setOperationError('deroule.nameRequired'); return }
+    const template = serviceDraft.template
+    void mutate(async () => {
+      acceptDocument(template
+        ? await api.deroule.createFromTemplate(template.id, title)
+        : await api.deroule.duplicateService(title))
+    }, template ? 'deroule.fromTemplateError' : 'deroule.duplicateError')
+  }
+  const saveTemplate = (event: FormEvent): void => {
+    event.preventDefault()
+    const name = templateName.trim()
+    if (!name || name.length > 120) { setOperationError('deroule.templateNameRequired'); return }
+    void mutate(async () => {
+      const template = await api.deroule.saveTemplate(name)
+      setLibrary((previous) => previous && ({ ...previous, templates: [...previous.templates, template] }))
+      setTemplateName('')
+      setNotice(t('deroule.templateSaved').replace('{name}', template.name))
+    }, 'deroule.templateSaveError')
+  }
+  const removeTemplate = (id: number): void => {
+    void mutate(async () => {
+      await api.deroule.removeTemplate(id)
+      setLibrary((previous) => previous && ({ ...previous, templates: previous.templates.filter((template) => template.id !== id) }))
+      setDeleteTemplateId(null)
+      if (serviceDraft?.template?.id === id) setServiceDraft(null)
+      setNotice(t('deroule.templateRemoved'))
+    }, 'deroule.templateRemoveError')
   }
 
   const move = (i: number, dir: -1 | 1): void => {
@@ -84,23 +287,25 @@ export default function DerouleScreen({
     if (j < 0 || j >= items.length) return
     const next = items.slice()
     ;[next[i], next[j]] = [next[j], next[i]]
-    commit(next)
+    void commit(next)
   }
-  const remove = (id: number): void => commit(items.filter((it) => it.id !== id))
+  const remove = (id: number): void => { void commit(items.filter((it) => it.id !== id)) }
   const duplicate = (it: DerouleItem): void => {
     const i = items.findIndex((x) => x.id === it.id)
     const copy = { ...it, id: Math.max(0, ...items.map((x) => x.id)) + 1 }
     const next = items.slice()
     next.splice(i + 1, 0, copy)
-    commit(next)
+    void commit(next)
   }
   const add = (): void => {
     const def = ADD.find((a) => a.type === newType)!
-    commit([...items, { id: Math.max(0, ...items.map((x) => x.id)) + 1, order: items.length + 1, type: newType, label: def.label }])
+    void commit([...items, { id: Math.max(0, ...items.map((x) => x.id)) + 1, order: items.length + 1, type: newType, label: t(def.labelKey) }])
   }
   const projectItem = (d: DerouleItem): void => {
     setActive(d.id)
     projectDerouleItem(d, stage)
+    setProjected(d.id)
+    projectedRef.current = d.id
   }
   const previewItem = (d: DerouleItem): void => {
     setActive(d.id)
@@ -109,25 +314,61 @@ export default function DerouleScreen({
   const editEmphasis = (d: DerouleItem): void => {
     if (d.payload?.kind === 'verse' || d.payload?.kind === 'song') stage.loadForEdit(d.payload, d.id)
   }
-  const openContextMenu = (d: DerouleItem) => (e: React.MouseEvent): void => {
-    e.preventDefault()
+  const showContextMenu = (d: DerouleItem, x: number, y: number, trigger: HTMLElement): void => {
     setActive(d.id)
     setBgPickFor(null)
+    menuTriggerRef.current = trigger
     const width = 230
     const height = 376
     setContextMenu({
       id: d.id,
-      x: Math.max(8, Math.min(e.clientX, window.innerWidth - width - 8)),
-      y: Math.max(8, Math.min(e.clientY, window.innerHeight - height - 8))
+      x: Math.max(8, Math.min(x, window.innerWidth - width - 8)),
+      y: Math.max(8, Math.min(y, window.innerHeight - height - 8))
     })
+  }
+  const openContextMenu = (d: DerouleItem) => (e: React.MouseEvent<HTMLElement>): void => {
+    e.preventDefault()
+    showContextMenu(d, e.clientX, e.clientY, e.currentTarget.querySelector<HTMLElement>('.lab') ?? e.currentTarget)
   }
   const runContextAction = (action: () => void): void => {
     action()
     setContextMenu(null)
+    menuTriggerRef.current?.focus({ preventScroll: true })
+  }
+
+  const onItemKeyDown = (d: DerouleItem, index: number) => (event: React.KeyboardEvent<HTMLButtonElement>): void => {
+    if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+      event.preventDefault()
+      event.stopPropagation()
+      const rect = event.currentTarget.getBoundingClientRect()
+      showContextMenu(d, rect.left, rect.bottom, event.currentTarget)
+    } else if (['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) {
+      event.preventDefault()
+      event.stopPropagation()
+      if (event.altKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+        move(index, event.key === 'ArrowUp' ? -1 : 1)
+        return
+      }
+      const buttons = event.currentTarget.closest('.dlist')?.querySelectorAll<HTMLButtonElement>('.drow .lab')
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : index + (event.key === 'ArrowUp' ? -1 : 1)
+      buttons?.[Math.max(0, Math.min(next, items.length - 1))]?.focus()
+    }
+  }
+  const onMenuKeyDown = (event: React.KeyboardEvent<HTMLDivElement>): void => {
+    if (event.key === 'Tab') { setContextMenu(null); return }
+    if (event.target instanceof HTMLSelectElement) return
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
+    event.preventDefault()
+    event.stopPropagation()
+    const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), select'))
+    const index = controls.indexOf(document.activeElement as HTMLElement)
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? controls.length - 1 : (index + (event.key === 'ArrowDown' ? 1 : -1) + controls.length) % controls.length
+    controls[next]?.focus()
   }
 
   // --- réordonnancement par glisser-déposer (poignée) ---
   const onDragStart = (i: number) => (e: React.DragEvent): void => {
+    if (mutationDisabled) { e.preventDefault(); return }
     setDragIdx(i)
     e.dataTransfer.effectAllowed = 'move'
     e.dataTransfer.setData('text/plain', String(i))
@@ -144,29 +385,107 @@ export default function DerouleScreen({
     const from = dragIdx
     setDragIdx(null)
     setOverIdx(null)
-    if (from == null || from === i) return
+    if (from == null || from === i || mutationDisabled) return
     const next = items.slice()
     const [moved] = next.splice(from, 1)
+    if (!moved) return
     next.splice(i, 0, moved)
-    commit(next)
+    void commit(next)
   }
   const onDragEnd = (): void => { setDragIdx(null); setOverIdx(null) }
   const menuItem = contextMenu ? items.find((it) => it.id === contextMenu.id) : null
   const menuIndex = menuItem ? items.findIndex((it) => it.id === menuItem.id) : -1
   const menuCanEdit = menuItem?.payload?.kind === 'verse' || menuItem?.payload?.kind === 'song'
-  const activeIndex = active == null ? -1 : items.findIndex((item) => item.id === active)
+  const activeItem = items.find((item) => item.id === active)
+  const projectTarget = activeItem ?? items[0]
+  const projectedIndex = projected == null ? -1 : items.findIndex((item) => item.id === projected)
+  const currentService = library?.services.find((service) => service.id === library.currentServiceId)
+  const itemCountLabel = (count: number): string => t(count === 1 ? 'deroule.oneItem' : 'deroule.itemCount').replace('{count}', String(count))
+  const serviceForm = serviceDraft && (
+    <form className="deroule-name-form" onSubmit={createService} aria-label={t(serviceDraft.template ? 'deroule.fromTemplate' : 'deroule.duplicateService')}>
+      <label className="deroule-field" htmlFor="deroule-new-title">
+        <span>{t('deroule.newServiceName')}</span>
+        <input id="deroule-new-title" className="finput" value={serviceDraft.title} maxLength={120} autoFocus required disabled={mutationDisabled}
+          onChange={(event) => setServiceDraft({ ...serviceDraft, title: event.target.value })} />
+      </label>
+      <button className="btn primary" type="submit" disabled={mutationDisabled}>{t(serviceDraft.template ? 'deroule.createService' : 'deroule.createCopy')}</button>
+      <button className="btn" type="button" disabled={saving} onClick={() => setServiceDraft(null)}>{t('deroule.cancel')}</button>
+    </form>
+  )
 
   return (
     <div className="card deroule-card">
       <div className="ch deroule-head">
-        <span className="ch-main"><i className="ti ti-list-check" /> {t('deroule.title')}</span>
-        <span className="deroule-count" title="Nombre">{items.length}</span>
+        <span className="ch-main"><i aria-hidden="true" className="ti ti-list-check" /> {t('deroule.heading')}</span>
+        <span className="deroule-count" title={t('core.itemCount')}>{items.length}</span>
         <span className="ch-r">
-          <button className="btn" onClick={() => active != null && duplicate(items.find((x) => x.id === active)!)} disabled={active == null}><i className="ti ti-copy" /> {t('deroule.duplicate')}</button>
-          <button className="btn primary" onClick={() => items[0] && projectItem(items[0])}><i className="ti ti-device-tv" /> {t('btn.project')}</button>
+          <button className="btn" onClick={() => activeItem && duplicate(activeItem)} disabled={!activeItem || mutationDisabled}><i aria-hidden="true" className="ti ti-copy" /> {t('deroule.duplicate')}</button>
+          <button className="btn primary" onClick={() => projectTarget && projectItem(projectTarget)} disabled={!projectTarget}><i aria-hidden="true" className="ti ti-device-tv" /> {t('btn.project')}</button>
         </span>
       </div>
-      {items.length === 0 ? (
+      <div className="deroule-library-bar">
+        <label className="deroule-field" htmlFor="deroule-current-service">
+          <span>{t('deroule.currentService')}</span>
+          <select id="deroule-current-service" className="fselect" value={library?.currentServiceId ?? ''} disabled={mutationDisabled}
+            onChange={(event) => selectService(Number(event.target.value))}>
+            {!library && <option value="">{t('deroule.loading')}</option>}
+            {library?.services.map((service) => <option key={service.id} value={service.id}>{service.title} · {itemCountLabel(service.itemCount)}</option>)}
+          </select>
+        </label>
+        <button className="btn" disabled={mutationDisabled} aria-expanded={serviceDraft?.template === null}
+          onClick={() => setServiceDraft(serviceDraft?.template === null ? null : { template: null, title: `${(currentService?.title ?? '').slice(0, 110)} — ${t('deroule.copySuffix')}` })}>
+          <i aria-hidden="true" className="ti ti-copy" /> {t('deroule.duplicateService')}
+        </button>
+        <button className="btn" disabled={!library} aria-expanded={templatesOpen} aria-controls="deroule-templates" onClick={() => setTemplatesOpen(!templatesOpen)}>
+          <i aria-hidden="true" className="ti ti-template" /> {t('deroule.templates')} <span className="deroule-template-count">{library?.templates.length ?? 0}</span>
+        </button>
+      </div>
+      {loading && <div className="hintline" role="status">{t('deroule.loading')}</div>}
+      {saving && <div className="hintline" role="status">{t('deroule.saving')}</div>}
+      {loadError && <div className="hintline danger" role="alert">{t('deroule.loadError')} <button className="btn" onClick={() => setReload((value) => value + 1)}>{t('deroule.retry')}</button></div>}
+      {saveError && <div className="hintline danger" role="alert">{t('deroule.saveError')}</div>}
+      {operationError && <div className="hintline danger" role="alert">{t(operationError)} {needsReload && <button className="btn" onClick={() => setReload((value) => value + 1)}>{t('deroule.reload')}</button>}</div>}
+      {backgroundApplyError && <div className="hintline danger" role="alert">{t('deroule.backgroundApplyError')}</div>}
+      {notice && !loading && !saving && <div className="flashline" role="status"><i aria-hidden="true" className="ti ti-check" /> {notice}</div>}
+      {serviceDraft?.template === null && serviceForm}
+      {templatesOpen && library && (
+        <section id="deroule-templates" className="deroule-templates" aria-label={t('deroule.templates')}>
+          <div className="deroule-template-intro"><h3>{t('deroule.templates')}</h3><p>{t('deroule.templatesHint')}</p></div>
+          <form className="deroule-name-form" onSubmit={saveTemplate} aria-label={t('deroule.saveTemplate')}>
+            <label className="deroule-field" htmlFor="deroule-template-name">
+              <span>{t('deroule.templateName')}</span>
+              <input id="deroule-template-name" className="finput" value={templateName} maxLength={120} required disabled={mutationDisabled}
+                placeholder={t('deroule.templatePlaceholder')} onChange={(event) => setTemplateName(event.target.value)} />
+            </label>
+            <button className="btn" type="submit" disabled={mutationDisabled}><i aria-hidden="true" className="ti ti-device-floppy" /> {t('deroule.saveTemplate')}</button>
+          </form>
+          {library.templates.length === 0 ? <p className="deroule-templates-empty">{t('deroule.noTemplates')}</p> : (
+            <ul className="deroule-template-list">
+              {library.templates.map((template) => (
+                <li key={template.id} className="deroule-template-row">
+                  <div className="deroule-template-main">
+                    <div className="deroule-template-label"><strong>{template.name}</strong><span>{itemCountLabel(template.itemCount)}</span></div>
+                    <button className="btn" disabled={mutationDisabled} aria-label={`${t('deroule.fromTemplate')} ${template.name}`} onClick={() => { setServiceDraft({ template, title: template.name }); setDeleteTemplateId(null) }}>
+                      <i aria-hidden="true" className="ti ti-file-plus" /> {t('deroule.createService')}
+                    </button>
+                    <button className="iconbtn" disabled={mutationDisabled} aria-label={`${t('deroule.removeTemplate')} ${template.name}`} title={t('deroule.removeTemplate')}
+                      onClick={() => { setDeleteTemplateId(template.id); setServiceDraft(null) }}><i aria-hidden="true" className="ti ti-trash" /></button>
+                  </div>
+                  {serviceDraft?.template?.id === template.id && serviceForm}
+                  {deleteTemplateId === template.id && (
+                    <div className="deroule-template-confirm" role="group" aria-label={t('deroule.confirmRemoval')}>
+                      <p>{t('deroule.removeTemplateConfirm').replace('{name}', template.name)}</p>
+                      <button className="btn" autoFocus disabled={saving} onClick={() => setDeleteTemplateId(null)}>{t('deroule.cancel')}</button>
+                      <button className="btn danger" disabled={mutationDisabled} onClick={() => removeTemplate(template.id)}>{t('deroule.removeTemplate')}</button>
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+      {!loading && !loadError && items.length === 0 ? (
         <div className="empty">{t('deroule.empty')}</div>
       ) : (
         <div className="dlist">
@@ -178,29 +497,31 @@ export default function DerouleScreen({
                 onDrop={onDrop(i)}
                 onContextMenu={openContextMenu(d)}
               >
-                <i className="ti ti-grip-vertical grip" draggable onDragStart={onDragStart(i)} onDragEnd={onDragEnd} title="Glisser pour réordonner" />
+                <i aria-hidden="true" className="ti ti-grip-vertical grip" draggable={!mutationDisabled} onDragStart={onDragStart(i)} onDragEnd={onDragEnd} title={t('deroule.dragHint')} />
                 <span className="n">{d.order}</span>
-                <span className="lab" style={{ cursor: 'pointer' }} onClick={() => projectItem(d)} title={d.label}>
-                  <i className={`ti ${ICON[d.type]}`} /> <span>{d.label}</span>
-                  {active === d.id && <span className="dstate live"><i className="ti ti-broadcast" /> {t('deroule.live')}</span>}
-                  {(activeIndex < 0 ? i === 0 : i === activeIndex + 1) && <span className="dstate next">{t('deroule.next')}</span>}
-                </span>
+                <button className="lab" onClick={() => projectItem(d)} onFocus={() => setActive(d.id)} onKeyDown={onItemKeyDown(d, i)} aria-label={`${t('btn.project')} ${d.label}`} title={d.label}>
+                  <i aria-hidden="true" className={`ti ${ICON[d.type]}`} /> <span>{d.label}</span>
+                  {projected === d.id && <span className="dstate live"><i aria-hidden="true" className="ti ti-broadcast" /> {t('deroule.live')}</span>}
+                  {(projectedIndex < 0 ? i === 0 : i === projectedIndex + 1) && <span className="dstate next">{t('deroule.next')}</span>}
+                </button>
                 {d.duration && <span className="dur">{d.duration}</span>}
                 <span className="ord">
-                  <button className={`iconbtn${d.background ? ' on' : ''}`} onClick={() => setBgPickFor(bgPickFor === d.id ? null : d.id)} aria-label="Fond de projection" title="Fond de projection propre à cet élément"><i className="ti ti-photo" /></button>
+                  <button className="iconbtn" onClick={() => previewItem(d)} aria-label={`${t('deroule.preview')} ${d.label}`} title={t('deroule.preview')}><i aria-hidden="true" className="ti ti-eye" /></button>
+                  <button className={`iconbtn${d.background ? ' on' : ''}`} onClick={() => setBgPickFor(bgPickFor === d.id ? null : d.id)} aria-label={t('deroule.backgroundLabel')} aria-expanded={bgPickFor === d.id} title={t('deroule.backgroundHint')}><i aria-hidden="true" className="ti ti-photo" /></button>
                   {(d.payload?.kind === 'verse' || d.payload?.kind === 'song') && (
-                    <button className="iconbtn" onClick={() => d.payload && stage.loadForEdit(d.payload, d.id)} aria-label="Éditer l'emphase" title="Éditer l'emphase (ouvrir dans l'aperçu)"><i className="ti ti-highlight" /></button>
+                    <button className="iconbtn" onClick={() => d.payload && stage.loadForEdit(d.payload, d.id)} aria-label={t('core.editEmphasis')} title={t('deroule.editEmphasisHint')}><i aria-hidden="true" className="ti ti-highlight" /></button>
                   )}
-                  <button className="iconbtn" onClick={() => move(i, -1)} aria-label="Monter"><i className="ti ti-chevron-up" /></button>
-                  <button className="iconbtn" onClick={() => move(i, 1)} aria-label="Descendre"><i className="ti ti-chevron-down" /></button>
-                  <button className="iconbtn" onClick={() => remove(d.id)} aria-label="Supprimer"><i className="ti ti-trash" /></button>
+                  <button className="iconbtn" onClick={() => move(i, -1)} disabled={mutationDisabled || i === 0} aria-label={t('core.moveUp')} title={t('deroule.moveUpHint')}><i aria-hidden="true" className="ti ti-chevron-up" /></button>
+                  <button className="iconbtn" onClick={() => move(i, 1)} disabled={mutationDisabled || i === items.length - 1} aria-label={t('core.moveDown')} title={t('deroule.moveDownHint')}><i aria-hidden="true" className="ti ti-chevron-down" /></button>
+                  <button className="iconbtn" onClick={() => remove(d.id)} disabled={mutationDisabled} aria-label={t('core.delete')}><i aria-hidden="true" className="ti ti-trash" /></button>
                 </span>
               </div>
               {bgPickFor === d.id && (
                 <div className="bgrow">
-                  <button className={`bgmini none${!d.background ? ' on' : ''}`} onClick={() => setItemBg(d, null)} title="Aucun fond propre"><i className="ti ti-ban" /></button>
+                  {backgroundError && <span className="hintline danger" role="alert">{t('deroule.backgroundError')}</span>}
+                  <button className={`bgmini none${!d.background ? ' on' : ''}`} disabled={mutationDisabled} onClick={() => { void setItemBg(d, null) }} title={t('core.noOwnBackground')}><i aria-hidden="true" className="ti ti-ban" /></button>
                   {fonds.map((m) => (
-                    <button key={m.id} className={`bgmini${d.background?.src === m.src ? ' on' : ''}`} onClick={() => setItemBg(d, m)} title={m.title}>
+                    <button key={m.id} className={`bgmini${d.background?.src === m.src ? ' on' : ''}`} disabled={mutationDisabled} onClick={() => { void setItemBg(d, m) }} title={m.title}>
                       {m.type === 'video' ? <video src={m.src} poster={m.poster} muted preload="metadata" /> : <img src={m.src} alt={m.title} />}
                     </button>
                   ))}
@@ -211,44 +532,46 @@ export default function DerouleScreen({
         </div>
       )}
       <div className="dadd">
-        <select className="fselect" value={newType} onChange={(e) => setNewType(e.target.value as DType)}>
-          {ADD.map((a) => <option key={a.type} value={a.type}>{a.label}</option>)}
+        <select className="fselect" aria-label={t('deroule.addType')} value={newType} disabled={mutationDisabled} onChange={(e) => setNewType(e.target.value as DType)}>
+          {ADD.map((a) => <option key={a.type} value={a.type}>{t(a.labelKey)}</option>)}
         </select>
-        <button className="btn" onClick={add}><i className="ti ti-plus" /> {t('deroule.addItem')}</button>
+        <button className="btn" onClick={add} disabled={mutationDisabled}><i aria-hidden="true" className="ti ti-plus" /> {t('deroule.addItem')}</button>
       </div>
       {contextMenu && menuItem && (
         <div
+          ref={menuRef}
           className="deroule-context-menu"
           style={{ left: contextMenu.x, top: contextMenu.y }}
           role="menu"
-          aria-label={`Actions pour ${menuItem.label}`}
+          aria-label={t('core.actionsFor', { label: menuItem.label })}
           onClick={(e) => e.stopPropagation()}
           onContextMenu={(e) => e.preventDefault()}
+          onKeyDown={onMenuKeyDown}
         >
           <div className="ctx-title" title={menuItem.label}>{menuItem.label}</div>
-          <button role="menuitem" onClick={() => runContextAction(() => previewItem(menuItem))}><i className="ti ti-eye" /> Aperçu</button>
-          <button role="menuitem" className="primary" onClick={() => runContextAction(() => projectItem(menuItem))}><i className="ti ti-device-tv" /> Projeter</button>
+          <button role="menuitem" onClick={() => runContextAction(() => previewItem(menuItem))}><i aria-hidden="true" className="ti ti-eye" /> {t('core.preview')}</button>
+          <button role="menuitem" className="primary" onClick={() => runContextAction(() => projectItem(menuItem))}><i aria-hidden="true" className="ti ti-device-tv" /> {t('core.project')}</button>
           <div className="ctx-select-row">
-            <label htmlFor={`deroule-per-page-${menuItem.id}`}><i className="ti ti-layout-rows" /> Versets/page</label>
+            <label htmlFor={`deroule-per-page-${menuItem.id}`}><i aria-hidden="true" className="ti ti-layout-rows" /> {t('core.versesPerPageShort')}</label>
             <select
               id={`deroule-per-page-${menuItem.id}`}
               value={String(perPage)}
               onChange={(e) => onPerPageChange(e.target.value === 'auto' ? 'auto' : Number(e.target.value))}
-              aria-label="Versets par page"
+              aria-label={t('core.versesPerPage')}
             >
               {PER_PAGE_OPTIONS.map((value) => (
                 <option key={String(value)} value={value}>{value === 'auto' ? 'Auto' : `${value}/page`}</option>
               ))}
             </select>
           </div>
-          <button role="menuitem" disabled={!menuCanEdit} onClick={() => runContextAction(() => editEmphasis(menuItem))}><i className="ti ti-highlight" /> Éditer l'emphase</button>
-          <button role="menuitem" onClick={() => runContextAction(() => setBgPickFor(bgPickFor === menuItem.id ? null : menuItem.id))}><i className="ti ti-photo" /> Fond propre</button>
+          <button role="menuitem" disabled={!menuCanEdit} onClick={() => runContextAction(() => editEmphasis(menuItem))}><i aria-hidden="true" className="ti ti-highlight" /> {t('core.editEmphasis')}</button>
+          <button role="menuitem" onClick={() => runContextAction(() => setBgPickFor(bgPickFor === menuItem.id ? null : menuItem.id))}><i aria-hidden="true" className="ti ti-photo" /> {t('core.ownBackground')}</button>
           <div className="ctx-sep" />
-          <button role="menuitem" onClick={() => runContextAction(() => duplicate(menuItem))}><i className="ti ti-copy" /> Dupliquer</button>
-          <button role="menuitem" disabled={menuIndex <= 0} onClick={() => runContextAction(() => move(menuIndex, -1))}><i className="ti ti-chevron-up" /> Monter</button>
-          <button role="menuitem" disabled={menuIndex < 0 || menuIndex >= items.length - 1} onClick={() => runContextAction(() => move(menuIndex, 1))}><i className="ti ti-chevron-down" /> Descendre</button>
+          <button role="menuitem" disabled={mutationDisabled} onClick={() => runContextAction(() => duplicate(menuItem))}><i aria-hidden="true" className="ti ti-copy" /> {t('core.duplicate')}</button>
+          <button role="menuitem" disabled={mutationDisabled || menuIndex <= 0} onClick={() => runContextAction(() => move(menuIndex, -1))}><i aria-hidden="true" className="ti ti-chevron-up" /> {t('core.moveUp')}</button>
+          <button role="menuitem" disabled={mutationDisabled || menuIndex < 0 || menuIndex >= items.length - 1} onClick={() => runContextAction(() => move(menuIndex, 1))}><i aria-hidden="true" className="ti ti-chevron-down" /> {t('core.moveDown')}</button>
           <div className="ctx-sep" />
-          <button role="menuitem" className="danger" onClick={() => runContextAction(() => remove(menuItem.id))}><i className="ti ti-trash" /> Supprimer</button>
+          <button role="menuitem" className="danger" disabled={mutationDisabled} onClick={() => runContextAction(() => remove(menuItem.id))}><i aria-hidden="true" className="ti ti-trash" /> {t('core.delete')}</button>
         </div>
       )}
     </div>

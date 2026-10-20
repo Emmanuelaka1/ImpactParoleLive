@@ -1,3 +1,4 @@
+import { createImageStudioMock } from './imageStudioMock'
 import type {
   BibleVersion,
   BibleBook,
@@ -34,6 +35,8 @@ import type {
   VideoControl,
   ReturnTimer,
   DerouleItem,
+  CountdownPreset,
+  CountdownPresetDraft,
   AppSettingsView
 } from '@shared/types'
 import { BIBLE_VERSION_CATALOG } from '@shared/bibleCatalog'
@@ -44,6 +47,7 @@ import {
   defaultBackgroundPublicUrl
 } from '@shared/defaultBackgrounds'
 import { buildMockVisual } from './visuals'
+import { createMockDerouleRepository } from './derouleMock'
 
 /** Canal de diffusion mock (navigateur) opérateur ↔ projection — factorise control/fond/thème. */
 function mkChannel<T>(name: string): { send: (m: T) => Promise<void>; on: (cb: (m: T) => void) => () => void } {
@@ -141,13 +145,13 @@ const MEDIA: MediaItem[] = (
     { id: 3, type: 'image', title: 'Bienvenue', category: 'Annonces', color: '#2a3b2e' },
     { id: 4, type: 'image', title: 'Conférence jeunes', category: 'Événements', color: '#43361f' },
     { id: 5, type: 'video', title: 'Témoignage', category: 'Prédication', color: '#26384a' },
-    { id: 6, type: 'logo', title: 'Logo église', category: 'Logos', color: '#1e1e28' },
+    { id: 6, type: 'logo', title: 'Logo église', category: 'Logos', color: '#1e1e28', src: `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><circle cx="100" cy="100" r="96" fill="#e5bf75"/><path d="M89 45h22v43h38v22h-38v45H89v-45H51V88h38z" fill="#172033"/></svg>')}`, usageRights: 'Exemple graphique local de démonstration' },
     { id: 7, type: 'image', title: 'Soirée prière', category: 'Événements', color: '#34253a' },
     { id: 8, type: 'image', title: 'Fond sobre', category: 'Fonds', color: '#22323a' }
   ] as MediaItem[]
 ).map((m) => ({ ...m, src: m.src ?? svgThumb(m.color, m.title), ...(m.type === 'video' ? { poster: m.poster ?? svgThumb(m.color, m.title) } : {}) }))
 
-let DEROULE: DerouleItem[] = [
+const DEROULE: DerouleItem[] = [
   { id: 1, order: 1, type: 'image', label: "Image d'accueil" },
   { id: 2, order: 2, type: 'timer', label: 'Compte à rebours', duration: '10:00' },
   { id: 3, order: 3, type: 'song', label: "Chant d'ouverture — À toi la gloire" },
@@ -157,6 +161,12 @@ let DEROULE: DerouleItem[] = [
   { id: 7, order: 7, type: 'verse', label: 'Prédication', duration: '45:00' },
   { id: 8, order: 8, type: 'song', label: 'Chant final' }
 ]
+let MOCK_COUNTDOWN_PRESETS: CountdownPreset[] = [
+  { id: 1, name: 'Prédication', durationSeconds: 45 * 60, warningThresholdSeconds: 5 * 60, createdAt: '2026-07-10T10:00:00.000Z', updatedAt: '2026-07-10T10:00:00.000Z' },
+  { id: 2, name: 'Louange', durationSeconds: 20 * 60, warningThresholdSeconds: 2 * 60, createdAt: '2026-07-10T09:00:00.000Z', updatedAt: '2026-07-10T09:00:00.000Z' },
+  { id: 3, name: 'Annonces', durationSeconds: 5 * 60, warningThresholdSeconds: 60, createdAt: '2026-07-10T08:00:00.000Z', updatedAt: '2026-07-10T08:00:00.000Z' }
+]
+let MOCK_COUNTDOWN_ID = 4
 let AUDIO_HISTORY: AudioSuggestionHistoryItem[] = []
 let AUDIO_HISTORY_ID = 1
 const MOCK_AUDIO = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA='
@@ -312,6 +322,9 @@ function mockChapterVerses(bookId: number, chapter: number): VerseResult[] {
 }
 
 function createBrowserMock(): Api {
+  const storage = (() => { try { return typeof window !== 'undefined' ? window.localStorage : undefined } catch { return undefined } })()
+  const deroule = createMockDerouleRepository(DEROULE, storage)
+  const imageStudio = createImageStudioMock(MEDIA, storage)
   const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('ipl-projection') : null
   const ctrl = mkChannel<VideoControl>('ipl-control')
   const bgc = mkChannel<ProjectionBackground>('ipl-bg')
@@ -342,10 +355,7 @@ function createBrowserMock(): Api {
       import: async () => ({ ok: false, message: "Import de Bible disponible dans l'app Electron (fichier OSIS/Zefania/JSON)." })
     },
     service: {
-      current: async () => ({
-        title: 'Culte du dimanche',
-        date: new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })
-      })
+      current: async () => deroule.currentService()
     },
     backup: {
       create: async () => ({ ok: true, message: 'Sauvegarde simulée (mode navigateur). En Electron : copie du fichier SQLite.' }),
@@ -432,6 +442,15 @@ function createBrowserMock(): Api {
       }
     },
     media: {
+      generatePoster: async (id: number): Promise<MediaItem | null> => {
+        const item = MEDIA.find((media) => media.id === id)
+        if (!item) return null
+        if (item.type === 'video') {
+          item.poster = item.poster ?? svgThumb(item.color, item.title)
+          item.posterStatus = 'ready'
+        }
+        return { ...item }
+      },
       list: async (category?: string): Promise<MediaItem[]> =>
         !category || category === 'Tous' ? MEDIA : MEDIA.filter((m) => m.category === category),
       import: async (): Promise<MediaItem[]> => {
@@ -458,6 +477,7 @@ function createBrowserMock(): Api {
       }
     },
     ai: {
+      ...imageStudio,
       status: async (): Promise<AiStatus> => ({
         configured: DEMO_REALTIME,
         textModel: DEMO_REALTIME ? 'gpt-5.6-terra' : 'browser-only',
@@ -642,9 +662,35 @@ function createBrowserMock(): Api {
       answer: async () => false
     },
     deroule: {
-      current: async (): Promise<DerouleItem[]> => DEROULE,
-      save: async (items: DerouleItem[]): Promise<void> => {
-        DEROULE = items.map((it, i) => ({ ...it, order: i + 1 }))
+      current: async () => deroule.current(),
+      document: async () => deroule.document(),
+      save: async (items: DerouleItem[], serviceId?: number) => deroule.save(items, serviceId),
+      library: async () => deroule.library(),
+      selectService: async (id: number) => deroule.selectService(id),
+      duplicateService: async (title: string) => deroule.duplicateService(title),
+      saveTemplate: async (name: string) => deroule.saveTemplate(name),
+      createFromTemplate: async (templateId: number, title: string) => deroule.createFromTemplate(templateId, title),
+      removeTemplate: async (id: number) => deroule.removeTemplate(id)
+    },
+    timers: {
+      list: async (): Promise<CountdownPreset[]> => MOCK_COUNTDOWN_PRESETS,
+      create: async (draft: CountdownPresetDraft): Promise<CountdownPreset> => {
+        const now = new Date().toISOString()
+        const preset: CountdownPreset = {
+          id: MOCK_COUNTDOWN_ID++,
+          name: draft.name.trim(),
+          durationSeconds: draft.durationSeconds,
+          warningThresholdSeconds: draft.warningThresholdSeconds,
+          createdAt: now,
+          updatedAt: now
+        }
+        MOCK_COUNTDOWN_PRESETS = [preset, ...MOCK_COUNTDOWN_PRESETS]
+        return preset
+      },
+      remove: async (id: number): Promise<boolean> => {
+        const before = MOCK_COUNTDOWN_PRESETS.length
+        MOCK_COUNTDOWN_PRESETS = MOCK_COUNTDOWN_PRESETS.filter((preset) => preset.id !== id)
+        return MOCK_COUNTDOWN_PRESETS.length < before
       }
     },
     settings: {
@@ -663,10 +709,10 @@ function createBrowserMock(): Api {
       onUpdate: (cb) => {
         const handler = (e: MessageEvent): void => cb(e.data as ProjectionPayload)
         channel?.addEventListener('message', handler)
-        // Amorce une démo pour la page projection autonome (mock uniquement)
+        // Restaure le dernier contenu ; sans historique, la sortie reste sur l'accueil vide.
         const last = (() => { try { return localStorage.getItem('ipl-last') } catch { return null } })()
         setTimeout(
-          () => cb(last ? (JSON.parse(last) as ProjectionPayload) : { kind: 'verse', text: DEMO[0].text, reference: 'Jean 3:16 · LSG', emphasis: ['Dieu', 'aimé', 'vie', 'éternelle'] }),
+          () => cb(last ? (JSON.parse(last) as ProjectionPayload) : { kind: 'home' }),
           50
         )
         return () => channel?.removeEventListener('message', handler)

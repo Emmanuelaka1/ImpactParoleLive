@@ -4,6 +4,7 @@ import type { PollProjectionMode, PollServerState, ProjectionPayload } from '@sh
 import { api } from '@/lib/api'
 import { useT } from '@/lib/i18n'
 import { tallyPoll } from '@/lib/polls'
+import { updatePollProjectionVotes } from '@/lib/useLivePollProjection'
 import type { Stage } from '../stage'
 import EmptyState from '../EmptyState'
 
@@ -50,7 +51,7 @@ const MODES: { id: PollProjectionMode; icon: string; key: string }[] = [
   { id: 'final', icon: 'ti-trophy', key: 'poll.modeFinal' }
 ]
 
-export default function SondagesScreen({ stage }: { stage: Stage }): JSX.Element {
+export default function SondagesScreen({ stage, livePayload }: { stage: Stage; livePayload?: ProjectionPayload | null }): JSX.Element {
   const t = useT()
   const initialPoll = useMemo(() => newPoll(), [])
   const [polls, setPolls] = useState<Poll[]>([initialPoll])
@@ -62,8 +63,9 @@ export default function SondagesScreen({ stage }: { stage: Stage }): JSX.Element
   const [notice, setNotice] = useState('')
   const [qrDataUrl, setQrDataUrl] = useState('')
   const [displayMode, setDisplayMode] = useState<PollProjectionMode>('question')
-  const liveProjected = useRef(false)
-  const lastLiveSignature = useRef('')
+  const localProjection = useRef<{ pollId: number; payload: PollProjectionPayload } | null>(null)
+  const serverRevision = useRef(0)
+  const serverMutation = useRef(false)
   const sel = polls.find((poll) => poll.id === selId) ?? null
   const activeSelected = !!sel && activePollId === sel.id && serverState.active
 
@@ -82,8 +84,9 @@ export default function SondagesScreen({ stage }: { stage: Stage }): JSX.Element
 
   useEffect(() => {
     let cancelled = false
+    const revision = serverRevision.current
     void api.polls.status().then((next) => {
-      if (cancelled) return
+      if (cancelled || revision !== serverRevision.current) return
       setServerState(next)
       if (!next.active) return
       const restored: Poll = {
@@ -98,19 +101,29 @@ export default function SondagesScreen({ stage }: { stage: Stage }): JSX.Element
       setActivePollId(restored.id)
       setDisplayMode(next.open ? 'qr' : 'final')
     }).catch((error) => {
-      if (!cancelled) setServerError((error as Error).message)
+      if (!cancelled && revision === serverRevision.current) setServerError((error as Error).message)
     })
     return () => { cancelled = true }
   }, [])
 
   useEffect(() => {
     if (!serverState.active || activePollId == null) return
+    let cancelled = false
+    let pending = false
     const timer = window.setInterval(() => {
+      if (pending || serverMutation.current) return
+      pending = true
+      const revision = serverRevision.current
       void api.polls.status()
-        .then((next) => syncServerState(next, activePollId))
-        .catch((error) => setServerError((error as Error).message))
+        .then((next) => {
+          if (!cancelled && revision === serverRevision.current) syncServerState(next, activePollId)
+        })
+        .catch((error) => {
+          if (!cancelled && revision === serverRevision.current) setServerError((error as Error).message)
+        })
+        .finally(() => { pending = false })
     }, 700)
-    return () => clearInterval(timer)
+    return () => { cancelled = true; clearInterval(timer) }
   }, [activePollId, serverState.active, syncServerState])
 
   useEffect(() => {
@@ -132,14 +145,36 @@ export default function SondagesScreen({ stage }: { stage: Stage }): JSX.Element
     return () => { cancelled = true }
   }, [serverState.url])
 
-  const upd = (id: number, patch: Partial<Poll>): void =>
+  const upd = (id: number, patch: Partial<Poll>): void => {
+    serverRevision.current++
     setPolls((previous) => previous.map((poll) => poll.id === id ? { ...poll, ...patch } : poll))
-  const updOpt = (id: number, optionId: number, patch: Partial<POption>): void =>
+  }
+  const updOpt = (id: number, optionId: number, patch: Partial<POption>): void => {
+    serverRevision.current++
     setPolls((previous) => previous.map((poll) => poll.id === id
       ? { ...poll, options: poll.options.map((option) => option.id === optionId ? { ...option, ...patch } : option) }
       : poll))
+  }
+
+  // An operator action supersedes any status response already in flight.
+  const runServerAction = async (action: () => Promise<void>): Promise<void> => {
+    if (serverMutation.current) return
+    serverMutation.current = true
+    serverRevision.current++
+    setServerBusy(true)
+    setServerError('')
+    try {
+      await action()
+    } catch (error) {
+      setServerError((error as Error).message)
+    } finally {
+      serverMutation.current = false
+      setServerBusy(false)
+    }
+  }
 
   const create = (): void => {
+    serverRevision.current++
     const poll = newPoll()
     setPolls((previous) => [...previous, poll])
     setSelId(poll.id)
@@ -149,13 +184,15 @@ export default function SondagesScreen({ stage }: { stage: Stage }): JSX.Element
 
   const remove = async (id: number): Promise<void> => {
     if (!window.confirm(t('poll.deleteConfirm'))) return
-    if (activePollId === id && serverState.active) {
-      await api.polls.stop()
-      setServerState(EMPTY_SERVER)
-      setActivePollId(null)
-    }
-    setPolls((previous) => previous.filter((poll) => poll.id !== id))
-    if (selId === id) setSelId(null)
+    await runServerAction(async () => {
+      if (activePollId === id && serverState.active) {
+        await api.polls.stop()
+        setServerState(EMPTY_SERVER)
+        setActivePollId(null)
+      }
+      setPolls((previous) => previous.filter((poll) => poll.id !== id))
+      if (selId === id) setSelId(null)
+    })
   }
 
   const addOption = (poll: Poll): void => upd(poll.id, {
@@ -176,11 +213,9 @@ export default function SondagesScreen({ stage }: { stage: Stage }): JSX.Element
 
   const vote = async (pollId: number, optionId: number, delta: number): Promise<void> => {
     if (activePollId === pollId && serverState.active) {
-      try {
+      await runServerAction(async () => {
         syncServerState(await api.polls.adjustVote(optionId, delta), pollId)
-      } catch (error) {
-        setServerError((error as Error).message)
-      }
+      })
       return
     }
     setPolls((previous) => previous.map((poll) => poll.id === pollId
@@ -196,17 +231,17 @@ export default function SondagesScreen({ stage }: { stage: Stage }): JSX.Element
   const resetVotes = async (poll: Poll): Promise<void> => {
     if (!window.confirm(t('poll.resetConfirm'))) return
     if (activePollId === poll.id && serverState.active) {
-      syncServerState(await api.polls.reset(), poll.id)
+      await runServerAction(async () => {
+        syncServerState(await api.polls.reset(), poll.id)
+      })
       return
     }
     upd(poll.id, { options: poll.options.map((option) => ({ ...option, votes: 0 })) })
   }
 
   const openPoll = async (poll: Poll): Promise<void> => {
-    setServerBusy(true)
-    setServerError('')
-    setNotice('')
-    try {
+    await runServerAction(async () => {
+      setNotice('')
       const previousActive = activePollId
       const next = await api.polls.start({
         question: poll.question,
@@ -217,36 +252,28 @@ export default function SondagesScreen({ stage }: { stage: Stage }): JSX.Element
       syncServerState(next, poll.id)
       setDisplayMode('qr')
       setNotice(t('poll.openedNotice'))
-    } catch (error) {
-      setServerError((error as Error).message)
-    } finally {
-      setServerBusy(false)
-    }
+    })
   }
 
   const closePoll = async (poll: Poll): Promise<void> => {
-    setServerBusy(true)
-    setServerError('')
-    try {
+    await runServerAction(async () => {
       const next = await api.polls.close()
       syncServerState(next, poll.id)
       setDisplayMode('final')
       setNotice(next.archivePath ? `${t('poll.archived')} ${next.archivePath}` : t('poll.closedNotice'))
-    } catch (error) {
-      setServerError((error as Error).message)
-    } finally {
-      setServerBusy(false)
-    }
+    })
   }
 
   const stopSharing = async (): Promise<void> => {
     if (!window.confirm(t('poll.stopConfirm'))) return
-    await api.polls.stop()
-    if (activePollId != null) upd(activePollId, { status: 'closed' })
-    setServerState(EMPTY_SERVER)
-    setActivePollId(null)
-    setQrDataUrl('')
-    setNotice(t('poll.stoppedNotice'))
+    await runServerAction(async () => {
+      await api.polls.stop()
+      if (activePollId != null) upd(activePollId, { status: 'closed' })
+      setServerState(EMPTY_SERVER)
+      setActivePollId(null)
+      setQrDataUrl('')
+      setNotice(t('poll.stoppedNotice'))
+    })
   }
 
   const displayOptions = activeSelected ? serverState.options : sel?.options ?? []
@@ -268,21 +295,25 @@ export default function SondagesScreen({ stage }: { stage: Stage }): JSX.Element
   const project = (): void => {
     if (!sel || !projectionPayload) return
     const text = tally.options.map((option) => `${option.label} — ${option.pct}%`).join('\n')
+    localProjection.current = !projectionPayload.joinUrl && (displayMode === 'live' || displayMode === 'counter')
+      ? { pollId: sel.id, payload: projectionPayload } : null
     stage.go(projectionPayload, { title: sel.question, text })
-    liveProjected.current = displayMode === 'live'
-    lastLiveSignature.current = JSON.stringify(projectionPayload)
   }
 
   useEffect(() => {
-    if (!liveProjected.current || displayMode !== 'live' || !projectionPayload) return
-    const signature = JSON.stringify(projectionPayload)
-    if (signature === lastLiveSignature.current) return
-    lastLiveSignature.current = signature
-    stage.go(projectionPayload, {
-      title: projectionPayload.question,
-      text: projectionPayload.options.map((option) => `${option.label} — ${option.pct}%`).join('\n')
+    const projected = localProjection.current
+    if (!projected) return
+    if (livePayload !== projected.payload) { localProjection.current = null; return }
+    if (!projectionPayload || projectionPayload.joinUrl || sel?.id !== projected.pollId ||
+        projectionPayload.mode !== projected.payload.mode) return
+    const next = updatePollProjectionVotes(projected.payload, projectionPayload.options)
+    if (!next) return
+    localProjection.current = { pollId: projected.pollId, payload: next }
+    stage.go(next, {
+      title: next.question,
+      text: next.options.map((option) => `${option.label} — ${option.pct}%`).join('\n')
     })
-  }, [displayMode, projectionPayload, stage])
+  }, [livePayload, projectionPayload, sel?.id, stage])
 
   const copyLink = async (): Promise<void> => {
     if (!serverState.url) return
@@ -305,13 +336,11 @@ export default function SondagesScreen({ stage }: { stage: Stage }): JSX.Element
 
   const deleteArchive = async (): Promise<void> => {
     if (!window.confirm(t('poll.deleteArchiveConfirm'))) return
-    try {
+    await runServerAction(async () => {
       const next = await api.polls.deleteArchive()
       syncServerState(next, activePollId)
       setNotice(t('poll.archiveDeleted'))
-    } catch (error) {
-      setServerError((error as Error).message)
-    }
+    })
   }
 
   return (
@@ -332,6 +361,7 @@ export default function SondagesScreen({ stage }: { stage: Stage }): JSX.Element
                 type="button"
                 key={poll.id}
                 className={`poll-list-row${selId === poll.id ? ' on' : ''}`}
+                aria-pressed={selId === poll.id}
                 onClick={() => setSelId(poll.id)}
               >
                 <i className="ti ti-chart-bar" />
@@ -380,6 +410,7 @@ export default function SondagesScreen({ stage }: { stage: Stage }): JSX.Element
 
             <input
               className="ftitle poll-question-input"
+              aria-label={t('poll.question')}
               value={sel.question}
               disabled={activeSelected}
               onChange={(event) => upd(sel.id, { question: event.target.value })}
@@ -411,11 +442,11 @@ export default function SondagesScreen({ stage }: { stage: Stage }): JSX.Element
                     <button type="button" className="btn" onClick={() => void exportPoll('csv')}><i className="ti ti-file-type-csv" /> CSV</button>
                     <button type="button" className="btn" onClick={() => void exportPoll('json')}><i className="ti ti-code" /> JSON</button>
                     {serverState.archivePath && (
-                      <button type="button" className="btn danger quiet" onClick={() => void deleteArchive()}>
+                      <button type="button" className="btn danger quiet" disabled={serverBusy} onClick={() => void deleteArchive()}>
                         <i className="ti ti-file-x" /> {t('poll.deleteArchive')}
                       </button>
                     )}
-                    <button type="button" className="btn danger quiet" onClick={() => void stopSharing()}><i className="ti ti-link-off" /> {t('poll.stopSharing')}</button>
+                    <button type="button" className="btn danger quiet" disabled={serverBusy} onClick={() => void stopSharing()}><i className="ti ti-link-off" /> {t('poll.stopSharing')}</button>
                   </div>
                 </div>
               </section>
@@ -450,9 +481,9 @@ export default function SondagesScreen({ stage }: { stage: Stage }): JSX.Element
                       disabled={activeSelected}
                       onChange={(event) => updOpt(sel.id, option.id, { label: event.target.value })}
                     />
-                    <button className="iconbtn" onClick={() => void vote(sel.id, option.id, -1)} aria-label="-1"><i className="ti ti-minus" /></button>
+                    <button className="iconbtn" disabled={serverBusy} onClick={() => void vote(sel.id, option.id, -1)} aria-label="-1"><i className="ti ti-minus" /></button>
                     <span className="pvotes">{option.votes}</span>
-                    <button className="iconbtn" onClick={() => void vote(sel.id, option.id, 1)} aria-label="+1"><i className="ti ti-plus" /></button>
+                    <button className="iconbtn" disabled={serverBusy} onClick={() => void vote(sel.id, option.id, 1)} aria-label="+1"><i className="ti ti-plus" /></button>
                     <button
                       className="iconbtn"
                       disabled={activeSelected || displayOptions.length <= 2}
@@ -473,13 +504,13 @@ export default function SondagesScreen({ stage }: { stage: Stage }): JSX.Element
                 <button className="btn" disabled={activeSelected || sel.options.length >= 8} onClick={() => addOption(sel)}>
                   <i className="ti ti-plus" /> {t('poll.addOption')}
                 </button>
-                <button className="btn" onClick={() => void resetVotes(sel)}>
+                <button className="btn" disabled={serverBusy} onClick={() => void resetVotes(sel)}>
                   <i className="ti ti-refresh" /> {t('poll.resetVotes')}
                 </button>
               </span>
               <span>
                 <span className="poll-total"><i className="ti ti-users" /> {t('poll.total')} <b>{tally.total}</b></span>
-                <button className="btn danger quiet" onClick={() => void remove(sel.id)}>
+                <button className="btn danger quiet" disabled={serverBusy} onClick={() => void remove(sel.id)}>
                   <i className="ti ti-trash" /> {t('poll.delete')}
                 </button>
               </span>

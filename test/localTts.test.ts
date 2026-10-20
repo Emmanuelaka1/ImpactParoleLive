@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { localTtsPythonCandidates, validateLocalTtsRequest } from '../src/main/localTts'
+import { getLocalTtsStatus, localTtsPythonCandidates, validateLocalTtsRequest } from '../src/main/localTts'
 import type { TtsGenerateRequest, TtsModelId } from '../src/shared/types'
 
 const request = (patch: Partial<TtsGenerateRequest> = {}): TtsGenerateRequest => ({
@@ -23,15 +23,26 @@ const request = (patch: Partial<TtsGenerateRequest> = {}): TtsGenerateRequest =>
 
 describe('Text to Speech local', () => {
   const previousPython = process.env.IMPACTPAROLELIVE_LOCAL_TTS_PYTHON
+  const previousDisabled = process.env.IMPACTPAROLELIVE_DISABLE_LOCAL_TTS
 
   afterEach(() => {
     if (previousPython == null) delete process.env.IMPACTPAROLELIVE_LOCAL_TTS_PYTHON
     else process.env.IMPACTPAROLELIVE_LOCAL_TTS_PYTHON = previousPython
+    if (previousDisabled == null) delete process.env.IMPACTPAROLELIVE_DISABLE_LOCAL_TTS
+    else process.env.IMPACTPAROLELIVE_DISABLE_LOCAL_TTS = previousDisabled
   })
 
   it('cherche en priorité le Python explicitement configuré', () => {
     process.env.IMPACTPAROLELIVE_LOCAL_TTS_PYTHON = 'C:\\voice-ai\\python.exe'
     expect(localTtsPythonCandidates('C:\\data', 'C:\\app')[0]).toBe('C:\\voice-ai\\python.exe')
+  })
+
+  it('peut désactiver la détection locale pour une session isolée', async () => {
+    process.env.IMPACTPAROLELIVE_DISABLE_LOCAL_TTS = '1'
+    await expect(getLocalTtsStatus('C:\\data', 'C:\\app')).resolves.toMatchObject({
+      configured: false,
+      device: 'unknown'
+    })
   })
 
   it('traduit les réglages partagés vers Chatterbox', () => {

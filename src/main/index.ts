@@ -1,12 +1,16 @@
-import { app, BrowserWindow, screen, ipcMain, dialog, protocol, desktopCapturer } from 'electron'
+import { app, BrowserWindow, screen, ipcMain, dialog, protocol, desktopCapturer, nativeImage } from 'electron'
+import { createImageStudio } from './imageStudio'
+import { cropRectangle, visualDimensions } from '../shared/imageStudio'
 import { basename, extname, join, resolve, sep } from 'path'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'fs'
 import { serveFile } from './media'
+import { createVideoPosterService } from './mediaPosters'
+import { captureVideoPoster } from './videoPosterCapture'
 import { parseOpenLyrics, toOpenLyrics } from './openlyrics'
 import {
   createRealtimeTranscriptionToken,
   enhanceTtsText,
-  generateOpenAIImage,
+  generateOpenAIImages,
   getOpenAIStatus,
   transcribeOpenAIAudio
 } from './openai'
@@ -36,6 +40,13 @@ import {
   getSong,
   listMedia,
   currentDeroule,
+  getDerouleDocument,
+  getDerouleLibrary,
+  selectDerouleService,
+  duplicateDerouleService,
+  saveDerouleTemplate,
+  createDerouleFromTemplate,
+  removeDerouleTemplate,
   getSettingsView,
   createSong,
   saveSong,
@@ -54,6 +65,8 @@ import {
   saveSettings,
   insertMedia,
   getMediaPath,
+  getMediaPosterStore,
+  getMediaPosterPath,
   updateMedia,
   removeMedia,
   listAudioSuggestionHistory,
@@ -68,6 +81,9 @@ import {
   recordTtsVoiceSample,
   removeTtsGeneration,
   removeTtsVoiceSample,
+  listCountdownPresets,
+  createCountdownPreset,
+  removeCountdownPreset,
   getCurrentService,
   importBible,
   checkpoint,
@@ -79,12 +95,14 @@ import type {
   ProjectionBackground,
   ProjectionPayload,
   ReturnTimer,
+  CountdownPresetDraft,
   SongDetail,
   DerouleItem,
   AppSettingsView,
   ActionResult,
   AiImageRequest,
   AiImageResult,
+  AiImageSaveRequest,
   AiRealtimeTranscriptionToken,
   AiRealtimeTranscriptionTokenRequest,
   AiTtsEnhanceRequest,
@@ -109,8 +127,9 @@ let mirrorWins = new Map<number, BrowserWindow>()
 let lastProjectionPayload: ProjectionPayload | null = null
 let lastProjectionBackground: ProjectionBackground | null = null
 let lastReturnTimer: ReturnTimer | null = null
-// Contenu poussé spécifiquement sur l'écran pasteur (prioritaire sur le miroir jusqu'à la prochaine projection).
-let lastReturnContent: ProjectionPayload | null = null
+// undefined = miroir ; null = effacement explicite du contenu pasteur.
+// Un envoi dédié reste prioritaire jusqu'à la prochaine projection assemblée.
+let lastReturnContent: ProjectionPayload | null | undefined
 let lastReturnBackground: ProjectionBackground | null = null
 
 const preload = join(__dirname, '../preload/index.js')
@@ -133,7 +152,8 @@ function makeProjectionWindow(display: Electron.Display, fullscreen: boolean): B
     webPreferences: { preload, sandbox: false, autoplayPolicy: 'no-user-gesture-required' }
   })
   loadPage(win, 'projection')
-  win.webContents.once('did-finish-load', () => {
+  // The preload retains this state until React subscribes, including after reload.
+  win.webContents.on('did-finish-load', () => {
     if (lastProjectionPayload) win.webContents.send('projection:update', lastProjectionPayload)
     if (lastProjectionBackground) win.webContents.send('projection:background', lastProjectionBackground)
   })
@@ -164,7 +184,9 @@ function createOperatorWindow(): void {
     title: 'ImpactParoleLive — Opérateur',
     backgroundColor: '#0a0c11',
     autoHideMenuBar: true,
-    webPreferences: { preload, sandbox: false, autoplayPolicy: 'no-user-gesture-required' }
+    // This renderer owns the live countdown sent to the pastor display. It
+    // must keep ticking while the operator works in another app/minimizes it.
+    webPreferences: { preload, sandbox: false, autoplayPolicy: 'no-user-gesture-required', backgroundThrottling: false }
   })
   loadPage(operatorWin, 'index')
   operatorWin.on('closed', () => {
@@ -210,7 +232,7 @@ function createReturnWindow(display: Electron.Display): void {
     fullscreen: true,
     backgroundColor: '#06070e',
     autoHideMenuBar: true,
-    webPreferences: { preload, sandbox: false }
+    webPreferences: { preload, sandbox: false, backgroundThrottling: false }
   })
   returnWin = win
   returnDisplayId = display.id
@@ -221,9 +243,9 @@ function createReturnWindow(display: Electron.Display): void {
     returnDisplayId = null
   })
   // Pousse le contenu + le décompteur courants dès que la page est prête (replay).
-  returnWin.webContents.once('did-finish-load', () => {
+  returnWin.webContents.on('did-finish-load', () => {
     // Envoi pasteur dédié prioritaire ; sinon miroir de la dernière projection assemblée.
-    if (lastReturnContent) returnWin?.webContents.send('return:content', lastReturnContent)
+    if (lastReturnContent !== undefined) returnWin?.webContents.send('return:content', lastReturnContent)
     else if (lastProjectionPayload) returnWin?.webContents.send('projection:update', lastProjectionPayload)
     if (lastReturnTimer && lastReturnTimer.text) returnWin?.webContents.send('return:timer', lastReturnTimer)
     if (lastReturnBackground) returnWin?.webContents.send('return:background', lastReturnBackground)
@@ -292,7 +314,7 @@ function removeOwnedFile(filePath: string | null, ownedDir: string): boolean {
   return true
 }
 
-function registerIpc(): void {
+function registerIpc(database: ReturnType<typeof initDb>): void {
   ipcMain.handle('bible:versions', () => listVersions())
   ipcMain.handle('bible:searchReference', (_e, query: string, versionId?: number) => searchReference(query, versionId))
   ipcMain.handle('bible:search', (_e, query: string, versionId?: number) => searchVerses(query, versionId))
@@ -348,6 +370,16 @@ function registerIpc(): void {
   ipcMain.handle('collections:reorder', (_e, collectionId: number, songIds: number[]) => reorderCollectionSongs(collectionId, songIds))
 
   ipcMain.handle('media:list', (_e, category?: string) => listMedia(category))
+  const videoPosters = createVideoPosterService({
+    directory: join(app.getPath('userData'), 'video-posters'),
+    store: getMediaPosterStore(),
+    capture: captureVideoPoster
+  })
+  app.once('before-quit', () => videoPosters.stop())
+  ipcMain.handle('media:generatePoster', async (_event, id: number, retry?: boolean) => {
+    await videoPosters.generate(id, retry === true)
+    return listMedia().find((media) => media.id === id) ?? null
+  })
   ipcMain.handle('media:import', async () => {
     const res = await dialog.showOpenDialog({
       title: 'Importer des médias (images / vidéos)',
@@ -359,31 +391,42 @@ function registerIpc(): void {
       ]
     })
     if (res.canceled) return []
-    return insertMedia(res.filePaths.map((p) => ({ path: p, title: basename(p) })))
+    const added = insertMedia(res.filePaths.map((p) => ({ path: p, title: basename(p) })))
+    for (const media of added) {
+      if (media.type === 'video') void videoPosters.generate(media.id).catch(() => undefined)
+    }
+    return added
   })
   ipcMain.handle('media:update', (_e, id: number, patch) => updateMedia(id, patch))
-  ipcMain.handle('media:remove', (_e, id: number) => removeMedia(id))
+  ipcMain.handle('media:remove', (_e, id: number) => {
+    const poster = getMediaPosterStore().get(id)?.posterPath ?? null
+    const removed = removeMedia(id)
+    if (removed) videoPosters.remove(poster)
+    return removed
+  })
 
   ipcMain.handle('ai:status', () => getOpenAIStatus())
-  ipcMain.handle('ai:generateImage', async (_e, req: AiImageRequest): Promise<AiImageResult> => {
-    const img = await generateOpenAIImage(req)
-    const dir = join(app.getPath('userData'), 'generated-images')
-    mkdirSync(dir, { recursive: true })
-    const stamp = new Date().toISOString().replace(/[:.]/g, '-')
-    const file = join(dir, `${stamp}-${safeFilePart(req.prompt)}.${img.ext}`)
-    writeFileSync(file, img.bytes)
-    const [media] = insertMedia([{ path: file, title: req.prompt.trim() || 'Visuel IA' }])
-    const enriched = media
-      ? updateMedia(media.id, { category: 'IA générées', usageRights: `Généré par IA OpenAI (${img.model})`, tags: ['ia', 'openai', req.style.toLowerCase()] }) ?? media
-      : null
-    return {
-      src: enriched?.src ?? `data:${img.mimeType};base64,${img.bytes.toString('base64')}`,
-      prompt: img.prompt,
-      style: img.style,
-      ratio: img.ratio,
-      model: img.model,
-      mediaId: enriched?.id
+  const imageStudio = createImageStudio(database, {
+    directory: join(app.getPath('userData'), 'generated-images'),
+    listMedia, mediaPath: getMediaPath, insertMedia, removeMedia,
+    labelMedia: (id, rights) => { updateMedia(id, { category: 'IA générées', usageRights: rights, tags: ['visuel'] }) },
+    generate: generateOpenAIImages,
+    normalize: (bytes, ratio) => {
+      const source = nativeImage.createFromBuffer(bytes)
+      const size = source.getSize()
+      if (source.isEmpty() || size.width * size.height > 40_000_000) throw new Error('Image vide, illisible ou trop grande.')
+      const [width, height] = visualDimensions(ratio)
+      const crop = cropRectangle(size.width, size.height, width, height)
+      return source.crop({ x: Math.floor(crop.x), y: Math.floor(crop.y), width: Math.floor(crop.width), height: Math.floor(crop.height) }).resize({ width, height, quality: 'best' }).toPNG()
     }
+  })
+  ipcMain.handle('ai:generateImages', (_e, req: AiImageRequest) => imageStudio.generate(req))
+  ipcMain.handle('ai:imageHistory', () => imageStudio.list())
+  ipcMain.handle('ai:archiveImage', (_e, id: string) => imageStudio.archive(id))
+  ipcMain.handle('ai:imageData', (_e, mediaId: number) => imageStudio.imageData(mediaId))
+  ipcMain.handle('ai:saveImage', (_e, req: AiImageSaveRequest) => imageStudio.save(req))
+  ipcMain.handle('ai:generateImage', async (_e, req: AiImageRequest): Promise<AiImageResult> => {
+    return (await imageStudio.generate({ ...req, count: 1 }))[0]
   })
   ipcMain.handle('ai:transcribeAudio', async (_e, req: AiTranscriptionRequest): Promise<AiTranscriptionResult> =>
     transcribeOpenAIAudio(req)
@@ -534,7 +577,17 @@ function registerIpc(): void {
   })
 
   ipcMain.handle('deroule:current', () => currentDeroule())
-  ipcMain.handle('deroule:save', (_e, items: DerouleItem[]) => saveDeroule(items))
+  ipcMain.handle('deroule:document', () => getDerouleDocument())
+  ipcMain.handle('deroule:save', (_e, items: DerouleItem[], serviceId?: number) => saveDeroule(items, serviceId))
+  ipcMain.handle('deroule:library', () => getDerouleLibrary())
+  ipcMain.handle('deroule:selectService', (_e, id: number) => selectDerouleService(id))
+  ipcMain.handle('deroule:duplicateService', (_e, title: string) => duplicateDerouleService(title))
+  ipcMain.handle('deroule:saveTemplate', (_e, name: string) => saveDerouleTemplate(name))
+  ipcMain.handle('deroule:createFromTemplate', (_e, templateId: number, title: string) => createDerouleFromTemplate(templateId, title))
+  ipcMain.handle('deroule:removeTemplate', (_e, id: number) => removeDerouleTemplate(id))
+  ipcMain.handle('timers:list', () => listCountdownPresets())
+  ipcMain.handle('timers:create', (_e, draft: CountdownPresetDraft) => createCountdownPreset(draft))
+  ipcMain.handle('timers:remove', (_e, id: number) => removeCountdownPreset(id))
 
   ipcMain.handle('settings:get', () => getSettingsView())
   ipcMain.handle('settings:save', (_e, patch: Partial<AppSettingsView>) => saveSettings(patch))
@@ -554,10 +607,13 @@ function registerIpc(): void {
     return { ok: true, message: 'Sauvegarde restaurée. Redémarrez l\'application pour l\'appliquer.' }
   })
 
-  ipcMain.handle('projection:show', (_e, payload: ProjectionPayload) => {
+  ipcMain.handle('projection:show', (_e, payload: ProjectionPayload, options?: { preserveReturn?: boolean }) => {
     lastProjectionPayload = payload
-    lastReturnContent = null // une projection assemblée reprend la main sur l'écran pasteur (miroir)
-    outputWindows().forEach((w) => w.webContents.send('projection:update', payload))
+    // Un vote actualise l'assemblée sans effacer un message/noir dédié au pasteur.
+    const preserveReturn = options?.preserveReturn === true && lastReturnContent !== undefined
+    if (!options?.preserveReturn) lastReturnContent = undefined
+    const targets = preserveReturn ? projectionWindows() : outputWindows()
+    targets.forEach((w) => w.webContents.send('projection:update', payload))
     return true
   })
   // Relais opérateur → fenêtres de sortie : même mécanisme pour contrôle vidéo, fond, thème.
@@ -659,8 +715,8 @@ const userDataOverride = process.env['IMPACTPAROLELIVE_USER_DATA_DIR']
 if (userDataOverride) app.setPath('userData', resolve(userDataOverride))
 
 app.whenReady().then(() => {
-  initDb()
-  registerIpc()
+  const database = initDb()
+  registerIpc(database)
 
   // media://m/<id> → fichier disque (streaming, supporte les requêtes Range vidéo).
   protocol.handle('media', (request) => {
@@ -671,7 +727,9 @@ app.whenReady().then(() => {
         ? getTtsGenerationPath(id)
         : url.host === 'tts-sample'
           ? getTtsVoiceSamplePath(id)
-          : getMediaPath(id)
+          : url.host === 'poster'
+            ? getMediaPosterPath(id)
+            : url.host === 'm' ? getMediaPath(id) : null
       if (!p || !existsSync(p)) return new Response('Not found', { status: 404 })
       return serveFile(p, request.headers.get('Range'))
     } catch {

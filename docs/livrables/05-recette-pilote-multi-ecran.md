@@ -2,6 +2,8 @@
 
 Ce document formalise BL-001. Il doit etre rempli sur le poste cible, avec les moniteurs reels et le materiel audio reel.
 
+**Revue documentaire :** 2026-10-19. Les seuils sont alignés sur le cahier des charges §21.1 ; cette revue ne vaut pas exécution de la recette.
+
 ## Identification
 
 | Champ | Valeur |
@@ -21,7 +23,7 @@ Ce document formalise BL-001. Il doit etre rempli sur le poste cible, avec les m
 | ID | Verification | Attendu | Resultat |
 |---|---|---|---|
 | PRE-001 | `npm run preflight` | Aucun FAIL. | A remplir |
-| PRE-002 | `npm run bench:core` | p95 dans les cibles du document performance. | A remplir |
+| PRE-002 | `npm run bench:core` | Rapport joint avec corpus, poste et comparaison à la baseline ; ces mesures SQL/JSON ne remplacent pas les mesures réelles ci-dessous. | A remplir |
 | PRE-003 | Sauvegarde | Backup cree et fichier accessible. | A remplir |
 | PRE-004 | Reseau coupe | Bible/Chants/Medias/Minuteurs restent utilisables. | A remplir |
 | PRE-005 | Reseau actif | IA OpenAI fonctionne si la cle est configuree. | A remplir |
@@ -41,7 +43,7 @@ Ce document formalise BL-001. Il doit etre rempli sur le poste cible, avec les m
 | PIL-009 | REC-016 | Horloge, countdown, chrono, parole. | Affichage correct, retour pasteur coherent. | A remplir | A remplir |
 | PIL-010 | REC-017 | Ecran noir, vide, masquer, retour contenu. | Reaction immediate, aucun blocage UI. | A remplir | A remplir |
 | PIL-011 | REC-018 | Couper Internet puis utiliser fonctions hors IA. | Le direct continue hors-ligne. | A remplir | A remplir |
-| PIL-012 | REC-020 | Lire une video 10 min puis changer contenu. | Pas de blocage, controle stable. | A remplir | A remplir |
+| PIL-012 | REC-020 | Lire une video 1080p à 30 fps pendant 10 min puis changer contenu ; relever les images perdues. | Aucune image perdue, aucune saccade, controle stable. | A remplir | A remplir |
 
 ## Scenarios importants
 
@@ -58,15 +60,22 @@ Ce document formalise BL-001. Il doit etre rempli sur le poste cible, avec les m
 
 ## Mesures live
 
-| Mesure | Cible | Resultat |
-|---|---|---|
-| Demarrage application | < 10 s poste cible | A remplir |
-| Recherche reference p95 | < 50 ms | A remplir |
-| Recherche mot simple FTS p95 | < 300 ms | A remplir |
-| Recherche fragment multi-mots p95 | < 300 ms | A remplir |
-| Projection apres clic | < 500 ms ressenti | A remplir |
-| Suggestion IA audio apres extrait | < 5 s en mode enregistrement | A remplir |
-| Video locale 1080p | 10 min sans blocage visible | A remplir |
+Mesurer sur la configuration recommandée du §21.10, ou consigner les écarts du poste cible. Les cibles du §21.1 s'appliquent au p95 sauf mention contraire. Pour chaque mesure, joindre l'outil utilisé, les points de départ et d'arrivée, le nombre d'échantillons, le corpus et les conditions du poste/réseau. Une observation visuelle « immédiate » ne démontre pas un seuil en millisecondes.
+
+| Exigence | Mesure réelle | Cible | Resultat |
+|---|---|---|---|
+| REQ-NFR-PERF-001 | Recherche par référence, du clavier au résultat affiché | p95 < 50 ms | A remplir |
+| REQ-NFR-PERF-002 | Recherche FTS, mot simple, sur l'ensemble des versions actives jusqu'au résultat affiché | p95 < 300 ms | A remplir |
+| REQ-NFR-PERF-002 | Recherche FTS, fragment multi-mots, sur l'ensemble des versions actives jusqu'au résultat affiché | p95 < 300 ms | A remplir |
+| REQ-NFR-PERF-003 | Action Projeter dans l'aperçu jusqu'au contenu visible sur la sortie | p95 < 100 ms | A remplir |
+| REQ-NFR-PERF-004 | Action écran noir / écran vide jusqu'à la bascule visible sur la sortie | p95 < 80 ms | A remplir |
+| REQ-NFR-PERF-005 | Vidéo locale 1080p à 30 fps, sans saccade, pendant le scénario PIL-012 | 0 image perdue | A remplir |
+| REQ-NFR-PERF-006 | IA cloud continue : fin de phrase prononcée jusqu'à la suggestion affichée | p95 < 2 s | A remplir |
+| REQ-NFR-PERF-007 | Réception d'un vote jusqu'à la mise à jour des résultats à l'écran, sur le Wi-Fi du site | p95 < 500 ms | A remplir |
+| REQ-NFR-PERF-008 | Démarrage à froid jusqu'à l'interface utilisable | p95 < 5 s | A remplir |
+| REQ-NFR-PERF-009 | Empreinte mémoire de l'application au repos, hors vidéo/IA | < 600 Mo | A remplir |
+
+Les résultats de `bench:core` restent dans le rapport technique [07-performance-preflight.md](07-performance-preflight.md) : ils ne doivent pas remplir ces cases de mesures de bout en bout. Le temps de transcription d'un extrait peut être relevé séparément comme mesure de repli ; il ne remplace pas la cible Realtime de 2 s. Les mesures non réalisées restent « A remplir » et les écarts aux cibles sont consignés comme anomalies, sans assouplir implicitement les seuils.
 
 ## Decision
 

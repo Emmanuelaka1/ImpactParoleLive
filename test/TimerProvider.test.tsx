@@ -1,0 +1,220 @@
+// @vitest-environment jsdom
+import { act, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+const { setTimer, publishReturnTimer } = vi.hoisted(() => ({
+  setTimer: vi.fn(),
+  publishReturnTimer: vi.fn()
+}))
+vi.mock('@/lib/api', () => ({ api: { returnScreen: { setTimer } } }))
+vi.mock('@/lib/returnbus', () => ({ publishReturnTimer }))
+
+import { TimerProvider, useTimer, type TimerState } from '@/lib/timer'
+
+let monotonicMs: number
+let timer: TimerState
+
+function Consumer(): JSX.Element {
+  timer = useTimer()
+  return <output data-testid="timer-display">{timer.display}</output>
+}
+
+function renderTimer(showConsumer = true): ReturnType<typeof render> {
+  return render(<TimerProvider>{showConsumer && <Consumer />}</TimerProvider>)
+}
+
+// The monotonic clock advances independently of JS scheduling. Only the next
+// scheduled wake-up runs, even when the renderer has been delayed for 30 s.
+function wakeAfter(elapsedMs: number): void {
+  monotonicMs += elapsedMs
+  act(() => { vi.advanceTimersToNextTimer() })
+}
+
+function startOnReturn(): void {
+  act(() => {
+    timer.setOnReturn(true)
+    timer.setRunning(true)
+  })
+}
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  monotonicMs = 0
+  vi.spyOn(performance, 'now').mockImplementation(() => monotonicMs)
+  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+  vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+  vi.clearAllMocks()
+  setTimer.mockResolvedValue(undefined)
+})
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.useRealTimers()
+})
+
+describe('TimerProvider — temps écoulé et reprise', () => {
+  it('rattrape 30 secondes au premier réveil, y compris sur les deux retours', () => {
+    renderTimer()
+    startOnReturn()
+    setTimer.mockClear()
+    publishReturnTimer.mockClear()
+
+    wakeAfter(30_000)
+
+    expect(timer.remaining).toBe(570)
+    expect(screen.getByTestId('timer-display')).toHaveTextContent('09:30')
+    const expected = { text: '09:30', label: 'Prédication', alert: undefined }
+    expect(setTimer).toHaveBeenLastCalledWith(expected)
+    expect(publishReturnTimer).toHaveBeenLastCalledWith(expected)
+    // A heartbeat capturing the previous render must not publish 10:00 again
+    // while the engine is already reconciling the delayed tick.
+    expect(setTimer.mock.calls.every(([value]) => value.text === '09:30')).toBe(true)
+    expect(publishReturnTimer.mock.calls.every(([value]) => value?.text === '09:30')).toBe(true)
+  })
+
+  it('conserve 0,6 seconde avant la pause et ajoute 0,4 seconde après la reprise', () => {
+    renderTimer()
+    act(() => { timer.setRunning(true) })
+    monotonicMs = 600
+    act(() => { timer.setRunning(false) })
+    expect(timer.remaining).toBe(600)
+
+    // Two minutes spent paused must never be deducted.
+    monotonicMs += 120_000
+    act(() => { timer.setRunning(true) })
+    wakeAfter(400)
+
+    expect(timer.remaining).toBe(599)
+    expect(timer.running).toBe(true)
+  })
+
+  it('rattrape le retard lors de la pause, avant tout callback du moteur', () => {
+    renderTimer()
+    act(() => { timer.setRunning(true) })
+    monotonicMs = 30_600
+    act(() => { timer.setRunning(false) })
+
+    expect(timer.remaining).toBe(570)
+    expect(timer.running).toBe(false)
+    wakeAfter(120_000)
+    expect(timer.remaining).toBe(570)
+
+    act(() => { timer.setRunning(true) })
+    wakeAfter(400)
+    expect(timer.remaining).toBe(569)
+  })
+
+  it.each([60, 300])('ajoute %i secondes au temps réel restant et conserve la fraction', (extra) => {
+    renderTimer()
+    act(() => { timer.setRunning(true) })
+    monotonicMs = 30_600
+
+    // The UI's +1 min / +5 min buttons use this functional setter.
+    act(() => { timer.setRemaining((remaining) => remaining + extra) })
+    expect(timer.remaining).toBe(570 + extra)
+    expect(timer.running).toBe(true)
+
+    wakeAfter(400)
+    expect(timer.remaining).toBe(569 + extra)
+  })
+
+  it('réinitialise la durée, arrête le moteur et efface la fraction précédente', () => {
+    renderTimer()
+    act(() => { timer.setRunning(true) })
+    wakeAfter(30_600)
+    act(() => { timer.reset() })
+    expect(timer.remaining).toBe(600)
+    expect(timer.elapsed).toBe(0)
+    expect(timer.running).toBe(false)
+
+    monotonicMs += 120_000
+    act(() => { timer.setRunning(true) })
+    wakeAfter(400)
+    expect(timer.remaining).toBe(600)
+    wakeAfter(600)
+    expect(timer.remaining).toBe(599)
+  })
+
+  it('charge une nouvelle durée avec une origine de temps neuve', () => {
+    renderTimer()
+    act(() => { timer.setRunning(true) })
+    wakeAfter(30_600)
+    act(() => { timer.setDuration(2) })
+    expect(timer.total).toBe(120)
+    expect(timer.remaining).toBe(120)
+    expect(timer.running).toBe(false)
+
+    act(() => { timer.setRunning(true) })
+    wakeAfter(400)
+    expect(timer.remaining).toBe(120)
+    wakeAfter(600)
+    expect(timer.remaining).toBe(119)
+  })
+
+  it('applique le même rattrapage et la même fraction au chronomètre', () => {
+    renderTimer()
+    act(() => { timer.setType('stopwatch') })
+    act(() => { timer.setRunning(true) })
+    wakeAfter(30_600)
+    expect(timer.elapsed).toBe(30)
+    expect(timer.display).toBe('00:30')
+
+    act(() => { timer.setRunning(false) })
+    monotonicMs += 120_000
+    act(() => { timer.setRunning(true) })
+    wakeAfter(400)
+    expect(timer.elapsed).toBe(31)
+    expect(timer.remaining).toBe(600)
+
+    act(() => { timer.reset() })
+    expect(timer.elapsed).toBe(0)
+    expect(timer.running).toBe(false)
+  })
+
+  it('continue sous zéro et publie le dépassement après un retard', () => {
+    renderTimer()
+    act(() => { timer.setDuration(1) })
+    startOnReturn()
+    wakeAfter(65_000)
+
+    expect(timer.remaining).toBe(-5)
+    expect(timer.display).toBe('-00:05')
+    expect(setTimer).toHaveBeenLastCalledWith({
+      text: '-00:05', label: 'Prédication', alert: 'over'
+    })
+  })
+
+  it('continue lorsque l’écran enfant est démonté puis remonté', () => {
+    const view = renderTimer()
+    startOnReturn()
+    view.rerender(<TimerProvider><div>Autre écran</div></TimerProvider>)
+
+    wakeAfter(30_000)
+    expect(setTimer).toHaveBeenLastCalledWith({
+      text: '09:30', label: 'Prédication', alert: undefined
+    })
+
+    view.rerender(<TimerProvider><Consumer /></TimerProvider>)
+    expect(screen.getByTestId('timer-display')).toHaveTextContent('09:30')
+    expect(timer.running).toBe(true)
+    wakeAfter(1_000)
+    expect(timer.remaining).toBe(569)
+  })
+
+  it.each(['focus', 'visibilitychange'])('synchronise immédiatement à la reprise %s', (eventName) => {
+    renderTimer()
+    startOnReturn()
+    monotonicMs = 30_000
+    // No timer callback is delivered: returning to the app itself reconciles it.
+    act(() => {
+      const target = eventName === 'focus' ? window : document
+      target.dispatchEvent(new Event(eventName))
+    })
+
+    expect(timer.remaining).toBe(570)
+    expect(timer.display).toBe('09:30')
+    expect(setTimer).toHaveBeenLastCalledWith({
+      text: '09:30', label: 'Prédication', alert: undefined
+    })
+  })
+})

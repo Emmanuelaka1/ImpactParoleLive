@@ -89,6 +89,15 @@ async function checkPython(candidate: string, workingDirectory: string): Promise
 }
 
 export async function getLocalTtsStatus(userData: string, appPath: string): Promise<TtsLocalStatus> {
+  if (process.env.IMPACTPAROLELIVE_DISABLE_LOCAL_TTS === '1') {
+    return {
+      configured: false,
+      engine: 'chatterbox',
+      model: 'chatterbox_multilingual_v3',
+      device: 'unknown',
+      message: 'Moteur local désactivé pour cette session.'
+    }
+  }
   for (const candidate of localTtsPythonCandidates(userData, appPath)) {
     const status = await checkPython(candidate, userData)
     if (status) return status

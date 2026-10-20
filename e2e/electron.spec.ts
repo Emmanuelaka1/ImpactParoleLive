@@ -39,6 +39,7 @@ test('parcours réel Electron : contenus, direct, IA locale, sorties et persista
     ELECTRON_RENDERER_URL: '',
     OPENAI_API_KEY: '',
     ELEVENLABS_API_KEY: '',
+    IMPACTPAROLELIVE_DISABLE_LOCAL_TTS: '1',
     NODE_ENV: 'test'
   }
 
@@ -96,7 +97,20 @@ test('parcours réel Electron : contenus, direct, IA locale, sorties et persista
     await expect(projection.getByText(/Car Dieu a tant aimé le monde/)).toBeVisible()
     await expect(projection.getByText('Jean 3:16', { exact: true })).toBeVisible()
 
-    await operator.getByTitle('Écran noir (B)').click()
+    // Les recherches d'un/deux mots traversent le vrai IPC et l'index SQLite.
+    await operator.getByRole('button', { name: /passer aux mots-clés/ }).click()
+    const keywordSearch = operator.getByPlaceholder('Rechercher un mot ou une expression…')
+    for (const query of ['amour', 'foi', 'car dieu']) {
+      await keywordSearch.fill(query)
+      const keywordResults = operator.locator('.content-bible .keyword-hit')
+      await expect(keywordResults.first()).toBeVisible()
+      await expect(keywordResults.first()).toContainText(new RegExp(query.split(' ').at(-1)!, 'i'))
+      expect(await keywordResults.count()).toBeLessThanOrEqual(40)
+    }
+    await expect(projection.getByText('Jean 3:16', { exact: true })).toBeVisible()
+
+    await operator.locator('[data-tab="projection"]').click()
+    await operator.locator('.content-projection').getByRole('button', { name: 'Écran noir', exact: true }).click()
     await expect(projection.locator('.pscreen.black')).toBeVisible()
 
     await operator.locator('[data-tab="chants"]').click()
@@ -149,6 +163,29 @@ test('parcours réel Electron : contenus, direct, IA locale, sorties et persista
         .map((win) => win.id)
     )).toEqual([firstPastorWindowId])
 
+    // An explicit pastor clear differs from returning to the room mirror. It
+    // must survive renderer reload, until the next room projection takes over.
+    await operator.evaluate(() => window.api.projection.show({ kind: 'text', text: 'Assemblée avant effacement E2E' }))
+    await expect(pastorWindow.locator('.rtext')).toHaveText('Assemblée avant effacement E2E')
+    await operator.evaluate(() => window.api.returnScreen.setContent({ kind: 'text', text: 'Message pasteur E2E' }))
+    await expect(pastorWindow.locator('.rtext')).toHaveText('Message pasteur E2E')
+    await operator.evaluate(() => window.api.returnScreen.setContent(null))
+    await expect(pastorWindow.locator('.rmain')).toBeEmpty()
+    await pastorWindow.reload()
+    await expect(pastorWindow.locator('.rscreen')).toBeVisible()
+    // Await the actual null replay, not merely the initially empty React tree.
+    await expect.poll(() => pastorWindow.evaluate(() => {
+      const received: unknown[] = []
+      const stop = window.api.returnScreen.onContent((payload) => received.push(payload))
+      stop()
+      return received
+    })).toEqual([null])
+    await expect(pastorWindow.locator('.rmain')).toBeEmpty()
+    await operator.evaluate(() => window.api.projection.show({ kind: 'text', text: 'Nouvelle projection E2E' }))
+    await expect(pastorWindow.locator('.rtext')).toHaveText('Nouvelle projection E2E')
+    await pastorWindow.reload()
+    await expect(pastorWindow.locator('.rtext')).toHaveText('Nouvelle projection E2E')
+
     // Le minuteur doit piloter la vraie fenêtre pasteur, y compris ses mises à jour et son masquage.
     await operator.locator('[data-tab="minuteurs"]').click()
     const timers = operator.locator('.content-minuteurs')
@@ -159,9 +196,119 @@ test('parcours réel Electron : contenus, direct, IA locale, sorties et persista
     await timers.getByRole('button', { name: '+1 min' }).click()
     await expect(timers.locator('.big-timer')).toHaveText('11:00')
     await expect(pastorWindow.locator('.rclock-timer')).toContainText('11:00')
+
+    // The timer lives above the lazily mounted tab. Its real IPC output must
+    // keep advancing when this test's operator window is hidden, and account
+    // for time spent inside a blocked renderer instead of counting callbacks.
+    const timerWindows = await application.evaluate(({ BrowserWindow }) => {
+      const operatorWindow = BrowserWindow.getAllWindows().find((win) => win.getTitle() === 'ImpactParoleLive — Opérateur')
+      const returnWindow = BrowserWindow.getAllWindows().find((win) => win.getTitle() === 'Écran de retour')
+      if (!operatorWindow || !returnWindow) throw new Error('Fenêtres du test minuteur introuvables.')
+      return {
+        operatorId: operatorWindow.id,
+        operatorThrottled: operatorWindow.webContents.getBackgroundThrottling(),
+        returnThrottled: returnWindow.webContents.getBackgroundThrottling()
+      }
+    })
+    expect(timerWindows.operatorThrottled).toBe(false)
+    expect(timerWindows.returnThrottled).toBe(false)
+    const timerValue = pastorWindow.locator('.rtimer-v')
+    const readRemainingSeconds = async (): Promise<number> => {
+      const text = (await timerValue.innerText()).trim()
+      expect(text).toMatch(/^\d+:\d{2}$/)
+      const [minutes, seconds] = text.split(':').map(Number)
+      return minutes * 60 + seconds
+    }
+    const startTimer = timers.getByRole('button', { name: 'Démarrer', exact: true })
+    await startTimer.evaluate((button) => {
+      button.addEventListener('click', () => {
+        document.documentElement.dataset.e2eTimerStartedAt = String(performance.timeOrigin + performance.now())
+      }, { capture: true, once: true })
+    })
+    await startTimer.click()
+    try {
+      await expect(timers.getByRole('button', { name: 'Pause', exact: true })).toBeVisible()
+      const startedAt = await operator.evaluate(() => Number(document.documentElement.dataset.e2eTimerStartedAt))
+      expect(Number.isFinite(startedAt)).toBe(true)
+      await operator.locator('[data-tab="bible"]').click()
+      await expect(operator.locator('.content-minuteurs')).toHaveCount(0)
+      const hidden = await application.evaluate(({ BrowserWindow }, id) => {
+        const window = BrowserWindow.fromId(id)
+        if (!window) throw new Error('Fenêtre opérateur de test fermée.')
+        window.hide()
+        return !window.isVisible()
+      }, timerWindows.operatorId)
+      expect(hidden).toBe(true)
+      const hiddenAtSeconds = await readRemainingSeconds()
+      await expect.poll(readRemainingSeconds, {
+        message: 'Le retour pasteur avance de trois secondes pendant que la console est masquée',
+        timeout: 7_000,
+        intervals: [100, 250]
+      }).toBeLessThanOrEqual(hiddenAtSeconds - 3)
+
+      const blockedFor = await operator.evaluate(() => {
+        const before = performance.now()
+        // Deliberate, bounded event-loop stall in the disposable test renderer.
+        while (performance.now() - before < 2300) { /* simulate a slow synchronous operation */ }
+        return performance.now() - before
+      })
+      expect(blockedFor).toBeGreaterThanOrEqual(2300)
+      await expect.poll(() => pastorWindow.evaluate((start) => {
+        const text = document.querySelector('.rtimer-v')?.textContent?.trim() ?? ''
+        if (!/^\d+:\d{2}$/.test(text)) throw new Error(`Décompteur de retour invalide : ${text}`)
+        const [minutes, seconds] = text.split(':').map(Number)
+        const expected = 11 * 60 - Math.floor((performance.timeOrigin + performance.now() - start) / 1000)
+        return minutes * 60 + seconds - expected
+      }, startedAt), {
+        message: 'Le décompteur rattrape le blocage JS à partir du temps réellement écoulé',
+        timeout: 1_500,
+        intervals: [50, 100]
+      }).toBe(0)
+    } finally {
+      // Operate only on the BrowserWindow belonging to this ElectronApplication.
+      await application.evaluate(({ BrowserWindow }, id) => {
+        const window = BrowserWindow.fromId(id)
+        if (!window) return
+        window.restore()
+        window.show()
+        window.focus()
+      }, timerWindows.operatorId)
+      await operator.locator('[data-tab="minuteurs"]').click()
+      await expect(timers.locator('.big-timer')).toBeVisible()
+      const pauseTimer = timers.getByRole('button', { name: 'Pause', exact: true })
+      if (await pauseTimer.count()) await pauseTimer.click()
+      await operator.evaluate(() => { delete document.documentElement.dataset.e2eTimerStartedAt })
+    }
+    await expect(timers.getByRole('button', { name: 'Démarrer', exact: true })).toBeVisible()
+    await expect(timerValue).toHaveText(await timers.locator('.big-timer').innerText())
     await timers.getByRole('button', { name: 'Sur écran pasteur' }).click()
     await expect(pastorWindow.locator('.rclock-timer')).toHaveCount(0)
     await expect(pastorWindow.locator('.rclock')).toBeVisible()
+
+    // Les comptes à rebours réutilisables se créent sous la console et sont persistés en SQLite.
+    await timers.getByRole('button', { name: 'Nouveau compte à rebours' }).click()
+    const timerForm = timers.getByRole('form', { name: 'Nouveau compte à rebours' })
+    await timerForm.getByLabel('Nom').fill('Temps de prière')
+    await timerForm.getByRole('spinbutton', { name: /Durée/ }).fill('15')
+    await timerForm.getByRole('combobox', { name: /Seuil d'alerte/ }).selectOption('2')
+    await timerForm.getByRole('button', { name: 'Créer' }).click()
+    const savedTimer = timers.locator('.timer-preset-row').filter({ hasText: 'Temps de prière' })
+    await expect(savedTimer).toContainText('15 min')
+    await expect(savedTimer).toContainText('alerte à 2 min')
+    await expect(timers.locator('.big-timer')).toHaveText('15:00')
+
+    const timerDb = new DatabaseSync(join(actualUserData, 'impactparolelive.db'))
+    try {
+      expect(timerDb.prepare(
+        "SELECT name, duration_seconds, warning_threshold_seconds FROM timers WHERE type = 'countdown_duration' AND name = ?"
+      ).get('Temps de prière')).toEqual({
+        name: 'Temps de prière',
+        duration_seconds: 900,
+        warning_threshold_seconds: 120
+      })
+    } finally {
+      timerDb.close()
+    }
 
     // Sondage P1 : saisie, serveur Wi-Fi, vote participant, anti double-vote et projection multi-mode.
     await operator.locator('[data-tab="sondages"]').click()
@@ -223,10 +370,36 @@ test('parcours réel Electron : contenus, direct, IA locale, sorties et persista
     await expect(projection.locator('.poll-o').nth(0)).toContainText('50%')
     await expect(projection.locator('.poll-o').nth(1)).toContainText('50%')
 
+    // Les résultats projetés restent vivants hors de l'onglet Sondages.
+    await operator.locator('[data-tab="bible"]').click()
+    await operator.evaluate(() => window.api.polls.adjustVote(1, 1))
+    await expect(projection.locator('.pref')).toHaveText('5 votes')
+    await expect(projection.locator('.poll-o').nth(0)).toContainText('60%')
+    await operator.locator('[data-tab="projection"]').click()
+    const projectionControls = operator.locator('.content-projection')
+    await projectionControls.getByRole('button', { name: 'Pasteur', exact: true }).click()
+    await projectionControls.getByRole('button', { name: 'Écran noir', exact: true }).click()
+    await expect(pastorWindow.locator('.rscreen.black')).toBeVisible()
+    await operator.evaluate(() => window.api.polls.adjustVote(2, 1))
+    await expect(projection.locator('.pref')).toHaveText('6 votes')
+    await expect(pastorWindow.locator('.rscreen.black')).toBeVisible()
+    await pastorWindow.reload()
+    await expect(pastorWindow.locator('.rscreen.black')).toBeVisible()
+    // Un vote tardif ne doit jamais remplacer un écran noir choisi par la régie.
+    await projectionControls.getByRole('button', { name: 'Projection', exact: true }).click()
+    await projectionControls.getByRole('button', { name: 'Écran noir', exact: true }).click()
+    await operator.evaluate(() => window.api.polls.adjustVote(1, 1))
+    await operator.waitForTimeout(1100)
+    await expect(projection.locator('.pscreen.black')).toBeVisible()
+    await operator.locator('[data-tab="sondages"]').click()
+    await expect(polls.getByText(/Total votes/)).toContainText('7')
+    await polls.getByRole('button', { name: 'Résultats live' }).click()
+    await polls.getByRole('button', { name: 'Projeter les résultats' }).click()
+    await expect(projection.locator('.pref')).toHaveText('7 votes')
     await polls.getByRole('button', { name: 'Fermer' }).click()
     await expect(polls.getByText('Collecte fermée')).toBeVisible()
     await polls.getByRole('button', { name: 'Projeter les résultats' }).click()
-    await expect(projection.locator('.pref')).toHaveText('Résultat final · 4 votes')
+    await expect(projection.locator('.pref')).toHaveText('Résultat final · 7 votes')
 
     // IA Visuels sans clé : génération locale, ajout SQLite au déroulé et projection.
     await operator.locator('[data-tab="visuels"]').click()
@@ -234,10 +407,10 @@ test('parcours réel Electron : contenus, direct, IA locale, sorties et persista
     const visualModule = visuals.locator('.grid2').first()
     await expect(visualModule.getByText(/Mode local/)).toBeVisible()
     await visualModule.getByRole('button', { name: 'Générer' }).click()
-    const generatedPreview = visualModule.locator('.mpreview img')
+    const generatedPreview = visualModule.locator('.visual-preview img')
     await expect(generatedPreview).toBeVisible()
-    await expect.poll(() => generatedPreview.getAttribute('src')).toMatch(/^data:image\/svg\+xml/)
-    await visualModule.getByRole('button', { name: '+ Déroulé' }).click()
+    await expect.poll(() => generatedPreview.getAttribute('src')).toMatch(/^media:\/\/m\//)
+    await visualModule.getByRole('button', { name: 'Ajouter au déroulé' }).click()
     await visualModule.getByRole('button', { name: 'Projeter' }).click()
     await expect(projection.locator('img.pmedia')).toBeVisible()
 
@@ -258,12 +431,68 @@ test('parcours réel Electron : contenus, direct, IA locale, sorties et persista
     await operator.locator('[data-tab="deroule"]').click()
     await expect(plan.locator('.drow').filter({ hasText: 'La lumière du monde' })).toHaveCount(1)
 
+    // Un modèle capture tout le déroulé ; une copie s'édite sans modifier l'original.
+    const originalPlan = await operator.evaluate(() => window.api.deroule.document())
+    const currentPlan = plan.getByLabel('Déroulé courant')
+    await expect(currentPlan).toHaveValue(String(originalPlan.id))
+    await plan.getByRole('button', { name: /^Modèles/ }).click()
+    await plan.getByLabel('Nom du modèle', { exact: true }).fill('Culte modèle E2E')
+    await plan.getByRole('button', { name: 'Enregistrer comme modèle', exact: true }).click()
+    await expect(plan.locator('.deroule-template-row')).toContainText('Culte modèle E2E')
+    await plan.getByRole('button', { name: 'Dupliquer le déroulé', exact: true }).click()
+    await plan.getByLabel('Nom du nouveau déroulé').fill('Copie indépendante E2E')
+    await plan.getByRole('button', { name: 'Créer la copie', exact: true }).click()
+    await expect(currentPlan.locator('option:checked')).toContainText('Copie indépendante E2E')
+    const copiedPlan = await operator.evaluate(() => window.api.deroule.document())
+    expect(copiedPlan.id).not.toBe(originalPlan.id)
+    expect(copiedPlan.items).toEqual(originalPlan.items)
+    await generatedRows.first().getByRole('button', { name: 'Supprimer', exact: true }).click()
+    await expect(generatedRows).toHaveCount(0)
+    await currentPlan.selectOption(String(originalPlan.id))
+    await expect(generatedRows).toHaveCount(1)
+    expect((await operator.evaluate(() => window.api.deroule.document())).items).toEqual(originalPlan.items)
+    await expect(projection.locator('img.pmedia')).toBeVisible()
+
+    // Le modèle crée un troisième déroulé et la sélection persiste lors de la relance.
+    await plan.getByRole('button', { name: 'Créer depuis le modèle Culte modèle E2E', exact: true }).click()
+    await plan.getByLabel('Nom du nouveau déroulé').fill('Culte depuis modèle E2E')
+    await plan.getByRole('form', { name: 'Créer depuis le modèle', exact: true })
+      .getByRole('button', { name: 'Créer un déroulé', exact: true }).click()
+    await expect(currentPlan.locator('option:checked')).toContainText('Culte depuis modèle E2E')
+    const templatePlan = await operator.evaluate(() => window.api.deroule.document())
+    expect(templatePlan.items).toEqual(originalPlan.items)
+    expect(new Set([originalPlan.id, copiedPlan.id, templatePlan.id]).size).toBe(3)
+
     // L'accueil assemblée est un état sans texte distinct, diffusé par la vraie fenêtre de projection.
     await operator.locator('[data-tab="projection"]').click()
     const projectionSettings = operator.locator('.content-projection')
+    const availableBackgrounds = projectionSettings.locator('.bgtile').filter({ has: operator.locator('img') })
+    await availableBackgrounds.first().click()
+    await projectionSettings.locator('.ptool').getByText('Accueil', { exact: true }).click()
+    await availableBackgrounds.nth(1).click()
+    const homeBackgroundSrc = await availableBackgrounds.nth(1).locator('img').getAttribute('src')
+    expect(homeBackgroundSrc).toBeTruthy()
+    const homeScrim = projectionSettings.getByRole('slider')
+    await homeScrim.focus()
+    await homeScrim.press('Home')
+    for (let step = 0; step < 5; step++) await homeScrim.press('ArrowRight')
+    await expect(homeScrim).toHaveValue('25')
     await projectionSettings.locator('.qtile').filter({ hasText: 'Accueil assemblée' }).click()
     await expect(projection.locator('.pscreen.home')).toBeVisible()
     await expect(projection.locator('.pc')).toHaveCount(0)
+    await expect(projection.locator('img.pbg')).toHaveAttribute('src', homeBackgroundSrc!)
+    await expect(projection.locator('.pscrim')).toHaveCSS('opacity', '0.25')
+
+    // Le bouton du bandeau et H affichent exactement le même fond d'accueil, sans texte.
+    for (const action of ['button', 'keyboard']) {
+      await projectionSettings.getByRole('button', { name: 'Écran noir', exact: true }).click()
+      if (action === 'button') await operator.getByTitle('Accueil assemblée · sans texte (H)', { exact: true }).click()
+      else await operator.keyboard.press('h')
+      await expect(projection.locator('.pscreen.home')).toBeVisible()
+      await expect(projection.locator('.pc')).toHaveCount(0)
+      await expect(projection.locator('img.pbg')).toHaveAttribute('src', homeBackgroundSrc!)
+      await expect(projection.locator('.pscrim')).toHaveCSS('opacity', '0.25')
+    }
 
     // Redémarrage complet : les sorties enregistrées et le déroulé SQLite doivent être restaurés.
     await application.close()
@@ -283,6 +512,22 @@ test('parcours réel Electron : contenus, direct, IA locale, sorties et persista
     await restartedOperator.locator('[data-tab="deroule"]').click()
     await expect(restartedOperator.locator('.content-deroule .drow')
       .filter({ hasText: 'La lumière du monde' })).toHaveCount(1)
+    const restartedPlan = restartedOperator.locator('.content-deroule')
+    await expect(restartedPlan.getByLabel('Déroulé courant')).toHaveValue(String(templatePlan.id))
+    expect(await restartedOperator.evaluate(() => window.api.deroule.document())).toEqual(templatePlan)
+    await restartedPlan.getByRole('button', { name: /^Modèles/ }).click()
+    await expect(restartedPlan.locator('.deroule-template-row')).toContainText('Culte modèle E2E')
+    await restartedPlan.getByLabel('Déroulé courant').selectOption(String(copiedPlan.id))
+    await expect(restartedPlan.locator('.drow').filter({ hasText: 'La lumière du monde' })).toHaveCount(0)
+    await restartedPlan.getByLabel('Déroulé courant').selectOption(String(originalPlan.id))
+    await expect(restartedPlan.getByLabel('Déroulé courant')).toHaveValue(String(originalPlan.id))
+    expect((await restartedOperator.evaluate(() => window.api.deroule.document())).items).toEqual(originalPlan.items)
+    // Supprimer le modèle laisse les trois déroulés existants disponibles.
+    await restartedPlan.getByRole('button', { name: 'Supprimer le modèle Culte modèle E2E', exact: true }).click()
+    await restartedPlan.getByRole('group', { name: 'Confirmer la suppression du modèle' })
+      .getByRole('button', { name: 'Supprimer le modèle', exact: true }).click()
+    await expect(restartedPlan.locator('.deroule-template-row')).toHaveCount(0)
+    await expect(restartedPlan.getByLabel('Déroulé courant').locator('option')).toHaveCount(3)
 
     // IA Audio en saisie manuelle : détection, validation dans la Bible SQLite puis projection.
     await restartedOperator.locator('[data-tab="audio"]').click()
@@ -348,19 +593,22 @@ test('parcours réel Electron : contenus, direct, IA locale, sorties et persista
     await expect(capture.locator('.big-timer')).toHaveText('00:00')
     await expect(capture.getByText(/Aucun enregistrement/)).toBeVisible()
 
-    // CRUD chant complet : création structurée, sauvegarde SQLite, projection puis rechargement.
+    // CRUD chant complet : une strophe par paragraphe, sauvegarde SQLite, projection puis rechargement.
     await restartedOperator.locator('[data-tab="chants"]').click()
     let songs = restartedOperator.locator('.content-chants .grid2').first()
     await songs.getByRole('button', { name: 'Nouveau chant' }).click()
     await songs.getByPlaceholder('Titre du chant').fill('Chant persistant E2E')
+    await expect(songs.locator('textarea.song-bulk-text')).toHaveValue('')
     await songs.locator('textarea.song-bulk-text').fill(
-      'Strophe 1\nLigne unique E2E\n\nRefrain\nRefrain persistant E2E'
+      'Strophe 1\nLe mot édifier est le mot grecque "Oikodomeo"\n\nQui signifie :\n▪ Bâtir, construire (depuis les fondations)\n▪ Remettre en état, rebâtir, réparer\n▪ Fortifier\n'
     )
     await expect(songs.getByLabel('Sections détectées').locator('.song-preview-section')).toHaveCount(2)
     await songs.getByRole('button', { name: 'Enregistrer' }).click()
     await expect(songs.locator('.song-display-section')).toHaveCount(2)
     await songs.locator('.song-display-section').last().getByRole('button', { name: 'Projeter' }).click()
-    await expect(restartedProjection.locator('.pverse')).toContainText('Refrain persistant E2E')
+    await expect(restartedProjection.locator('.pverse')).toContainText('Qui signifie :')
+    await expect(restartedProjection.locator('.pverse')).toContainText('▪ Fortifier')
+    await expect(restartedProjection.locator('.pverse')).not.toContainText('Oikodomeo')
 
     await restartedOperator.locator('[data-tab="bible"]').click()
     await restartedOperator.locator('[data-tab="chants"]').click()

@@ -1,0 +1,195 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { subscribeLatest } from '../src/preload/subscribeLatest'
+import type { Api } from '../src/preload'
+
+type Listener = (event: unknown, payload: unknown) => void
+const bridge = vi.hoisted(() => ({
+  listeners: new Map<string, Set<(event: unknown, payload: unknown) => void>>(),
+  expose: vi.fn(),
+  invoke: vi.fn().mockResolvedValue(undefined)
+}))
+vi.mock('electron', () => ({
+  contextBridge: { exposeInMainWorld: bridge.expose },
+  ipcRenderer: {
+    invoke: bridge.invoke,
+    on(channel: string, listener: Listener) {
+      const listeners = bridge.listeners.get(channel) ?? new Set<Listener>()
+      listeners.add(listener)
+      bridge.listeners.set(channel, listeners)
+    },
+    removeListener(channel: string, listener: Listener) { bridge.listeners.get(channel)?.delete(listener) }
+  }
+}))
+
+function bus(): { on: (channel: string, listener: Listener) => void; emit: (payload: unknown) => void; registrations: () => number } {
+  const listeners: Listener[] = []
+  return {
+    on: (_channel, listener) => { listeners.push(listener) },
+    emit: (payload) => { for (const listener of [...listeners]) listener({ sender: 'not exposed to callbacks' }, payload) },
+    registrations: () => listeners.length
+  }
+}
+
+describe('preload state subscriptions', () => {
+  it('captures before mount, replays only the newest state and continues live delivery', () => {
+    const source = bus()
+    const state = subscribeLatest<{ text: string }>(source, 'state')
+    source.emit({ text: 'Premier' })
+    source.emit({ text: 'Dernier' })
+    const receive = vi.fn()
+    const stop = state.subscribe(receive)
+    expect(receive.mock.calls).toEqual([[{ text: 'Dernier' }]])
+    source.emit({ text: 'En direct' })
+    expect(receive.mock.calls).toEqual([[{ text: 'Dernier' }], [{ text: 'En direct' }]])
+    stop()
+    source.emit({ text: 'Pendant le démontage' })
+    expect(receive).toHaveBeenCalledTimes(2)
+    const remounted = vi.fn()
+    state.subscribe(remounted)
+    expect(remounted).toHaveBeenCalledWith({ text: 'Pendant le démontage' })
+    expect(source.registrations()).toBe(1)
+  })
+
+  it('distinguishes no received state from explicit null or undefined', () => {
+    const source = bus()
+    const state = subscribeLatest<string | null | undefined>(source, 'state')
+    const empty = vi.fn()
+    state.subscribe(empty)
+    expect(empty).not.toHaveBeenCalled()
+    source.emit(null)
+    const cleared = vi.fn()
+    state.subscribe(cleared)
+    expect(cleared.mock.calls).toEqual([[null]])
+    source.emit(undefined)
+    const unspecified = vi.fn()
+    state.subscribe(unspecified)
+    expect(unspecified.mock.calls).toEqual([[undefined]])
+  })
+
+  it('keeps separate subscription identities and supports a StrictMode cleanup/remount', () => {
+    const source = bus()
+    const state = subscribeLatest<string>(source, 'state')
+    source.emit('Visible')
+    const receive = vi.fn()
+    const first = state.subscribe(receive)
+    first()
+    first()
+    const second = state.subscribe(receive)
+    const third = state.subscribe(receive)
+    expect(receive).toHaveBeenCalledTimes(3)
+    second()
+    source.emit('Suivant')
+    expect(receive).toHaveBeenCalledTimes(4)
+    expect(receive).toHaveBeenLastCalledWith('Suivant')
+    third()
+    source.emit('Sans abonné')
+    expect(receive).toHaveBeenCalledTimes(4)
+    expect(source.registrations()).toBe(1)
+  })
+
+  it('clears retained state without emitting a fake value or detaching live subscribers', () => {
+    const source = bus()
+    const state = subscribeLatest<string>(source, 'state')
+    const receive = vi.fn()
+    state.subscribe(receive)
+    source.emit('Ancien')
+    state.clear()
+    const late = vi.fn()
+    state.subscribe(late)
+    expect(late).not.toHaveBeenCalled()
+    expect(receive).toHaveBeenCalledTimes(1)
+    source.emit('Nouveau')
+    expect(receive).toHaveBeenLastCalledWith('Nouveau')
+    expect(late).toHaveBeenCalledWith('Nouveau')
+  })
+
+  it('removes a failed replay subscription and respects unsubscribe during delivery', () => {
+    const source = bus()
+    const state = subscribeLatest<string>(source, 'state')
+    source.emit('Initial')
+    const failure = vi.fn(() => { throw new Error('Callback failed') })
+    expect(() => state.subscribe(failure)).toThrow('Callback failed')
+    const second = vi.fn()
+    let stopSecond = (): void => undefined
+    state.subscribe(() => stopSecond())
+    stopSecond = state.subscribe(second)
+    source.emit('Suivant')
+    expect(second).toHaveBeenCalledTimes(1)
+    expect(failure).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('state channels exposed by the real preload', () => {
+  let api: Api
+  const emit = (channel: string, payload: unknown): void => {
+    for (const listener of [...(bridge.listeners.get(channel) ?? [])]) listener({ sender: 'private IPC event' }, payload)
+  }
+
+  beforeEach(async () => {
+    vi.resetModules()
+    bridge.listeners.clear()
+    bridge.expose.mockClear()
+    await import('../src/preload')
+    api = bridge.expose.mock.calls[0][1] as Api
+  })
+
+  it('retains all six state channels from preload creation', () => {
+    expect(bridge.listeners.size).toBe(6)
+    emit('projection:update', { kind: 'image', src: 'media://m/42' })
+    emit('projection:background', { scrim: 0.3 })
+    emit('projection:theme', 'Studio')
+    emit('return:timer', { text: '09:58' })
+    emit('return:content', null)
+    emit('return:background', { scrim: 0.7 })
+    const update = vi.fn(), background = vi.fn(), theme = vi.fn(), timer = vi.fn(), content = vi.fn(), returnBackground = vi.fn()
+    api.projection.onUpdate(update)
+    api.projection.onBackground(background)
+    api.projection.onTheme(theme)
+    api.returnScreen.onTimer(timer)
+    api.returnScreen.onContent(content)
+    api.returnScreen.onBackground(returnBackground)
+    expect(update.mock.calls).toEqual([[{ kind: 'image', src: 'media://m/42' }]])
+    expect(background.mock.calls).toEqual([[{ scrim: 0.3 }]])
+    expect(theme.mock.calls).toEqual([['Studio']])
+    expect(timer.mock.calls).toEqual([[{ text: '09:58' }]])
+    expect(content.mock.calls).toEqual([[null]])
+    expect(returnBackground.mock.calls).toEqual([[{ scrim: 0.7 }]])
+  })
+
+  it('never replays a video command and unsubscribes live commands', () => {
+    emit('projection:control', { action: 'toggle' })
+    const receive = vi.fn()
+    const stop = api.projection.onControl(receive)
+    expect(receive).not.toHaveBeenCalled()
+    emit('projection:control', { action: 'toggle' })
+    expect(receive.mock.calls).toEqual([[{ action: 'toggle' }]])
+    stop()
+    emit('projection:control', { action: 'toggle' })
+    expect(receive).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not restore stale pastor content after a newer room projection', () => {
+    emit('return:content', { kind: 'text', text: 'Ancien message pasteur' })
+    emit('projection:update', { kind: 'text', text: 'Projection actuelle' })
+    // ReturnView subscribes to the room mirror, then dedicated pastor content.
+    const payload = vi.fn()
+    api.projection.onUpdate(payload)
+    api.returnScreen.onContent(payload)
+    expect(payload.mock.calls).toEqual([[{ kind: 'text', text: 'Projection actuelle' }]])
+  })
+
+  it('retains newer dedicated pastor content, including an explicit clear', () => {
+    emit('projection:update', { kind: 'text', text: 'Assemblée' })
+    emit('return:content', { kind: 'text', text: 'Pasteur' })
+    const payload = vi.fn()
+    api.projection.onUpdate(payload)
+    api.returnScreen.onContent(payload)
+    expect(payload).toHaveBeenLastCalledWith({ kind: 'text', text: 'Pasteur' })
+    emit('return:content', null)
+    expect(payload).toHaveBeenLastCalledWith(null)
+    const remounted = vi.fn()
+    api.projection.onUpdate(remounted)
+    api.returnScreen.onContent(remounted)
+    expect(remounted).toHaveBeenLastCalledWith(null)
+  })
+})

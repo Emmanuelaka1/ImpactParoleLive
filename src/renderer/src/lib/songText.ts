@@ -30,32 +30,58 @@ function sectionHeadingOf(line: string): string | null {
   return null
 }
 
-const hasLyrics = (lines: string[]): boolean => lines.some((line) => line.trim().length > 0)
+const sectionTypeAt = (type: string, order: number): string =>
+  !type.trim() || /^strophe\s+\d+$/i.test(type.trim()) ? `Strophe ${order}` : type
+
+/** Sépare les paragraphes déjà enregistrés sans interpréter les paroles comme des titres. */
+export function splitSongSections(sections: SongSection[]): SongSection[] {
+  const result: SongSection[] = []
+  for (const section of sections) {
+    const paragraphs = section.lyrics.replace(/\r\n?/g, '\n')
+      .split(/\n(?:[^\S\n]*\n)+/)
+      .map((paragraph) => paragraph.split('\n').map((line) => line.trimEnd()).join('\n').trim())
+      .filter(Boolean)
+    // Une section vide ajoutée manuellement reste disponible dans l'éditeur.
+    for (const [index, lyrics] of (paragraphs.length ? paragraphs : ['']).entries()) {
+      const order = result.length + 1
+      result.push({ type: sectionTypeAt(index === 0 ? section.type : '', order), order, lyrics })
+    }
+  }
+  return result
+}
 
 export function parseStructuredSongText(text: string): SongSection[] {
+  const lines = text.replace(/\r\n?/g, '\n').split('\n')
   const sections: SongSection[] = []
-  let current: { type: string; lines: string[] } | null = null
+  let type = ''
+  let lyrics: string[] = []
 
   const pushCurrent = (): void => {
-    if (!current) return
-    if (!current.type.trim() && !hasLyrics(current.lines)) return
+    if (lyrics.length === 0) return
+    const order = sections.length + 1
     sections.push({
-      type: current.type.trim() || `Strophe ${sections.length + 1}`,
-      order: sections.length + 1,
-      lyrics: current.lines.join('\n').trim()
+      type: sectionTypeAt(type, order),
+      order,
+      lyrics: lyrics.join('\n').trim()
     })
+    type = ''
+    lyrics = []
   }
 
-  for (const rawLine of text.replace(/\r\n?/g, '\n').split('\n')) {
+  for (const rawLine of lines) {
+    if (!rawLine.trim()) {
+      // Un blanc termine les paroles, mais laisse un titre seul attaché au bloc à venir.
+      pushCurrent()
+      continue
+    }
     const heading = sectionHeadingOf(rawLine)
     if (heading) {
       pushCurrent()
-      current = { type: heading, lines: [] }
+      type = heading
       continue
     }
 
-    if (!current) current = { type: 'Strophe 1', lines: [] }
-    current.lines.push(rawLine.replace(/[ \t]+$/g, ''))
+    lyrics.push(rawLine.trimEnd())
   }
 
   pushCurrent()

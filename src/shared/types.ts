@@ -86,6 +86,7 @@ export interface MediaItem {
   color: string // couleur de repli si pas de visuel
   src?: string // URL du fichier (protocole media://) pour l'aperçu réel
   poster?: string // image d'aperçu (vidéos)
+  posterStatus?: 'ready' | 'unavailable' // cache local ; absence = vignette à générer
   tags?: string[] // mots-clés libres (§9.1)
   usageRights?: string // droits d'utilisation / licence (§9.1)
 }
@@ -114,6 +115,44 @@ export interface CurrentService {
   date: string
 }
 
+export interface DerouleDocument extends CurrentService {
+  id: number
+  items: DerouleItem[]
+}
+
+export interface DerouleServiceSummary extends CurrentService {
+  id: number
+  itemCount: number
+}
+
+export interface DerouleTemplateSummary {
+  id: number
+  name: string
+  itemCount: number
+}
+
+export interface DerouleLibrary {
+  currentServiceId: number
+  services: DerouleServiceSummary[]
+  templates: DerouleTemplateSummary[]
+}
+
+/** Compte à rebours enregistré et réutilisable depuis la régie. */
+export interface CountdownPreset {
+  id: number
+  name: string
+  durationSeconds: number
+  warningThresholdSeconds: number
+  createdAt: string
+  updatedAt: string
+}
+
+export interface CountdownPresetDraft {
+  name: string
+  durationSeconds: number
+  warningThresholdSeconds: number
+}
+
 export interface ActionResult {
   ok: boolean
   message: string
@@ -134,6 +173,36 @@ export interface AiImageRequest {
   style: string
   ratio: VisualRatio
   quality?: 'low' | 'medium' | 'high'
+  count?: number
+  inputs?: AiImageInput[]
+  rightsConfirmed?: boolean
+}
+
+export interface AiImageInput { mediaId: number; role: 'style' | 'color' | 'base' }
+export interface AiImageInputSnapshot { mediaId: number; role: 'style' | 'color' | 'base' | 'logo'; title: string; usageRights: string }
+export interface AiImageComposition {
+  text: string
+  fontSize: number
+  color: string
+  textX: number
+  textY: number
+  logoMediaId?: number
+  logoX: number
+  logoY: number
+  logoWidth: number
+  logoOpacity: number
+  cropX: number
+  cropY: number
+  zoom: number
+}
+export interface AiImageSaveRequest {
+  pngDataUrl: string
+  prompt: string
+  style: string
+  ratio: VisualRatio
+  sourceId?: string
+  composition?: AiImageComposition
+  rightsConfirmed?: boolean
 }
 
 export interface AiImageResult {
@@ -143,6 +212,14 @@ export interface AiImageResult {
   ratio: VisualRatio
   model: string
   mediaId?: number
+  id?: string
+  createdAt?: string
+  inputs?: AiImageInputSnapshot[]
+  parentId?: string
+  operation?: 'generate' | 'edit' | 'composition' | 'local'
+  composition?: AiImageComposition
+  missing?: boolean
+  rightsConfirmed?: boolean
 }
 
 export interface AiTranscriptionRequest {

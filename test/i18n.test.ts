@@ -33,3 +33,18 @@ describe('DICT', () => {
     }
   })
 })
+
+
+describe('messages avec paramètres', () => {
+  it('traduit les messages et conserve les valeurs utilisateur littéralement', () => {
+    const label = '$& <Jean> {count}'
+    expect(translate('en', 'core.addedToPlan', { label })).toBe('Added to service plan: ' + label)
+    expect(translate('fr', 'bible.projectSelection', { count: 0 })).toBe('Projeter les 0 versets sélectionnés')
+    expect(translate('en', 'bible.projectSelection', { count: 2 })).toBe('Project the 2 selected verses')
+    expect(translate('en', 'core.addedToPlan')).toBe('Added to service plan: {label}')
+  })
+  it('conserve les mêmes paramètres dans les deux langues pour chaque message', () => {
+    const params = (message: string): string[] => [...new Set(message.match(/\{\w+\}/g) ?? [])].sort()
+    for (const [key, value] of Object.entries(DICT)) expect(params(value.en), key).toEqual(params(value.fr))
+  })
+})

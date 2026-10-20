@@ -5,29 +5,32 @@ import { useT } from '@/lib/i18n'
 import { buildProjectionBackground, defaultBackgroundId, defaultBackgroundScrim, type BackgroundTarget } from '@/lib/backgrounds'
 import type { Stage, Slide } from '../stage'
 
-const DEFAULT_TEXT =
-  "Car Dieu a tant aimé le monde qu'il a donné son Fils unique, afin que quiconque croit en lui ne périsse point, mais qu'il ait la vie éternelle."
-
 type BackgroundSettings = Record<BackgroundTarget, { bgId: number | null; voile: number }>
 const TARGET_LABELS: Record<BackgroundTarget, string> = {
-  projection: 'Projection',
-  home: 'Accueil',
-  return: 'Pasteur',
-  returnHome: 'Accueil pasteur'
+  projection: 'proj.target.projection',
+  home: 'proj.target.home',
+  return: 'proj.target.return',
+  returnHome: 'proj.target.returnHome'
 }
 
 export default function ProjectionScreen({
   stage,
   live,
+  livePayload,
   onProjectionBackgroundChange,
+  onHomeBackgroundChange,
   onReturnBackgroundChange,
-  onReturnContentChange
+  onReturnContentChange,
+  onOpenTimers
 }: {
   stage: Stage
   live: Slide | null
+  livePayload?: ProjectionPayload | null
   onProjectionBackgroundChange?: (bg: ProjectionBackground) => void
+  onHomeBackgroundChange?: (bg: ProjectionBackground) => void
   onReturnBackgroundChange?: (bg: ProjectionBackground) => void
   onReturnContentChange?: (payload: ProjectionPayload | null) => void
+  onOpenTimers: () => void
 }): JSX.Element {
   const t = useT()
   const [fonds, setFonds] = useState<MediaItem[]>([])
@@ -39,9 +42,15 @@ export default function ProjectionScreen({
     return: { bgId: null, voile: 45 }
   })
   const [loaded, setLoaded] = useState(false)
+  const [error, setError] = useState<'load' | 'save' | null>(null)
+  const [retry, setRetry] = useState(0)
 
   useEffect(() => {
-    Promise.all([api.media.list('Tous'), api.settings.get()]).then(([media, appSettings]) => {
+    let active = true
+    setLoaded(false)
+    setError(null)
+    void Promise.all([api.media.list('Tous'), api.settings.get()]).then(([media, appSettings]) => {
+      if (!active) return
       setFonds(media.filter((x) => x.type === 'image' || x.type === 'video'))
       setSettings({
         projection: {
@@ -62,8 +71,9 @@ export default function ProjectionScreen({
         }
       })
       setLoaded(true)
-    })
-  }, [])
+    }).catch(() => { if (active) setError('load') })
+    return () => { active = false }
+  }, [retry])
 
   const current = settings[target]
   const bg = fonds.find((m) => m.id === current.bgId) ?? null
@@ -74,11 +84,14 @@ export default function ProjectionScreen({
       return: { defaultReturnBackgroundId: next.bgId, defaultReturnScrim: next.voile / 100 },
       returnHome: { defaultReturnHomeBackgroundId: next.bgId, defaultReturnHomeScrim: next.voile / 100 }
     }[nextTarget]
-    void api.settings.save(patch)
+    setError(null)
+    void api.settings.save(patch).catch(() => setError('save'))
   }
   const setTargetSettings = (patch: Partial<BackgroundSettings[BackgroundTarget]>): void => {
+    if (!loaded) return
     const next = { ...settings[target], ...patch }
     setSettings((s) => ({ ...s, [target]: { ...s[target], ...patch } }))
+    if (target === 'home') onHomeBackgroundChange?.(buildProjectionBackground(fonds, next.bgId, next.voile / 100))
     saveTargetSettings(target, next)
   }
 
@@ -98,49 +111,63 @@ export default function ProjectionScreen({
     return () => clearTimeout(id)
   }, [loaded, target, current.bgId, current.voile, fonds, onProjectionBackgroundChange, onReturnBackgroundChange])
 
-  const text = live?.text ?? DEFAULT_TEXT
-  const reference = live?.title ?? 'Jean 3:16 · LSG'
-  const tile = (payload: Parameters<Stage['go']>[0], slide: Slide): void => stage.go(payload, slide)
+  const text = live?.text ?? ''
+  const reference = live?.title ?? ''
+  const textPayload = livePayload === undefined
+    ? live && !live.media && text.trim() ? { kind: 'verse' as const, text, reference, verses: live.verses, emphasis: live.emphasis, emphasisColor: live.emphasisColor } : null
+    : livePayload && ['verse', 'song', 'text'].includes(livePayload.kind) ? livePayload : null
+  const hasContent = Boolean(textPayload)
   const homeSlide: Slide = { title: '', text: '' }
   const isHomeTarget = target === 'home' || target === 'returnHome'
   const isPastorTarget = target === 'return' || target === 'returnHome'
+  const tile = (payload: ProjectionPayload, slide: Slide): void => {
+    if (isPastorTarget) {
+      onReturnContentChange?.(payload)
+      void api.returnScreen.setContent(payload)
+    } else {
+      stage.go(payload, slide)
+    }
+  }
   const showHome = (): void => {
     const homeTarget: BackgroundTarget = isPastorTarget ? 'returnHome' : 'home'
     const home = settings[homeTarget]
     const background = buildProjectionBackground(fonds, home.bgId, home.voile / 100)
     const homePayload: ProjectionPayload = { kind: 'home', background }
-    if (isPastorTarget) {
-      onReturnContentChange?.(homePayload)
-      void api.returnScreen.setContent(homePayload)
-    } else {
-      stage.go(homePayload, homeSlide)
-    }
+    tile(homePayload, homeSlide)
   }
 
   return (
-    <div>
-      <div className="ch"><i className="ti ti-device-tv" /> {t('proj.title')}</div>
+    <div className="projection-workspace">
+      <div className="ch"><i aria-hidden="true" className="ti ti-device-tv" /> {t('proj.title')}</div>
+      {error && <div className="empty" role="alert">{t(error === 'load' ? 'proj.loadError' : 'proj.saveError')}{error === 'load' && <button type="button" className="btn" onClick={() => setRetry((value) => value + 1)}>{t('core.retry')}</button>}</div>}
 
       <div className="ptool">
+        <div className="projection-target-controls">
         <span className="lb" style={{ width: 'auto' }}>{t('proj.target')}</span>
-        <span className="seg" role="tablist" aria-label={t('proj.target')}>
-          <button className={target === 'projection' ? 'on' : ''} onClick={() => setTarget('projection')} type="button"><i className="ti ti-device-tv" /> {TARGET_LABELS.projection}</button>
-          <button className={target === 'home' ? 'on' : ''} onClick={() => setTarget('home')} type="button"><i className="ti ti-home" /> {TARGET_LABELS.home}</button>
-          <button className={target === 'return' ? 'on' : ''} onClick={() => setTarget('return')} type="button"><i className="ti ti-broadcast" /> {TARGET_LABELS.return}</button>
-          <button className={target === 'returnHome' ? 'on' : ''} onClick={() => setTarget('returnHome')} type="button"><i className="ti ti-home-signal" /> {TARGET_LABELS.returnHome}</button>
+        <span className="seg" role="group" aria-label={t('proj.target')}>
+          <button className={target === 'projection' ? 'on' : ''} onClick={() => setTarget('projection')} type="button"><i aria-hidden="true" className="ti ti-device-tv" /> {t(TARGET_LABELS.projection)}</button>
+          <button className={target === 'home' ? 'on' : ''} onClick={() => setTarget('home')} type="button"><i aria-hidden="true" className="ti ti-home" /> {t(TARGET_LABELS.home)}</button>
+          <button className={target === 'return' ? 'on' : ''} onClick={() => setTarget('return')} type="button"><i aria-hidden="true" className="ti ti-broadcast" /> {t(TARGET_LABELS.return)}</button>
+          <button className={target === 'returnHome' ? 'on' : ''} onClick={() => setTarget('returnHome')} type="button"><i aria-hidden="true" className="ti ti-home-signal" /> {t(TARGET_LABELS.returnHome)}</button>
         </span>
+        </div>
+        <div className="projection-scrim-controls">
         <span className="lb" style={{ width: 'auto' }}>{t('proj.scrim')}</span>
-        <input className="vvol" style={{ width: 160 }} type="range" min={0} max={100} step={5} value={current.voile} onChange={(e) => setTargetSettings({ voile: Number(e.target.value) })} title={t('proj.scrim')} />
+        <input className="vvol" disabled={!loaded} style={{ width: 160 }} type="range" min={0} max={100} step={5} value={current.voile} onChange={(e) => setTargetSettings({ voile: Number(e.target.value) })} title={t('proj.scrim')} />
         <span className="vttime">{current.voile} %</span>
-        <button className={`cp${current.bgId === null ? ' on' : ''}`} onClick={() => setTargetSettings({ bgId: null })}><i className="ti ti-ban" /> {t('proj.noBg')}</button>
+        </div>
+        <button disabled={!loaded} className={`cp${current.bgId === null ? ' on' : ''}`} onClick={() => setTargetSettings({ bgId: null })}><i aria-hidden="true" className="ti ti-ban" /> {t('proj.noBg')}</button>
       </div>
 
-      <div className="bgpick">
-        {fonds.length === 0 ? (
-          <div className="empty">Aucun fond. Importe des images ou vidéos dans l'onglet Médias.</div>
+      <div className="projection-layout">
+      <div className="bgpick" aria-label={t('set.defaultBackgrounds')}>
+        {!loaded ? (
+          !error && <div className="empty">{t('proj.loading')}</div>
+        ) : fonds.length === 0 ? (
+          <div className="empty">{t('proj.emptyMedia')}</div>
         ) : (
           fonds.map((m) => (
-            <button key={m.id} className={`bgtile${current.bgId === m.id ? ' on' : ''}`} onClick={() => setTargetSettings({ bgId: m.id })} title={m.title}>
+            <button key={m.id} className={`bgtile${current.bgId === m.id ? ' on' : ''}`} aria-pressed={current.bgId === m.id} onClick={() => setTargetSettings({ bgId: m.id })} title={m.title}>
               {m.type === 'video' ? (
                 <video src={m.src} poster={m.poster} muted preload="metadata" />
               ) : m.src ? (
@@ -148,13 +175,14 @@ export default function ProjectionScreen({
               ) : (
                 <span className="bgph" style={{ background: m.color }} />
               )}
-              {m.type === 'video' && <span className="bgvid"><i className="ti ti-video" /></span>}
+              {m.type === 'video' && <span className="bgvid"><i aria-hidden="true" className="ti ti-video" /></span>}
               <span className="bgname">{m.title}</span>
             </button>
           ))
         )}
       </div>
 
+      <div className="projection-preview-panel">
       <div className="pslide">
         {bg?.src ? (
           bg.type === 'video'
@@ -165,35 +193,46 @@ export default function ProjectionScreen({
         {!isHomeTarget && (
           <>
             <div className="pc">
-              <div className="big">{text}</div>
-              <div className="sm">{reference.toUpperCase()}</div>
+              {hasContent ? (
+                <>
+                  <div className="big">{text}</div>
+                  <div className="sm">{reference.toUpperCase()}</div>
+                </>
+              ) : (
+                <div className="projection-empty-content" role="status">
+                  <i className="ti ti-layout-empty" aria-hidden="true" />
+                  <strong>{t('proj.noContent')}</strong>
+                  <span>{t('proj.selectContentHint')}</span>
+                </div>
+              )}
             </div>
-            <div className="lg">Église</div>
+            {hasContent && <div className="lg">{t('proj.church')}</div>}
           </>
         )}
       </div>
 
       <div className="acts" style={{ marginTop: 12 }}>
-        <button className="btn primary icon-only" title={t('proj.projectText')} aria-label={t('proj.projectText')} onClick={() => stage.go({ kind: 'verse', text, reference }, { title: reference, text })}><i className="ti ti-device-tv" /></button>
-        <span className="hint" style={{ alignSelf: 'center' }}>{isHomeTarget ? 'Réglage dédié à l’accueil sans texte.' : target === 'projection' ? t('proj.applyMainHint') : t('proj.applyPastorHint')}</span>
+        <button className="btn primary" title={t('proj.projectText')} aria-label={t('proj.projectText')} disabled={!hasContent || isHomeTarget} onClick={() => { if (textPayload && live) tile(textPayload, live) }}><i aria-hidden="true" className="ti ti-device-tv" /> {t('proj.projectText')}</button>
+        <span className="hint" style={{ alignSelf: 'center' }}>{isHomeTarget ? t('proj.homeHint') : target === 'projection' ? t('proj.applyMainHint') : t('proj.applyPastorHint')}</span>
       </div>
 
       <div className="qtiles">
-        <div className="qtile" style={{ background: 'radial-gradient(120% 100% at 30% 0%, #23436b, #0e1f38)' }}
+        <button type="button" disabled={!loaded} className="qtile qtile-home"
           onClick={showHome}>
-          <i className="ti ti-home" style={{ fontSize: 20 }} /><span className="qs">{isPastorTarget ? 'Accueil pasteur' : 'Accueil assemblée'} · sans texte</span>
-        </div>
-        <div className="qtile" style={{ background: '#2a2433' }}
-          onClick={() => tile({ kind: 'timer', text: '09:58', label: 'Compte à rebours' }, { title: 'Compte à rebours', text: '09:58' })}>
-          <span style={{ fontFamily: 'var(--mono)', fontSize: 18 }}>09:58</span><span className="qs">Compte à rebours</span>
-        </div>
-        <div className="qtile" style={{ background: '#000' }}
-          onClick={() => tile({ kind: 'black' }, { title: 'Écran noir', text: '' })}>
-          <i className="ti ti-square-x" style={{ fontSize: 20, opacity: 0.5 }} /><span className="qs" style={{ opacity: 0.5 }}>Écran noir</span>
-        </div>
+          <i aria-hidden="true" className="ti ti-home" style={{ fontSize: 20 }} /><span className="qs">{t(isPastorTarget ? 'proj.homePastor' : 'proj.homeRoom')}</span>
+        </button>
+        <button type="button" className="qtile qtile-timer" onClick={onOpenTimers}>
+          <i aria-hidden="true" className="ti ti-hourglass" style={{ fontSize: 20 }} /><span className="qs">{t('proj.configureCountdown')}</span>
+        </button>
+        <button type="button" className="qtile qtile-black"
+          onClick={() => tile({ kind: 'black' }, { title: t('proj.black'), text: '' })}>
+          <i aria-hidden="true" className="ti ti-square-x" style={{ fontSize: 20 }} /><span className="qs">{t('proj.black')}</span>
+        </button>
       </div>
 
-      <p className="pcap">Le <strong style={{ color: 'var(--muted)', fontWeight: 500 }}>fond d'image</strong> et le <strong style={{ color: 'var(--muted)', fontWeight: 500 }}>voile de lisibilité</strong> sont une couche d'affichage (REQ-DISP-001/002) : ils n'altèrent jamais le texte source.</p>
+      <p className="pcap">{t('proj.backgroundHint')}</p>
+      </div>
+      </div>
     </div>
   )
 }

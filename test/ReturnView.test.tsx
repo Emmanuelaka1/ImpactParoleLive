@@ -84,4 +84,43 @@ describe('ReturnView', () => {
     expect(container.querySelector('.ridle')).toBeNull()
     expect(container.textContent).not.toContain('En attente')
   })
+
+  it('masque fond et décompteur en écran noir, puis retrouve leur état courant', () => {
+    const { container } = render(<ReturnView />)
+    act(() => {
+      h.returnBackground?.({ src: 'media://pastor', mediaType: 'image', scrim: 0.4 })
+      h.returnTimer?.({ text: '10:00', label: 'Prédication' })
+      h.returnContent?.({ kind: 'black' })
+    })
+    expect(container.querySelector('.rscreen.black')).toHaveStyle({ background: '#000' })
+    expect(container.querySelector('.rbg')).toBeNull()
+    expect(container.querySelector('.rclock')).toBeNull()
+    act(() => {
+      h.returnTimer?.({ text: '09:58', label: 'Prédication' })
+      h.returnContent?.({ kind: 'text', text: 'Reprise' })
+    })
+    expect(container.querySelector('.rbg')).toHaveAttribute('src', 'media://pastor')
+    expect(container.querySelector('.rtimer-v')).toHaveTextContent('09:58')
+    expect(container.querySelector('.rtext')).toHaveTextContent('Reprise')
+  })
+
+  it('retrouve la page chant dédiée et son décompteur après un écran noir', () => {
+    const { container } = render(<ReturnView />)
+    act(() => {
+      h.projectionUpdate?.({ kind: 'song', title: 'Chant assemblée', text: 'Première page' })
+      h.returnContent?.({ kind: 'black' })
+      h.returnTimer?.({ text: '04:30', label: 'Chant' })
+    })
+    expect(container.querySelector('.rtext')).toBeNull()
+    act(() => {
+      h.returnContent?.({
+        kind: 'song', title: 'Chant pasteur · Strophe 2 · 2/3',
+        text: 'Grâce et paix\nSur tous nos chemins\nNous marchons ensemble', emphasis: ['0:0']
+      })
+    })
+    expect(container.querySelector('.rtext')?.textContent).toBe('Grâce et paix\nSur tous nos chemins\nNous marchons ensemble')
+    expect(container.querySelector('.rtext .hl')).toHaveTextContent('Grâce')
+    expect(container.querySelector('.rref')).toHaveTextContent('Chant pasteur · Strophe 2 · 2/3')
+    expect(container.querySelector('.rtimer-v')).toHaveTextContent('04:30')
+  })
 })

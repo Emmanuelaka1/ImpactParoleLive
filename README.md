@@ -1,7 +1,9 @@
 # ImpactParoleLive
 
 Application desktop de projection biblique, chants et médias pour église.
-**Version actuelle :** `2.0.0-alpha.5` — Text to Speech local avec modèles vocaux audio, ElevenLabs optionnel et historique.
+**Version actuelle :** `2.0.0-alpha.5` — régie, modèles de déroulé, atelier visuels persistant et Text to Speech local.
+**Revue fonctionnelle :** 20 octobre 2026 — voir la [passe par module et ses limites](docs/livrables/12-revue-fonctionnelle.md), le [bilan vérifié](docs/livrables/01-rapport-couverture-objectifs.md) et le [suivi des actions](SUIVI_ACTIONS.md).
+**Design des 13 menus :** navigation, formulaires et actions harmonisés, avec dispositions compactes et thèmes clair/contrasté contrôlés. Voir les [changements et validations](docs/design-regie.md).
 **Stack V2 :** Electron + React + TypeScript (electron-vite) · SQLite via **`node:sqlite`** (module intégré à Node/Electron — **aucune compilation native**) · thème « Studio ».
 Les icônes de l'interface sont embarquées dans l'application et restent disponibles hors ligne.
 Cadrage complet : [docs/cahier_des_charges_ImpactParoleLive.md](docs/cahier_des_charges_ImpactParoleLive.md).
@@ -25,8 +27,75 @@ npm run dev          # lance l'app (fenêtre opérateur + fenêtre projection)
 Au premier lancement, la base est créée dans le dossier *userData* de l'app à partir de
 `db/schema_v1.sql` + `db/seed_v1.sql` (+ `db/seed_dev_verses.sql` pour quelques versets de démo).
 
-Essai rapide : taper `Jean 3:16` ou un mot-clé (`amour`, `paix`, `berger`) → **Projeter** →
-le verset s'affiche sur la fenêtre de projection. `Écran noir` / `Écran vide` / `Masquer` testent le transport.
+Essai rapide : taper `Jean 3:16` en mode Référence, puis **Projeter**.
+Pour un mot ou une expression, basculer en **Mots-clés** puis saisir `amour`, `foi`,
+`car dieu` ou `Dieu a tant aimé`. Un mot d'au moins **deux caractères** suffit ;
+les résultats conservent leur score de pertinence. `Écran noir` / `Écran vide` /
+`Masquer` testent le transport.
+
+Dans **Déroulé**, **Dupliquer le déroulé** crée une copie complète indépendante.
+Le panneau **Modèles** enregistre une copie nommée du programme ; **Créer un déroulé**
+depuis un modèle prépare un nouveau culte sans écraser l'original. Le choix du
+déroulé courant et les modèles sont conservés dans SQLite. Voir les
+[parcours de régie](docs/guide-mise-en-route.md#43-médias-et-déroulé).
+
+### Chants et accueil assemblée
+
+Dans **Chants**, une **ligne vide sépare les strophes** ; un simple retour à la
+ligne reste dans la même strophe. Un paragraphe suivi d'une ligne vide puis d'une
+liste produit donc deux strophes. Les anciennes sections sont séparées à la lecture,
+sans migration automatique ; **Enregistrer** persiste le découpage.
+
+Les brouillons de chants sont retrouvés après un changement d'onglet, tant que
+la fenêtre opérateur reste ouverte **sans rechargement**. Enregistrer reste requis
+avant de fermer ; une version modifiée ou supprimée entre-temps est protégée et
+peut être conservée via **Enregistrer une copie**.
+
+Les longues strophes s'affichent sur plusieurs pages, avec six lignes visuelles
+estimées par page et un ajustement de taille en sortie. Les boutons de transport
+et **PageUp/PageDown** les parcourent ; la strophe entière reste enregistrée et
+ajoutée au déroulé. Voir le [lot Chants ACT-121 et ses limites](docs/livrables/13-chants-brouillons-pagination.md).
+
+Le bouton maison, le raccourci **H** et la vignette d'accueil utilisent tous le fond
+et le voile définis pour la cible **Accueil**, sans texte. Voir le
+[guide de régie](docs/guide-mise-en-route.md).
+
+Après une modification, une instance ouverte depuis le build `out/` doit être
+fermée puis relancée pour charger le nouveau build. Enregistrer le brouillon avant
+de fermer. `npm run dev` fournit le rechargement de développement.
+
+### Atelier visuels et vignettes vidéo
+
+**IA Visuels** propose une à quatre variantes, jusqu'à quatre images de référence
+avec rôle, retouche d'une image existante et historique conservé après relance.
+Trois **Modèles de description** préparent un accueil, un fond de prédication ou
+une annonce ; leur application est explicite et réversible, sans génération automatique.
+L'éditeur local ajoute texte et logo, règle leur position, la taille, l'opacité
+et le cadrage, puis enregistre une copie PNG sans remplacer l'original.
+Sans OpenAI, les créations graphiques locales et la composition restent disponibles.
+Voir le [guide de l'atelier](docs/livrables/11-atelier-visuels.md).
+
+Les vidéos importées reçoivent une vignette persistante produite par Chromium,
+sans installation de FFmpeg. Une vidéo ancienne est rattrapée lors de l'ouverture
+de la médiathèque ; les fichiers absents et codecs non décodables gardent un repli.
+
+`npm run bench:electron` mesure les parcours dans le vrai Electron avec un profil
+temporaire. `npm run test:packaged` contrôle l'exécutable Windows construit par
+`npm run dist:portable` (ZIP) ou `npm run dist:unsigned` (NSIS), ses ressources et la persistance après redémarrage.
+
+Le ZIP du 19 octobre a une **intégrité vérifiée**, mais son exécutable final
+est bloqué par Device Guard avant Electron. Les améliorations du 20 octobre
+sont disponibles dans le build de développement, sans nouveau paquet.
+NSIS et la signature restent à finaliser. Résultats, empreinte et limites dans le
+[guide de packaging](docs/livrables/06-packaging-distribution.md).
+
+`npm run bench:startup` mesure le démarrage sans débogueur dans un profil de test.
+La comparaison de deux builds, les résultats et les limites sont décrits dans le
+[guide de performance](docs/livrables/07-performance-preflight.md).
+L'optimisation du 19 octobre réduit le premier import des 14 Bibles de 65,30 à
+41,62 s sur ce poste (un profil neuf par build). Sur dix ouvertures par build avec une base déjà initialisée,
+le p95 passe de 9,60 à 8,09 s ; la cible de 5 s reste à atteindre. Les écrans
+secondaires se chargent à leur ouverture, avec nouvelle tentative en cas d'erreur.
 
 ### Activer les fonctions IA OpenAI
 
@@ -165,7 +234,7 @@ src/
     index.ts     Fenêtres opérateur + projection, multi-écran, IPC
     db.ts        SQLite : init schéma, recherche référence + FTS5
   preload/       Pont contextBridge (window.api), typé
-  renderer/      React + Vite (2 pages : opérateur, projection)
+  renderer/      React + Vite (opérateur, projection, retour pasteur)
     src/operator/App.tsx       Console opérateur (recherche → projection)
     src/projection/Projection.tsx  Sortie assemblée (verset, écran noir/vide…)
     src/styles/studio.css      Design system « Studio »
@@ -177,13 +246,21 @@ docs/            Cahier des charges
 
 ## État
 
-**Socle V1 livré ; V2 en cours** (un composant par écran, `src/renderer/src/operator/screens/`) :
+**Socle V1 fonctionnel ; V2 en cours**, sans clôture de toutes les exigences (un composant par écran, `src/renderer/src/operator/screens/`) :
 Bible (recherche référence + FTS5 → projection), Chants (sections projetables), Médias (médiathèque),
 Déroulé (éditeur réordonnançable), Minuteurs (compte à rebours fonctionnel), Paramètres, et la
 fenêtre de projection (verset avec fond/voile/emphase, image, minuteur, chant, écran noir/vide).
-Typecheck + build OK ; **app lancée avec succès** (`npm run dev`, Electron 41 / Node 24). En Electron les
+Lot Bible/modèles de déroulé validé le **19 octobre 2026** : typage, build,
+**299 tests / 47 fichiers**, parcours Electron et **31 scénarios visuels** avec
+références revues. Portée et résultats détaillés dans le
+[rapport](docs/livrables/01-rapport-couverture-objectifs.md#validation-du-lot-bible-et-modèles-de-déroulé). En Electron les
 données viennent de SQLite (`node:sqlite`, **sans build natif**) ; au navigateur, un **mock**
 (`src/renderer/src/lib/api.ts`) fournit des données de démo. Périmètre : §23.1 du cahier des charges.
 Les **7 Bibles du domaine public sont embarquées et auto-importées** au premier lancement. Les parties IA
 branchées sur `OPENAI_API_KEY` couvrent maintenant la génération d'images et la transcription d'extraits audio,
 avec validation humaine avant toute projection.
+
+Le lot du 19 octobre clôture BL-042 et BL-045 : recherches Bible courtes et
+modèles/copies de déroulé complet. La recette multi-écran sur site, les performances de bout en bout et
+l'installation sur machine vierge restent à consigner. Le
+[backlog](docs/livrables/03-backlog-cloture-v2-v3.md) précise les suites.

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react'
+import type { MediaItem } from '@shared/types'
 
 // Fixture définie via vi.hoisted (la factory vi.mock est hoistée au-dessus des imports).
 const { VIDEO } = vi.hoisted(() => ({
@@ -13,6 +14,7 @@ vi.mock('@/lib/api', () => ({
     media: {
       list: vi.fn().mockResolvedValue([VIDEO]),
       import: vi.fn().mockResolvedValue([]),
+      generatePoster: vi.fn().mockResolvedValue({ ...VIDEO, poster: 'media://poster/1', posterStatus: 'ready' }),
       update: vi.fn().mockResolvedValue(VIDEO),
       remove: vi.fn().mockResolvedValue(true)
     },
@@ -30,7 +32,67 @@ const mediaRemove = api.media.remove as ReturnType<typeof vi.fn>
 const fakeStage = (): Stage => ({ preview: vi.fn(), go: vi.fn(), loadForEdit: vi.fn() })
 const liveOfVideo = (): Slide => ({ title: '', text: 'Clip', media: { src: 'media://m/1', type: 'video' } })
 
-beforeEach(() => vi.clearAllMocks())
+beforeEach(() => {
+  vi.clearAllMocks()
+  mediaList.mockResolvedValue([VIDEO])
+  vi.mocked(api.media.import).mockResolvedValue([])
+  vi.mocked(api.media.update).mockResolvedValue(VIDEO)
+  mediaRemove.mockResolvedValue(true)
+  vi.mocked(api.media.generatePoster).mockResolvedValue({ ...VIDEO, poster: 'media://poster/1', posterStatus: 'ready' })
+})
+
+describe('MediasScreen — vignettes vidéo', () => {
+  it('rattrape une ancienne vidéo avec une image persistante sans monter de lecteur dans la grille', async () => {
+    const { container } = render(<MediasScreen stage={fakeStage()} />)
+    const tile = await screen.findByTitle('Clip')
+    await waitFor(() => expect(tile.querySelector('img')).toHaveAttribute('src', 'media://poster/1'))
+    expect(api.media.generatePoster).toHaveBeenCalledWith(1, false)
+    expect(container.querySelectorAll('.mgrid video')).toHaveLength(0)
+    fireEvent.click(tile)
+    expect(container.querySelectorAll('video')).toHaveLength(1)
+    expect(container.querySelector('.mpreview video')).toHaveAttribute('preload', 'metadata')
+  })
+
+  it('réutilise les posters fournis et affiche un repli si une image en cache ne se charge pas', async () => {
+    mediaList.mockResolvedValue([{ ...VIDEO, poster: 'media://poster/1', posterStatus: 'ready' }])
+    render(<MediasScreen stage={fakeStage()} />)
+    const tile = await screen.findByTitle('Clip')
+    expect(api.media.generatePoster).not.toHaveBeenCalled()
+    fireEvent.error(tile.querySelector('img')!)
+    expect(tile.querySelector('img')).toBeNull()
+    expect(tile.querySelector('video')).toBeNull()
+    fireEvent.click(tile)
+    fireEvent.click(screen.getByRole('button', { name: 'Réessayer la vignette' }))
+    await waitFor(() => expect(api.media.generatePoster).toHaveBeenCalledWith(1, true))
+    await waitFor(() => expect(tile.querySelector('img')).toHaveAttribute('src', 'media://poster/1'))
+  })
+
+  it('sérialise le rattrapage et conserve le repli après erreur sans boucle de tentatives', async () => {
+    let finish!: (item: MediaItem) => void
+    vi.mocked(api.media.generatePoster)
+      .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+      .mockRejectedValueOnce(new Error('codec unavailable'))
+    mediaList.mockResolvedValue([VIDEO, { ...VIDEO, id: 3, title: 'Autre vidéo', src: 'media://m/3' }])
+    render(<MediasScreen stage={fakeStage()} />)
+    await screen.findByTitle('Clip')
+    await waitFor(() => expect(api.media.generatePoster).toHaveBeenCalledTimes(1))
+    await act(async () => finish({ ...VIDEO, poster: 'media://poster/1', posterStatus: 'ready' }))
+    await waitFor(() => expect(api.media.generatePoster).toHaveBeenCalledTimes(2))
+    fireEvent.click(screen.getByTitle('Autre vidéo'))
+    expect(await screen.findByRole('button', { name: 'Réessayer la vignette' })).toBeInTheDocument()
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'autre' } })
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: '' } })
+    expect(api.media.generatePoster).toHaveBeenCalledTimes(2)
+  })
+
+  it('ne tente pas de décoder une vidéo sans fichier ou déjà marquée indisponible', async () => {
+    mediaList.mockResolvedValue([{ ...VIDEO, src: undefined }, { ...VIDEO, id: 3, title: 'Codec absent', posterStatus: 'unavailable' }])
+    const { container } = render(<MediasScreen stage={fakeStage()} />)
+    await screen.findByTitle('Codec absent')
+    expect(api.media.generatePoster).not.toHaveBeenCalled()
+    expect(container.querySelectorAll('.mgrid video')).toHaveLength(0)
+  })
+})
 
 describe('MediasScreen — pilotage vidéo', () => {
   it("n'arme pas le pilotage quand la vidéo n'est pas projetée", async () => {
@@ -91,6 +153,107 @@ describe('MediasScreen — pilotage vidéo', () => {
 
     await waitFor(() => expect(mediaRemove).toHaveBeenCalledWith(1))
     expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Clip'))
+    confirm.mockRestore()
+  })
+})
+
+describe('MediasScreen — recherche et fiabilité', () => {
+  const IMAGE: MediaItem = { id: 2, type: 'image', title: 'Été en fête', category: 'Fonds', color: '#123', tags: ['prière', 'louange'], src: 'media://m/2' }
+
+  it('combine catégorie, titre et tags sans accents et conserve le média sélectionné', async () => {
+    mediaList.mockResolvedValue([VIDEO, IMAGE])
+    const { container } = render(<MediasScreen stage={fakeStage()} />)
+    fireEvent.click(await screen.findByTitle('Clip'))
+    const video = container.querySelector('.mpreview video')
+    const search = screen.getByRole('searchbox', { name: /Rechercher/ })
+    fireEvent.change(search, { target: { value: 'ETE priere' } })
+    expect(screen.getByTitle('Été en fête')).toBeInTheDocument()
+    expect(screen.queryByTitle('Clip')).not.toBeInTheDocument()
+    expect(container.querySelector('.mpreview video')).toBe(video)
+    fireEvent.click(screen.getByRole('button', { name: 'Vidéos', exact: true }))
+    expect(screen.getByText('Aucun média ne correspond aux filtres.')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Réinitialiser les filtres' }))
+    expect(screen.getByTitle('Clip')).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByTitle('Été en fête')).toBeInTheDocument()
+    expect(mediaList).toHaveBeenCalledTimes(1)
+  })
+
+  it('permet de réessayer un chargement qui a échoué', async () => {
+    mediaList.mockRejectedValueOnce(new Error('offline'))
+    render(<MediasScreen stage={fakeStage()} />)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Impossible de charger la médiathèque')
+    mediaList.mockResolvedValue([VIDEO])
+    fireEvent.click(screen.getByRole('button', { name: 'Réessayer' }))
+    expect(await screen.findByTitle('Clip')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('rend visible le média importé et bloque les imports simultanés', async () => {
+    let finishImport!: (items: MediaItem[]) => void
+    vi.mocked(api.media.import).mockImplementationOnce(() => new Promise((resolve) => { finishImport = resolve }))
+    const { container } = render(<MediasScreen stage={fakeStage()} />)
+    await screen.findByTitle('Clip')
+    fireEvent.click(screen.getByRole('button', { name: 'Annonces', exact: true }))
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'absent' } })
+    fireEvent.click(screen.getAllByRole('button', { name: /Importer/ })[0])
+    expect(screen.getAllByRole('button', { name: /Importer/ }).every((button) => button.hasAttribute('disabled'))).toBe(true)
+    mediaList.mockResolvedValue([VIDEO, IMAGE])
+    await act(async () => { finishImport([IMAGE]) })
+    expect(await screen.findByTitle('Été en fête')).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('searchbox')).toHaveValue('')
+    expect(container.querySelector('.mpreview img')).toHaveAttribute('src', IMAGE.src)
+    expect(api.media.import).toHaveBeenCalledTimes(1)
+  })
+
+  it('conserve la sélection et le direct si la suppression échoue', async () => {
+    const stage = fakeStage()
+    mediaRemove.mockResolvedValueOnce(false)
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    render(<MediasScreen stage={stage} live={liveOfVideo()} />)
+    fireEvent.click(await screen.findByTitle('Clip'))
+    fireEvent.click(screen.getByTitle('Supprimer Clip'))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Le média n’a pas pu être supprimé')
+    expect(screen.getByTitle('Clip')).toHaveAttribute('aria-pressed', 'true')
+    expect(stage.go).not.toHaveBeenCalled()
+    confirm.mockRestore()
+  })
+
+  it('signale une erreur de métadonnées et garde la catégorie précédente', async () => {
+    vi.mocked(api.media.update).mockRejectedValueOnce(new Error('write failed'))
+    render(<MediasScreen stage={fakeStage()} />)
+    fireEvent.click(await screen.findByTitle('Clip'))
+    fireEvent.change(screen.getByRole('combobox', { name: 'Catégorie' }), { target: { value: 'Fonds' } })
+    expect(await screen.findByRole('alert')).toHaveTextContent('Les métadonnées n’ont pas pu être enregistrées')
+    expect(screen.getByRole('combobox', { name: 'Catégorie' })).toHaveValue('Vidéos')
+  })
+
+  it('remet le transport à zéro lorsqu’on sélectionne une autre vidéo', async () => {
+    mediaList.mockResolvedValue([VIDEO, { ...VIDEO, id: 3, title: 'Autre clip', src: 'media://m/3' }])
+    const { container } = render(<MediasScreen stage={fakeStage()} />)
+    fireEvent.click(await screen.findByTitle('Clip'))
+    const first = container.querySelector('.mpreview video') as HTMLVideoElement
+    Object.defineProperty(first, 'duration', { configurable: true, value: 100 })
+    first.currentTime = 45
+    fireEvent.loadedMetadata(first)
+    fireEvent.timeUpdate(first)
+    fireEvent.play(first)
+    expect(screen.getByTitle('Position de lecture')).toHaveValue('45')
+    fireEvent.click(screen.getByTitle('Autre clip'))
+    expect(container.querySelector('.mpreview video')).not.toBe(first)
+    expect(screen.getByTitle('Position de lecture')).toHaveValue('0')
+    expect(screen.getByTitle('Position de lecture')).toBeDisabled()
+    expect(screen.getByTitle('Lecture')).toBeInTheDocument()
+  })
+
+  it('ne masque pas la projection quand un média sans fichier est supprimé', async () => {
+    const stage = fakeStage()
+    mediaList.mockResolvedValueOnce([{ ...IMAGE, src: undefined }]).mockResolvedValueOnce([])
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    render(<MediasScreen stage={stage} live={null} />)
+    fireEvent.click(await screen.findByTitle('Été en fête'))
+    fireEvent.click(screen.getByTitle('Supprimer Été en fête'))
+    await waitFor(() => expect(mediaRemove).toHaveBeenCalledWith(2))
+    expect(stage.go).not.toHaveBeenCalled()
     confirm.mockRestore()
   })
 })

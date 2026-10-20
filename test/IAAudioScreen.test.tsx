@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { Stage } from '@/operator/stage'
 
 const h = vi.hoisted(() => ({
@@ -52,7 +52,9 @@ class NetworkSpeechRecognition {
 }
 
 class FakeMediaRecorder {
+  static instances: FakeMediaRecorder[] = []
   static isTypeSupported(): boolean { return true }
+  constructor() { FakeMediaRecorder.instances.push(this) }
   state: RecordingState = 'inactive'
   mimeType = 'audio/webm'
   ondataavailable: ((event: BlobEvent) => void) | null = null
@@ -64,6 +66,7 @@ class FakeMediaRecorder {
 describe('IAAudioScreen', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    FakeMediaRecorder.instances = []
     h.status.mockResolvedValue({
       configured: true,
       textModel: 'gpt-5.6-terra',
@@ -200,5 +203,103 @@ describe('IAAudioScreen', () => {
     expect(h.connectRealtime).toHaveBeenCalledOnce()
     expect(await screen.findByText(/Transcription continue active/)).toHaveTextContent('gpt-realtime-whisper')
     expect(screen.getByRole('button', { name: 'Arrêter le direct' })).toBeVisible()
+  })
+
+  it.each(['Enregistrer OpenAI', 'Tester'])('ferme le micro autorisé tardivement après avoir quitté %s', async (button) => {
+    let resolve!: (stream: MediaStream) => void
+    const stop = vi.fn()
+    h.getUserMedia.mockReturnValueOnce(new Promise((done) => { resolve = done }))
+    const { default: IAAudioScreen } = await import('@/operator/screens/IAAudioScreen')
+    const stage: Stage = { preview: vi.fn(), go: vi.fn(), loadForEdit: vi.fn() }
+    const view = render(<IAAudioScreen stage={stage} />)
+    await screen.findByRole('button', { name: 'Enregistrer OpenAI' })
+    fireEvent.click(screen.getByRole('button', { name: button, exact: true }))
+    expect(h.getUserMedia).toHaveBeenCalledOnce()
+    view.unmount()
+
+    await act(async () => resolve({ getTracks: () => [{ stop }] } as unknown as MediaStream))
+    expect(stop).toHaveBeenCalledOnce()
+    expect(h.mediaRecorderStart).not.toHaveBeenCalled()
+    expect(h.transcribeAudio).not.toHaveBeenCalled()
+    expect(window.requestAnimationFrame).not.toHaveBeenCalled()
+  })
+
+  it('empêche deux ouvertures micro simultanées pendant la demande d’autorisation', async () => {
+    let resolve!: (stream: MediaStream) => void
+    const stop = vi.fn()
+    h.getUserMedia.mockReturnValueOnce(new Promise((done) => { resolve = done }))
+    const { default: IAAudioScreen } = await import('@/operator/screens/IAAudioScreen')
+    const stage: Stage = { preview: vi.fn(), go: vi.fn(), loadForEdit: vi.fn() }
+    const view = render(<IAAudioScreen stage={stage} />)
+    const record = await screen.findByRole('button', { name: 'Enregistrer OpenAI' })
+    fireEvent.click(record)
+    fireEvent.click(record)
+    fireEvent.click(screen.getByRole('button', { name: 'Direct Realtime' }))
+    expect(record).toBeDisabled()
+    expect(h.getUserMedia).toHaveBeenCalledOnce()
+
+    await act(async () => resolve({ getTracks: () => [{ stop }] } as unknown as MediaStream))
+    expect(h.mediaRecorderStart).toHaveBeenCalledOnce()
+    view.unmount()
+    expect(stop).toHaveBeenCalledOnce()
+  })
+
+  it('arrête une capture active au démontage sans envoyer ses données au cloud', async () => {
+    const stop = vi.fn()
+    h.getUserMedia.mockResolvedValueOnce({ getTracks: () => [{ stop }] })
+    const { default: IAAudioScreen } = await import('@/operator/screens/IAAudioScreen')
+    const stage: Stage = { preview: vi.fn(), go: vi.fn(), loadForEdit: vi.fn() }
+    const view = render(<IAAudioScreen stage={stage} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Enregistrer OpenAI' }))
+    await screen.findByRole('button', { name: 'Arrêter OpenAI' })
+    const recorder = FakeMediaRecorder.instances[0]
+    recorder.ondataavailable?.({ data: new Blob(['recorded-audio'], { type: 'audio/webm' }) } as BlobEvent)
+
+    const encode = vi.spyOn(FileReader.prototype, 'readAsDataURL')
+    try {
+      view.unmount()
+      await act(async () => { await Promise.resolve() })
+      expect(recorder.state).toBe('inactive')
+      expect(stop).toHaveBeenCalledOnce()
+      expect(encode).not.toHaveBeenCalled()
+      expect(h.transcribeAudio).not.toHaveBeenCalled()
+    } finally { encode.mockRestore() }
+  })
+
+  it('transcrit encore la capture lorsque l’opérateur appuie sur Arrêter OpenAI', async () => {
+    const stop = vi.fn()
+    h.getUserMedia.mockResolvedValueOnce({ getTracks: () => [{ stop }] })
+    h.transcribeAudio.mockResolvedValueOnce({ text: 'Jean 3:16', model: 'test' })
+    const { default: IAAudioScreen } = await import('@/operator/screens/IAAudioScreen')
+    const stage: Stage = { preview: vi.fn(), go: vi.fn(), loadForEdit: vi.fn() }
+    render(<IAAudioScreen stage={stage} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Enregistrer OpenAI' }))
+    const stopButton = await screen.findByRole('button', { name: 'Arrêter OpenAI' })
+    FakeMediaRecorder.instances[0].ondataavailable?.({ data: new Blob(['recorded-audio'], { type: 'audio/webm' }) } as BlobEvent)
+
+    fireEvent.click(stopButton)
+    await waitFor(() => expect(h.transcribeAudio).toHaveBeenCalledWith({
+      audioBase64: 'cmVjb3JkZWQtYXVkaW8=', mimeType: 'audio/webm'
+    }))
+    expect(screen.getByRole('textbox')).toHaveValue('Jean 3:16')
+    expect(stop).toHaveBeenCalledOnce()
+  })
+
+  it('libère le micro si la construction du vumètre échoue', async () => {
+    const stop = vi.fn()
+    h.getUserMedia.mockResolvedValueOnce({ getTracks: () => [{ stop }] })
+    Object.defineProperty(window, 'AudioContext', {
+      configurable: true,
+      value: class { constructor() { throw new Error('AudioContext indisponible') } }
+    })
+    const { default: IAAudioScreen } = await import('@/operator/screens/IAAudioScreen')
+    const stage: Stage = { preview: vi.fn(), go: vi.fn(), loadForEdit: vi.fn() }
+    render(<IAAudioScreen stage={stage} />)
+    await screen.findByRole('button', { name: 'Enregistrer OpenAI' })
+    fireEvent.click(screen.getByRole('button', { name: 'Tester', exact: true }))
+
+    expect(await screen.findByText('AudioContext indisponible')).toBeVisible()
+    expect(stop).toHaveBeenCalledOnce()
+    expect(h.transcribeAudio).not.toHaveBeenCalled()
   })
 })

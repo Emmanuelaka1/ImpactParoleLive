@@ -10,6 +10,7 @@ import type {
   VisualRatio
 } from '../shared/types'
 import { MAX_AI_TTS_TEXT_CHARACTERS } from '../shared/tts'
+import { validateImageRequest } from '../shared/imageStudio'
 
 const API_BASE = (process.env.OPENAI_BASE_URL ?? 'https://api.openai.com/v1').replace(/\/+$/, '')
 const TEXT_MODEL = process.env.OPENAI_TEXT_MODEL ?? 'gpt-5.6-terra'
@@ -17,7 +18,7 @@ const IMAGE_MODEL = process.env.OPENAI_IMAGE_MODEL ?? 'gpt-image-1-mini'
 const TRANSCRIPTION_MODEL = process.env.OPENAI_TRANSCRIBE_MODEL ?? 'gpt-4o-transcribe'
 const REALTIME_TRANSCRIPTION_MODEL = process.env.OPENAI_REALTIME_TRANSCRIBE_MODEL ?? 'gpt-realtime-whisper'
 
-interface OpenAIImageData {
+export interface OpenAIImageData {
   bytes: Buffer
   ext: 'png' | 'webp' | 'jpeg'
   mimeType: string
@@ -219,29 +220,53 @@ export async function enhanceTtsText(req: AiTtsEnhanceRequest): Promise<AiTtsEnh
 }
 
 export async function generateOpenAIImage(req: AiImageRequest): Promise<OpenAIImageData> {
-  const outputFormat: 'png' = 'png'
-  const response = await postJson<ImageGenerationResponse>('/images/generations', {
+  return (await generateOpenAIImages({ ...req, count: 1 }))[0]
+}
+
+export interface OpenAIImageInput { bytes: Uint8Array; mimeType: string; name: string; role: 'style' | 'color' | 'base' }
+
+export async function generateOpenAIImages(request: AiImageRequest, inputs: OpenAIImageInput[] = []): Promise<OpenAIImageData[]> {
+  const req = validateImageRequest(request)
+  if ((req.inputs?.length ?? 0) !== inputs.length) throw new Error('Une image de référence est indisponible.')
+  const prompt = [imagePrompt(req), ...inputs.map((input, index) => `Image ${index + 1} : ${input.role === 'base' ? 'image à retoucher selon la demande ; conserver les éléments non concernés' : input.role === 'color' ? 'référence de palette de couleurs' : 'référence de style et de composition'}.`)].join(' ')
+  const params = {
     model: IMAGE_MODEL,
-    prompt: imagePrompt(req),
+    prompt,
     size: sizeForRatio(req.ratio),
     quality: req.quality ?? 'medium',
-    output_format: outputFormat,
-    n: 1
-  })
-
-  const first = response.data?.[0]
-  const b64 = first?.b64_json
-  if (!b64) throw new Error("OpenAI n'a pas renvoyé d'image encodée.")
-
-  return {
-    bytes: Buffer.from(b64, 'base64'),
-    ext: response.output_format ?? outputFormat,
-    mimeType: `image/${response.output_format ?? outputFormat}`,
+    output_format: 'png',
+    n: req.count!
+  }
+  let response: ImageGenerationResponse
+  if (inputs.length) {
+    const form = new FormData()
+    for (const [key, value] of Object.entries(params)) form.append(key, String(value))
+    for (const input of inputs) form.append('image[]', new Blob([new Uint8Array(input.bytes)], { type: input.mimeType }), input.name)
+    const res = await fetch(`${API_BASE}/images/edits`, {
+      method: 'POST', headers: { Authorization: `Bearer ${openAIKey()}` }, body: form,
+      signal: AbortSignal.timeout(300_000)
+    })
+    if (!res.ok) throw new Error(`OpenAI /images/edits : ${await parseError(res)}`)
+    response = await res.json() as ImageGenerationResponse
+  } else {
+    const res = await fetch(`${API_BASE}/images/generations`, {
+      method: 'POST', headers: { Authorization: `Bearer ${openAIKey()}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(params), signal: AbortSignal.timeout(300_000)
+    })
+    if (!res.ok) throw new Error(`OpenAI /images/generations : ${await parseError(res)}`)
+    response = await res.json() as ImageGenerationResponse
+  }
+  if (!response.data?.length || response.data.some(item => !item.b64_json)) throw new Error("OpenAI n'a pas renvoyé d'image encodée.")
+  if (response.data.length !== req.count) throw new Error(`OpenAI a renvoyé ${response.data.length} image(s) au lieu de ${req.count}. Aucune variante incomplète n'a été enregistrée.`)
+  return response.data.map(item => ({
+    bytes: Buffer.from(item.b64_json!, 'base64'),
+    ext: response.output_format ?? 'png',
+    mimeType: `image/${response.output_format ?? 'png'}`,
     model: IMAGE_MODEL,
     prompt: req.prompt,
     style: req.style,
     ratio: req.ratio
-  }
+  }))
 }
 
 function extensionForMime(mimeType: string): string {

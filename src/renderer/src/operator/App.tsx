@@ -2,31 +2,35 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
 import { api } from '@/lib/api'
 import { paginate, pageReference } from '@/lib/pagination'
+import { paginateSongItem, paginateSongNavigator, type SongPage } from '@/lib/songPagination'
 import { addToDeroule, updateDerouleItem } from '@/lib/deroule'
-import { LangContext, toLang, translate, type Lang } from '@/lib/i18n'
+import { LangContext, toLang, translate, useT, type Lang, type Translator } from '@/lib/i18n'
 import { applyTheme, THEMES } from '@/lib/theme'
 import { getReturnTimer, subscribeReturnTimer } from '@/lib/returnbus'
 import { returnContentOf, type ReturnContent } from '@/lib/returncontent'
 import { renderEmphasis } from '@/lib/emphasis'
 import { TimerProvider } from '@/lib/timer'
+import { useLivePollProjection } from '@/lib/useLivePollProjection'
 import { backgroundFromSettings } from '@/lib/backgrounds'
 import { stageReference } from '@/lib/format'
 import type { AppSettingsView, ProjectionBackground, VerseLine, ProjectionPayload, ReturnTimer } from '@shared/types'
 import type { Slide, Stage, SongNavigator } from './stage'
 import BibleScreen from './screens/BibleScreen'
-import ChantsScreen from './screens/ChantsScreen'
-import MediasScreen from './screens/MediasScreen'
-import DerouleScreen from './screens/DerouleScreen'
-import MinuteursScreen from './screens/MinuteursScreen'
-import IAAudioScreen from './screens/IAAudioScreen'
-import TTSScreen from './screens/TTSScreen'
-import IAImagesScreen from './screens/IAImagesScreen'
-import CaptationScreen from './screens/CaptationScreen'
-import SondagesScreen from './screens/SondagesScreen'
-import ProjectionScreen from './screens/ProjectionScreen'
-import DirectScreen from './screens/DirectScreen'
-import ParametresScreen from './screens/ParametresScreen'
+import { deferredScreen } from './DeferredScreen'
 import OutputSelector from './OutputSelector'
+
+const ChantsScreen = deferredScreen(() => import('./screens/ChantsScreen'))
+const MediasScreen = deferredScreen(() => import('./screens/MediasScreen'))
+const DerouleScreen = deferredScreen(() => import('./screens/DerouleScreen'))
+const MinuteursScreen = deferredScreen(() => import('./screens/MinuteursScreen'))
+const IAAudioScreen = deferredScreen(() => import('./screens/IAAudioScreen'))
+const TTSScreen = deferredScreen(() => import('./screens/TTSScreen'))
+const IAImagesScreen = deferredScreen(() => import('./screens/IAImagesScreen'))
+const CaptationScreen = deferredScreen(() => import('./screens/CaptationScreen'))
+const SondagesScreen = deferredScreen(() => import('./screens/SondagesScreen'))
+const ProjectionScreen = deferredScreen(() => import('./screens/ProjectionScreen'))
+const DirectScreen = deferredScreen(() => import('./screens/DirectScreen'))
+const ParametresScreen = deferredScreen(() => import('./screens/ParametresScreen'))
 
 // Navigation groupée par sections. Libellés via i18n (clés `nav.<id>` et `navsec.<key>`).
 const NAV_SECTIONS = [
@@ -62,7 +66,7 @@ const NAV_COLLAPSE_AT = 110
 const PREVIEW_LAYOUT_TABS = new Set<string>(NAV_SECTIONS.flatMap((section) => section.items.map((item) => item.id)))
 type PerPage = number | 'auto'
 type VersePager = { verses: VerseLine[]; pages: VerseLine[][]; reference: string; emphasis?: string[]; emphasisColor?: string; idx: number }
-type SongPager = SongNavigator
+type SongPager = { items: SongPage[]; idx: number; sections: SongNavigator['items'] }
 
 function slideForVersePage(p: Omit<VersePager, 'idx'>, idx: number): Slide {
   const pageVerses = p.pages[idx] ?? []
@@ -87,13 +91,13 @@ function readStoredNavCollapsed(): boolean {
   return window.localStorage.getItem('ipl.nav.collapsed') === '1'
 }
 
-function useClock(): string {
+function useClock(lang: Lang): string {
   const [now, setNow] = useState(() => new Date())
   useEffect(() => {
     const t = setInterval(() => setNow(new Date()), 1000)
     return () => clearInterval(t)
   }, [])
-  return now.toLocaleTimeString('fr-FR')
+  return now.toLocaleTimeString(lang === 'en' ? 'en-GB' : 'fr-FR')
 }
 
 /** Indique si un raccourci global provient d'une zone où l'utilisateur saisit du texte. */
@@ -107,6 +111,7 @@ export function isTextEntryEvent(event: KeyboardEvent): boolean {
 
 /** Rend un texte mot à mot : surligne par position (clé `<vid>:<index>`), cliquable si `onToggle`. */
 function Words({ text, vid, emphasis, onToggle }: { text: string; vid: number; emphasis?: Set<string>; onToggle?: (vid: number, i: number, shift: boolean) => void }): JSX.Element {
+  const t = useT()
   return (
     <>
       {text.split(/(\s+)/).map((tok, i) => {
@@ -118,7 +123,7 @@ function Words({ text, vid, emphasis, onToggle }: { text: string; vid: number; e
             type="button"
             key={`${vid}-${i}`}
             className={className}
-            aria-label={`Mettre en valeur « ${tok} »`}
+            aria-label={t('app.emphasizeWord', { word: tok })}
             aria-pressed={highlighted}
             onClick={(e) => onToggle(vid, i, e.shiftKey)}
           >
@@ -133,7 +138,7 @@ function Words({ text, vid, emphasis, onToggle }: { text: string; vid: number; e
 }
 
 /** Contenu d'un moniteur : média (image/vidéo), versets avec badge, ou texte simple. */
-function useAutoFitFont<T extends HTMLElement>(active: boolean, watchKey: string, max = 12.5, min = 7): { ref: React.RefObject<T>; style: React.CSSProperties | undefined } {
+function useAutoFitFont<T extends HTMLElement>(active: boolean, watchKey: string, max = 16, min = 7): { ref: React.RefObject<T>; style: React.CSSProperties | undefined } {
   const ref = useRef<T>(null)
   const [fontSize, setFontSize] = useState(max)
 
@@ -250,11 +255,12 @@ function slideContent(slide: Slide | null): ReturnContent | null {
  * Miniature fidèle de l'écran de retour pasteur (§4.3) : horloge en haut, contenu projeté au centre
  * (surlignage des mots compris), décompteur de parole en bas — la mise en page de la fenêtre de retour.
  */
-function ReturnPreview({ content, timer, clock, idle, background, verseLineBreak = false, compact = false, showReference = true }: { content: ReturnContent | null; timer: ReturnTimer | null; clock: string; idle: string | null; background?: ProjectionBackground; verseLineBreak?: boolean; compact?: boolean; showReference?: boolean }): JSX.Element {
+function ReturnPreview({ content, timer, clock, idle, background, black = false, verseLineBreak = false, compact = false, showReference = true }: { content: ReturnContent | null; timer: ReturnTimer | null; clock: string; idle: string | null; background?: ProjectionBackground; black?: boolean; verseLineBreak?: boolean; compact?: boolean; showReference?: boolean }): JSX.Element {
   const emph = content?.emphasis && content.emphasis.length ? new Set(content.emphasis) : undefined
   const verseLayoutClass = content?.verses?.length ? (verseLineBreak ? ' verse-lines' : ' verse-inline') : ''
   const fitKey = content ? `${content.ref ?? ''}|${content.text}|${content.verses?.map((v) => `${v.n}:${v.text}`).join('|') ?? ''}` : ''
   const fit = useAutoFitFont<HTMLDivElement>(compact && !!content, fitKey)
+  if (black) return <div className="rprev black" style={{ background: '#000' }} />
   return (
     <div className={`rprev${verseLayoutClass}`} style={{ '--emph': content?.emphasisColor ?? EMPH_COLORS[0] } as React.CSSProperties}>
       {background?.src ? (
@@ -300,8 +306,18 @@ export default function App(): JSX.Element {
   const [tab, setTab] = useState<string>('bible')
   const [preview, setPreview] = useState<Slide | null>(null)
   const [live, setLive] = useState<Slide | null>(null)
+  const [livePayload, setLivePayload] = useState<ProjectionPayload | null>(null)
+  useLivePollProjection(livePayload, (payload) => {
+    setLivePayload(payload)
+    if (payload.kind === 'poll') setLive({
+      title: payload.question,
+      text: payload.options.map((option) => `${option.label} — ${option.pct}%`).join('\n')
+    })
+    void api.projection.show(payload, { preserveReturn: true })
+  })
   const [paged, setPaged] = useState<VersePager | null>(null)
   const [songPager, setSongPager] = useState<SongPager | null>(null)
+  const [previewSongNav, setPreviewSongNav] = useState<SongNavigator | null>(null)
   const [perPage, setPerPage] = useState<PerPage>('auto')
   const [previewPageIdx, setPreviewPageIdx] = useState(0)
   const [previewPayload, setPreviewPayload] = useState<ProjectionPayload | null>(null)
@@ -320,8 +336,15 @@ export default function App(): JSX.Element {
   const pilotVidRef = useRef<HTMLVideoElement | null>(null)
   const registerPilotVideo = useCallback((el: HTMLVideoElement | null) => { pilotVidRef.current = el }, [])
   const [day, setDay] = useState('')
+  const refreshService = useCallback((): void => {
+    // L'aperçu reste disponible, mais son ancien ID local ne doit pas éditer la nouvelle copie.
+    setEditingDerouleId(null)
+    api.service.current().then((service) => setDay(`${service.title} · ${service.date}`))
+      .catch(() => setDay(''))
+  }, [])
   const [returnTimer, setReturnTimer] = useState<ReturnTimer | null>(getReturnTimer())
   const [projectionBg, setProjectionBg] = useState<ProjectionBackground>({ scrim: 0.45 })
+  const [homeBg, setHomeBg] = useState<ProjectionBackground>({ scrim: 0.45 })
   const [returnBg, setReturnBg] = useState<ProjectionBackground>({ scrim: 0.45 })
   // Contenu envoyé spécifiquement à l'écran pasteur ; sinon il reflète la projection (live). null = miroir.
   const [pastorContent, setPastorContent] = useState<ProjectionPayload | null>(null)
@@ -331,9 +354,9 @@ export default function App(): JSX.Element {
   const [monitorTarget, setMonitorTarget] = useState<'assembly' | 'pastor'>('assembly')
   const [navCollapsed, setNavCollapsed] = useState(readStoredNavCollapsed)
   const [navWidth, setNavWidth] = useState(readStoredNavWidth)
-  const t = (key: string): string => translate(uiLang, key)
+  const t: Translator = (key, params) => translate(uiLang, key, params)
   const lang = uiLang.toUpperCase()
-  const clock = useClock()
+  const clock = useClock(uiLang)
   const displayedNavWidth = navCollapsed ? NAV_WIDTH_COLLAPSED : navWidth
   const usesPreviewLayout = PREVIEW_LAYOUT_TABS.has(tab)
   const activeNav = NAV_SECTIONS
@@ -344,20 +367,21 @@ export default function App(): JSX.Element {
     const projectionBg = backgroundFromSettings(settings, media, 'projection')
     const pastorBg = backgroundFromSettings(settings, media, 'return')
     setProjectionBg(projectionBg)
+    setHomeBg(backgroundFromSettings(settings, media, 'home'))
     setReturnBg(pastorBg)
     await api.projection.setBackground(projectionBg)
     await api.returnScreen.setBackground(pastorBg)
   }, [])
 
   useEffect(() => {
-    api.service.current().then((s) => setDay(`${s.title} · ${s.date}`))
+    refreshService()
     api.settings.get().then((s) => {
       setUiLang(toLang(s.appLanguage))
       setTheme(s.theme)
       setVerseLineBreak(s.verseLineBreak)
       void applyDefaultBackgrounds(s)
     })
-  }, [applyDefaultBackgrounds])
+  }, [applyDefaultBackgrounds, refreshService])
   useEffect(() => { applyTheme(theme); void api.projection.setTheme(theme) }, [theme])
   // Décompteur pasteur poussé par l'écran Minuteurs → reflété dans l'« Aperçu / En Direct Pasteur ».
   useEffect(() => subscribeReturnTimer(setReturnTimer), [])
@@ -371,37 +395,51 @@ export default function App(): JSX.Element {
 
   const showPage = (p: Omit<VersePager, 'idx'>, idx: number): void => {
     const slide = slideForVersePage(p, idx)
-    api.projection.show(withVerseLayout({ kind: 'verse', text: slide.text, reference: slide.title, verses: slide.verses ?? [], emphasis: p.emphasis, emphasisColor: p.emphasisColor }))
+    const payload = withVerseLayout({ kind: 'verse', text: slide.text, reference: slide.title, verses: slide.verses ?? [], emphasis: p.emphasis, emphasisColor: p.emphasisColor })
+    setLivePayload(payload)
+    api.projection.show(payload)
     setLive(slide)
     setPastorContent(null) // la projection assemblée reprend la main sur l'écran pasteur
   }
 
-  const normalizeSongPager = (songNav?: SongNavigator): SongPager | null => {
-    if (!songNav?.items.length) return null
-    return {
-      items: songNav.items,
-      idx: Math.min(songNav.items.length - 1, Math.max(0, songNav.idx))
-    }
-  }
-
-  const showSongSection = (p: SongPager, idx: number): void => {
+  const showSongSection = (p: SongPager, idx: number, derouleId: number | null = null): void => {
     const item = p.items[idx]
     if (!item) return
     const payload: ProjectionPayload = { kind: 'song', title: item.title, text: item.text, emphasis: item.emphasis, emphasisColor: item.emphasisColor }
     const slide: Slide = { title: item.title, text: item.text, emphasis: item.emphasis, emphasisColor: item.emphasisColor }
-    setPreview(slide)
-    setPreviewPayload(payload)
-    setPreviewPageIdx(0)
-    setEmphasis(new Set(item.emphasis ?? []))
-    setEmphColor(item.emphasisColor ?? EMPH_COLORS[0])
+    setPreview(item.source)
+    setPreviewPayload({ kind: 'song', ...item.source })
+    setPreviewSongNav({ items: p.sections, idx: item.sourceIndex })
+    setPreviewPageIdx(item.pageIndex)
+    setEmphasis(new Set(item.source.emphasis ?? []))
+    setEmphColor(item.source.emphasisColor ?? EMPH_COLORS[0])
     setEmphAnchor(null)
-    setEditingDerouleId(null)
+    setEditingDerouleId(derouleId)
     setPaged(null)
     setSongPager({ ...p, idx })
     void api.projection.show(payload)
+    setLivePayload(payload)
     setLive(slide)
     setPastorContent(null)
   }
+
+  /** Les pages d'affichage ne changent jamais les strophes enregistrées. */
+  const projectSong = (payload: Extract<ProjectionPayload, { kind: 'song' }>, songNav?: SongNavigator, pageIndex = 0, derouleId: number | null = null): void => {
+    const source = { title: payload.title, text: payload.text, emphasis: payload.emphasis, emphasisColor: payload.emphasisColor }
+    const nav = songNav?.items.length
+      ? { items: [...songNav.items], idx: Math.min(songNav.items.length - 1, Math.max(0, songNav.idx)) }
+      : { items: [source], idx: 0 }
+    nav.items[nav.idx] = source
+    const pages = paginateSongNavigator(nav)
+    const first = pages.items[pages.idx]
+    const idx = pages.idx + Math.min(Math.max(0, pageIndex), first.pageCount - 1)
+    showSongSection({ ...pages, sections: nav.items }, idx, derouleId)
+  }
+
+  // Seules les pages de la source réellement éditée gardent son lien au déroulé.
+  // Une comparaison de texte confondrait deux éléments contenant les mêmes paroles.
+  const songEditingId = (p: SongPager, idx: number): number | null =>
+    preview === p.items[p.idx]?.source && preview === p.items[idx]?.source ? editingDerouleId : null
 
   const stage: Stage = {
     preview: (slide, payload, songNav) => {
@@ -412,7 +450,7 @@ export default function App(): JSX.Element {
       setEmphColor(slide.emphasisColor ?? EMPH_COLORS[0])
       setEmphAnchor(null)
       setEditingDerouleId(null)
-      setSongPager(normalizeSongPager(songNav))
+      setPreviewSongNav(payload?.kind === 'song' ? songNav ?? null : null)
     },
     loadForEdit: (payload, derouleId) => {
       const slide: Slide =
@@ -430,20 +468,17 @@ export default function App(): JSX.Element {
       setEmphAnchor(null)
       setEmphMode(true)
       setEditingDerouleId(derouleId)
-      setSongPager(null)
+      setPreviewSongNav(null)
     },
     go: (payload, slide, songNav) => {
-      const nextSongPager = normalizeSongPager(songNav)
-      setSongPager(nextSongPager)
-      if (nextSongPager && payload.kind === 'song') {
-        setPreview(slide)
-        setPreviewPayload(payload)
-        setPreviewPageIdx(0)
-        setEmphasis(new Set(slide.emphasis ?? []))
-        setEmphColor(slide.emphasisColor ?? EMPH_COLORS[0])
-        setEmphAnchor(null)
-        setEditingDerouleId(null)
+      if (payload.kind === 'song') {
+        // « Afficher le texte » réémet la page live depuis Projection :
+        // retrouver sa source évite de remplacer le chant par cette seule page.
+        if (payload === livePayload && songPager && !songNav) showSongSection(songPager, songPager.idx, songEditingId(songPager, songPager.idx))
+        else projectSong(payload, songNav)
+        return
       }
+      setSongPager(null)
       // Vidéo projetée : repart en lecture, puis applique les réglages courants (volume/muet/boucle).
       if (payload.kind === 'image' && payload.mediaType === 'video') {
         setVidPlaying(true)
@@ -461,7 +496,9 @@ export default function App(): JSX.Element {
         showPage(p, 0)
       } else {
         setPaged(null)
-        api.projection.show(withVerseLayout(payload))
+        const nextPayload = withVerseLayout(payload)
+        setLivePayload(nextPayload)
+        api.projection.show(nextPayload)
         setLive(slide)
         setPastorContent(null) // la projection assemblée reprend la main sur l'écran pasteur
       }
@@ -483,11 +520,16 @@ export default function App(): JSX.Element {
     if (idx === songPager.idx) return
     const next = { ...songPager, idx }
     setSongPager(next)
-    showSongSection(next, idx)
+    showSongSection(next, idx, songEditingId(songPager, idx))
   }
 
   /** Page précédente / suivante dans les aperçus, sans envoyer en direct. */
   const flipPreviewPage = (dir: -1 | 1): void => {
+    if (previewPayload?.kind === 'song') {
+      const max = paginateSongItem(previewPayload).length - 1
+      setPreviewPageIdx((idx) => Math.min(max, Math.max(0, idx + dir)))
+      return
+    }
     if (!preview?.verses?.length) return
     const pages = paginate(preview.verses, perPage)
     const max = Math.max(0, pages.length - 1)
@@ -526,6 +568,7 @@ export default function App(): JSX.Element {
   const changePerPage = (val: PerPage): void => {
     setPerPage(val)
     setPreviewPageIdx((idx) => {
+      if (previewPayload?.kind === 'song') return idx
       if (!preview?.verses?.length) return 0
       const max = Math.max(0, paginate(preview.verses, val).length - 1)
       return Math.min(idx, max)
@@ -575,6 +618,14 @@ export default function App(): JSX.Element {
   }
 
   const buildVisiblePreview = (): { payload: ProjectionPayload; slide: Slide } | null => {
+    if (previewPayload?.kind === 'song') {
+      const source = buildPreview()
+      if (!source || source.payload.kind !== 'song') return source
+      const pages = paginateSongItem(source.payload)
+      const item = pages[Math.min(previewPageIdx, pages.length - 1)]
+      const slide: Slide = { title: item.title, text: item.text, emphasis: item.emphasis, emphasisColor: item.emphasisColor }
+      return { slide, payload: { kind: 'song', ...slide } }
+    }
     if (!preview?.verses || preview.verses.length <= 1) return buildPreview()
     const emph = emphasis.size ? [...emphasis] : undefined
     const color = emph ? emphColor : undefined
@@ -592,8 +643,11 @@ export default function App(): JSX.Element {
   const projectPreview = (): void => {
     const b = buildPreview()
     if (!b) return
-    const nav = b.payload.kind === 'song' && songPager?.items[songPager.idx]?.title === b.payload.title ? songPager : undefined
-    stage.go(b.payload, b.slide, nav)
+    if (b.payload.kind === 'song') {
+      projectSong(b.payload, previewSongNav ?? undefined, previewPageIdx, editingDerouleId)
+    } else {
+      stage.go(b.payload, b.slide)
+    }
   }
 
   /** Envoie l'aperçu courant uniquement sur l'écran de retour pasteur (sans le projeter à l'assemblée). */
@@ -603,7 +657,7 @@ export default function App(): JSX.Element {
     const payload = withVerseLayout(b.payload)
     void api.returnScreen.setContent(payload)
     setPastorContent(payload)
-    setFlash('Envoyé à l’écran pasteur ✓')
+    setFlash(t('app.sentPastor'))
     window.setTimeout(() => setFlash(''), 1600)
   }
 
@@ -623,9 +677,9 @@ export default function App(): JSX.Element {
     const label = preview.title.replace(/ · ([\p{Lu}0-9]+)$/u, ' ($1)')
     void addToDeroule(label, payload.kind === 'song' ? 'song' : 'verse', payload).then(() => {
       setDerouleRev((r) => r + 1)
-      setFlash(`Ajouté au déroulé : ${label}`)
+      setFlash(t('core.addedToPlan', { label }))
       window.setTimeout(() => setFlash(''), 1800)
-    })
+    }).catch((error: unknown) => setFlash(error instanceof Error ? error.message : t('core.addPlanError')))
   }
 
   /** Enregistre l'emphase modifiée dans l'élément de déroulé en cours d'édition. */
@@ -635,15 +689,16 @@ export default function App(): JSX.Element {
     const color = emph ? emphColor : undefined
     void updateDerouleItem(editingDerouleId, { payload: { ...previewPayload, emphasis: emph, emphasisColor: color } }).then(() => {
       setDerouleRev((r) => r + 1)
-      setFlash('Déroulé mis à jour ✓')
+      setFlash(t('app.planUpdated'))
       window.setTimeout(() => setFlash(''), 1800)
-    })
+    }).catch((error: unknown) => setFlash(error instanceof Error ? error.message : t('app.updatePlanError')))
   }
 
   // Défilement des pages au clavier (PageUp / PageDown), hors saisie de texte.
   useEffect(() => {
     if (!paged && !songPager) return
     const onKey = (e: KeyboardEvent): void => {
+      if (e.defaultPrevented || e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return
       if (isTextEntryEvent(e)) return
       if (e.key === 'PageDown') {
         e.preventDefault()
@@ -655,18 +710,20 @@ export default function App(): JSX.Element {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [paged, songPager])
+  }, [paged, songPager, preview, editingDerouleId])
 
   const project = (payload: Parameters<typeof api.projection.show>[0], slide?: Slide | null): void => {
     setPaged(null)
     setSongPager(null)
     setPastorContent(null) // écran noir/vide/masquer : l'écran pasteur suit la projection
-    void api.projection.show(withVerseLayout(payload))
+    const nextPayload = withVerseLayout(payload)
+    setLivePayload(nextPayload)
+    void api.projection.show(nextPayload)
     if (slide !== undefined) setLive(slide)
   }
 
   const showHome = (): void => {
-    project({ kind: 'home', background: projectionBg }, null)
+    project({ kind: 'home', background: homeBg }, null)
   }
 
   /** Change le thème de l'interface depuis l'entête (appliqué + persisté + envoyé à la projection). */
@@ -739,9 +796,9 @@ export default function App(): JSX.Element {
     window.addEventListener('pointercancel', onUp)
   }
 
-  // Raccourcis clavier globaux pour les actions rapides (hors saisie de texte) : B/V/H + ⏎ = Projeter.
-  const actionsRef = useRef({ projectPreview, project, setLive, showHome })
-  actionsRef.current = { projectPreview, project, setLive, showHome }
+  // Raccourcis globaux hors saisie : B = Bible, M = Minuteurs, H = Accueil, ⏎ = Projeter.
+  const actionsRef = useRef({ projectPreview, showHome })
+  actionsRef.current = { projectPreview, showHome }
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       const el = e.target as HTMLElement | null
@@ -749,8 +806,8 @@ export default function App(): JSX.Element {
       if (isTextEntryEvent(e)) return
       const a = actionsRef.current
       const k = e.key.toLowerCase()
-      if (k === 'b') { e.preventDefault(); a.project({ kind: 'black' }); a.setLive(null) }
-      else if (k === 'v') { e.preventDefault(); a.project({ kind: 'blank' }); a.setLive(null) }
+      if (k === 'b') { e.preventDefault(); setTab('bible') }
+      else if (k === 'm') { e.preventDefault(); setTab('minuteurs') }
       else if (k === 'h') { e.preventDefault(); a.showHome() }
       else if (e.key === 'Enter' && !(el && /^(BUTTON|A)$/.test(el.tagName))) { e.preventDefault(); a.projectPreview() }
     }
@@ -759,6 +816,10 @@ export default function App(): JSX.Element {
   }, [])
 
   const previewEmphasis = emphasis.size ? [...emphasis] : undefined
+  const previewSongPages = previewPayload?.kind === 'song'
+    ? paginateSongItem({ ...previewPayload, emphasis: previewEmphasis, emphasisColor: emphColor })
+    : null
+  const previewSongPage = previewSongPages?.[Math.min(previewPageIdx, previewSongPages.length - 1)]
   const previewPager: VersePager | null = (() => {
     if (!preview?.verses || preview.verses.length <= 1) return null
     const pages = paginate(preview.verses, perPage)
@@ -775,13 +836,19 @@ export default function App(): JSX.Element {
   })()
   const previewDisplay: Slide | null = previewPager
     ? slideForVersePage(previewPager, previewPager.idx)
-    : preview
+    : previewSongPage ?? (preview
       ? { ...preview, emphasis: previewEmphasis, emphasisColor: previewEmphasis ? emphColor : preview.emphasisColor }
-      : null
+      : null)
+  const previewPageCount = previewSongPages?.length ?? previewPager?.pages.length ?? 1
+  const visiblePreviewIdx = previewSongPage?.pageIndex ?? previewPager?.idx ?? 0
+  const toggleVisibleToken = (vid: number, index: number, shift: boolean): void => {
+    toggleToken(vid, previewSongPage?.tokenIndices[index] ?? index, shift)
+  }
   const pastorHasSignal = Boolean(pastorContent || live || returnTimer)
   const verseLayoutClassFor = (slide: Slide | null | undefined): string =>
     slide?.verses?.length ? (verseLineBreak ? ' verse-lines' : ' verse-inline') : ''
   const hasSongPager = !!songPager && songPager.items.length > 1
+  const hasSongPages = !!songPager?.items.some((item) => item.pageCount > 1)
   const canGoPrevious = songPager ? songPager.idx > 0 : !!paged && paged.idx > 0
   const canGoNext = songPager ? songPager.idx < songPager.items.length - 1 : !!paged && paged.idx < paged.pages.length - 1
   const pagerLabel = songPager
@@ -795,14 +862,14 @@ export default function App(): JSX.Element {
   }
 
   const projectionPager = (
-    <div className="headproj" role="group" aria-label="Projection et pagination">
-      <button type="button" className="tb" onClick={() => moveProjection(-1)} disabled={!canGoPrevious} title={songPager ? 'Section précédente (PageUp)' : 'Page précédente (PageUp)'} aria-label={songPager ? 'Section précédente' : 'Page précédente'} aria-keyshortcuts="PageUp"><i className="ti ti-player-skip-back" /></button>
-      <button type="button" className="tb go" onClick={projectPreview} title="Projeter l'aperçu (Entrée)" aria-label="Projeter l'aperçu" aria-keyshortcuts="Enter"><i className="ti ti-device-tv" /> <span>Projeter</span></button>
-      <button type="button" className="tb" onClick={() => moveProjection(1)} disabled={!canGoNext} title={songPager ? 'Section suivante (PageDown)' : 'Page suivante (PageDown)'} aria-label={songPager ? 'Section suivante' : 'Page suivante'} aria-keyshortcuts="PageDown"><i className="ti ti-player-skip-forward" /></button>
+    <div className="headproj" role="group" aria-label={t('app.projectionPagination')}>
+      <button type="button" className="tb" onClick={() => moveProjection(-1)} disabled={!canGoPrevious} title={songPager && !hasSongPages ? t('app.previousSectionKey') : t('app.previousPageKey')} aria-label={songPager && !hasSongPages ? t('app.previousSection') : t('app.previousPage')} aria-keyshortcuts="PageUp"><i className="ti ti-player-skip-back" /></button>
+      <button type="button" className="tb go" onClick={projectPreview} title={t('app.projectPreviewKey')} aria-label={t('app.projectPreview')} aria-keyshortcuts="Enter"><i className="ti ti-device-tv" /> <span>{t('core.project')}</span></button>
+      <button type="button" className="tb" onClick={() => moveProjection(1)} disabled={!canGoNext} title={songPager && !hasSongPages ? t('app.nextSectionKey') : t('app.nextPageKey')} aria-label={songPager && !hasSongPages ? t('app.nextSection') : t('app.nextPage')} aria-keyshortcuts="PageDown"><i className="ti ti-player-skip-forward" /></button>
       {(paged || hasSongPager) && <span className="pageind">{pagerLabel}</span>}
-      <span className="perpage" title="Versets par page à la projection">
+      <span className="perpage" title={t('app.projectedPerPage')}>
         <i className="ti ti-layout-rows" />
-        <select className="fselect mini" value={String(perPage)} onChange={(e) => changePerPage(e.target.value === 'auto' ? 'auto' : Number(e.target.value))} aria-label="Versets par page">
+        <select className="fselect mini" value={String(perPage)} onChange={(e) => changePerPage(e.target.value === 'auto' ? 'auto' : Number(e.target.value))} aria-label={t('core.versesPerPage')}>
           <option value="auto">Auto</option>
           {[1, 2, 3, 4, 5, 6].map((n) => <option key={n} value={n}>{n}/page</option>)}
         </select>
@@ -818,8 +885,8 @@ export default function App(): JSX.Element {
         <button
           className="nav-toggle"
           type="button"
-          title={navCollapsed ? 'Déplier le menu latéral' : 'Réduire le menu latéral'}
-          aria-label={navCollapsed ? 'Déplier le menu latéral' : 'Réduire le menu latéral'}
+          title={navCollapsed ? t('app.expandMenu') : t('app.collapseMenu')}
+          aria-label={navCollapsed ? t('app.expandMenu') : t('app.collapseMenu')}
           aria-pressed={navCollapsed}
           onClick={toggleNavCollapsed}
         >
@@ -829,13 +896,13 @@ export default function App(): JSX.Element {
           <div className="ic"><i className="ti ti-broadcast" /></div>
           <div className="logo-copy"><div className="nm">ImpactParole</div><div className="sb">{t('app.console')}</div></div>
         </div>
-        <nav className="navlist">
+        <nav className="navlist" aria-label={t('app.console')}>
           {NAV_SECTIONS.map((sec) => (
             <div className="navsec" key={sec.titleKey}>
               <div className="navsec-t">{t(sec.titleKey)}</div>
               {sec.items.map((n) => (
                 <button key={n.id} type="button" data-tab={n.id} className={`nitem${tab === n.id ? ' on' : ''}`} title={navCollapsed ? t(`nav.${n.id}`) : undefined} aria-label={t(`nav.${n.id}`)} aria-current={tab === n.id ? 'page' : undefined} onClick={() => setTab(n.id)}>
-                  <i className={`ti ${n.icon}`} /> <span className="nav-label">{t(`nav.${n.id}`)}</span>
+                  <i className={`ti ${n.icon}`} aria-hidden="true" /> <span className="nav-label">{t(`nav.${n.id}`)}</span>
                 </button>
               ))}
             </div>
@@ -853,8 +920,8 @@ export default function App(): JSX.Element {
         <button
           className="nav-resizer"
           type="button"
-          title="Tirer pour redimensionner le menu · double-clic pour réinitialiser"
-          aria-label="Redimensionner le menu latéral"
+          title={t('app.resizeMenuHint')}
+          aria-label={t('app.resizeMenu')}
           role="separator"
           aria-orientation="vertical"
           aria-valuemin={NAV_WIDTH_EXPANDED_MIN}
@@ -876,19 +943,19 @@ export default function App(): JSX.Element {
             </span>
           </div>
 
-          <div className="quickbar" role="toolbar" aria-label="Actions rapides">
+          <div className="quickbar" role="toolbar" aria-label={t('app.quickActions')}>
             {projectionPager}
             <span className="qsep" />
-            <button type="button" className="qbtn" onClick={showHome} title="Accueil (H)" aria-label="Afficher l'accueil" aria-keyshortcuts="H"><i className="ti ti-home" /> <kbd aria-hidden="true">H</kbd></button>
-            <button type="button" className="qbtn" onClick={() => { project({ kind: 'black' }); setLive(null) }} title="Écran noir (B)" aria-label="Afficher un écran noir" aria-keyshortcuts="B"><i className="ti ti-square-x" /> <kbd aria-hidden="true">B</kbd></button>
-            <button type="button" className="qbtn" onClick={() => { project({ kind: 'blank' }); setLive(null) }} title="Écran vide (V)" aria-label="Afficher un écran vide" aria-keyshortcuts="V"><i className="ti ti-square" /> <kbd aria-hidden="true">V</kbd></button>
+            <button type="button" className="qbtn" onClick={showHome} title={t('app.homeKey')} aria-label={t('app.home')} aria-keyshortcuts="H"><i className="ti ti-home" /> <kbd aria-hidden="true">H</kbd></button>
+            <button type="button" className="qbtn" onClick={() => setTab('bible')} title={t('app.bibleKey')} aria-label={t('app.openBible')} aria-current={tab === 'bible' ? 'page' : undefined} aria-keyshortcuts="B"><i className="ti ti-book" aria-hidden="true" /> <kbd aria-hidden="true">B</kbd></button>
+            <button type="button" className="qbtn" onClick={() => setTab('minuteurs')} title={t('app.timersKey')} aria-label={t('app.openTimers')} aria-current={tab === 'minuteurs' ? 'page' : undefined} aria-keyshortcuts="M"><i className="ti ti-clock-hour-4" aria-hidden="true" /> <kbd aria-hidden="true">M</kbd></button>
           </div>
 
           <div className="top-right">
             <OutputSelector />
-            <label className="themesel" title="Thème de l'interface">
+            <label className="themesel" title={t('app.interfaceTheme')}>
               <i className="ti ti-palette" />
-              <select value={theme} onChange={(e) => changeTheme(e.target.value)} aria-label="Thème">
+              <select value={theme} onChange={(e) => changeTheme(e.target.value)} aria-label={t('app.theme')}>
                 {Object.keys(THEMES).map((th) => <option key={th} value={th}>{th}</option>)}
               </select>
             </label>
@@ -908,15 +975,15 @@ export default function App(): JSX.Element {
               registerPilotVideo={registerPilotVideo}
             />
           )}
-          {tab === 'deroule' && <DerouleScreen stage={stage} refreshKey={derouleRev} perPage={perPage} onPerPageChange={changePerPage} />}
+          {tab === 'deroule' && <DerouleScreen stage={stage} refreshKey={derouleRev} perPage={perPage} onPerPageChange={changePerPage} onServiceChange={refreshService} />}
           {tab === 'minuteurs' && <MinuteursScreen />}
-          {tab === 'direct' && <DirectScreen stage={stage} />}
+          {tab === 'direct' && <DirectScreen stage={stage} livePayload={livePayload} />}
           {tab === 'audio' && <IAAudioScreen stage={stage} />}
           {tab === 'tts' && <TTSScreen />}
           {tab === 'visuels' && <IAImagesScreen stage={stage} />}
           {tab === 'captation' && <CaptationScreen />}
-          {tab === 'sondages' && <SondagesScreen stage={stage} />}
-          {tab === 'projection' && <ProjectionScreen stage={stage} live={live} onProjectionBackgroundChange={setProjectionBg} onReturnBackgroundChange={setReturnBg} onReturnContentChange={setPastorContent} />}
+          {tab === 'sondages' && <SondagesScreen stage={stage} livePayload={livePayload} />}
+          {tab === 'projection' && <ProjectionScreen stage={stage} live={live} livePayload={livePayload} onProjectionBackgroundChange={setProjectionBg} onHomeBackgroundChange={setHomeBg} onReturnBackgroundChange={setReturnBg} onReturnContentChange={setPastorContent} onOpenTimers={() => setTab('minuteurs')} />}
           {tab === 'parametres' && <ParametresScreen onSaved={(st) => { setUiLang(toLang(st.appLanguage)); setTheme(st.theme); setVerseLineBreak(st.verseLineBreak); void applyDefaultBackgrounds(st) }} onThemeChange={setTheme} />}
 
           <section className={`monitor-dock monitor-dock-${monitorTarget}`} aria-labelledby="monitor-dock-title">
@@ -924,6 +991,66 @@ export default function App(): JSX.Element {
               <div className="monitor-dock-title">
                 <span className="monitor-eyebrow">{t('monitor.control')}</span>
                 <h2 id="monitor-dock-title">{t('monitor.previewLive')}</h2>
+              </div>
+              <div className="monitor-toolbar" role="toolbar" aria-label={t('monitor.previewLive')}>
+                {preview && (
+                  <div className="monitor-actions prevacts" role="group" aria-label={t('mon.preview')}>
+                    <i className="ti ti-eye monitor-action-label" aria-hidden="true" />
+                    {previewPageCount > 1 && (
+                      <span className="monpage">
+                        <button className="iconbtn" onClick={() => flipPreviewPage(-1)} disabled={visiblePreviewIdx === 0} title={t(monitorTarget === 'pastor' ? 'app.pastorPrevious' : 'app.previewPrevious')}><i className="ti ti-chevron-left" aria-hidden="true" /></button>
+                        <span className="pg">{visiblePreviewIdx + 1}/{previewPageCount}</span>
+                        <button className="iconbtn" onClick={() => flipPreviewPage(1)} disabled={visiblePreviewIdx >= previewPageCount - 1} title={t(monitorTarget === 'pastor' ? 'app.pastorNext' : 'app.previewNext')}><i className="ti ti-chevron-right" aria-hidden="true" /></button>
+                      </span>
+                    )}
+                    {monitorTarget === 'assembly' && <button className={`hlbtn${emphMode ? ' on' : ''}`} aria-pressed={emphMode} aria-label={t('mon.emphasize')} onClick={() => setEmphMode((e) => !e)} title={t('app.emphasisHint')}>
+                      <i className="ti ti-highlight" aria-hidden="true" /> {t('mon.emphasize')}
+                    </button>}
+                    {editingDerouleId != null ? (
+                      <button className="hlbtn save" onClick={updatePreviewInDeroule} title={t('app.saveEmphasisHint')} aria-label={t('mon.update')}><i aria-hidden="true" className="ti ti-device-floppy" /> {t('mon.update')}</button>
+                    ) : (
+                      <button className="hlbtn icon-only" onClick={addPreviewToDeroule} title={t('app.addPreviewHint')} aria-label={t('mon.toDeroule')}><i className="ti ti-list-check" aria-hidden="true" /></button>
+                    )}
+                  </div>
+                )}
+                {monitorTarget === 'assembly' && paged && paged.pages.length > 1 && (
+                  <div className="monitor-actions monpage" role="group" aria-label={t('mon.live')}>
+                    <i className="ti ti-device-tv monitor-action-label" aria-hidden="true" />
+                    <button className="iconbtn" onClick={() => flipPage(-1)} disabled={paged.idx === 0} title={t('app.previousPageKey')}><i className="ti ti-chevron-left" aria-hidden="true" /></button>
+                    <span className="pg">{paged.idx + 1}/{paged.pages.length}</span>
+                    <button className="iconbtn" onClick={() => flipPage(1)} disabled={paged.idx >= paged.pages.length - 1} title={t('app.nextPageKey')}><i className="ti ti-chevron-right" aria-hidden="true" /></button>
+                  </div>
+                )}
+                {monitorTarget === 'assembly' && live?.media?.type === 'video' && (
+                  <div className="monitor-actions vidctl" role="group" aria-label={t('mon.live')}>
+                    <button className="iconbtn" onClick={vidToggle} title={vidPlaying ? t('core.pause') : t('core.play')}><i className={`ti ${vidPlaying ? 'ti-player-pause' : 'ti-player-play'}`} aria-hidden="true" /></button>
+                    <button className="iconbtn" onClick={vidStop} title={t('app.stopVideo')}><i className="ti ti-player-stop" aria-hidden="true" /></button>
+                    <button className="iconbtn" onClick={vidToggleMute} title={vidMuted ? t('app.unmute') : t('app.mute')}><i className={`ti ${vidMuted ? 'ti-volume-off' : 'ti-volume'}`} aria-hidden="true" /></button>
+                    <input className="vvol" type="range" min={0} max={1} step={0.05} value={vidMuted ? 0 : vidVolume} onChange={(e) => vidSetVolume(Number(e.target.value))} title={t('core.volume')} />
+                    <button className={`iconbtn${vidLoop ? ' on' : ''}`} aria-pressed={vidLoop} onClick={vidToggleLoop} title={t('core.loop')}><i className="ti ti-repeat" aria-hidden="true" /></button>
+                  </div>
+                )}
+                {monitorTarget === 'assembly' && emphMode && preview && (
+                  <div className="monitor-actions monitor-colors" title={`${t('app.clickWord')} ${t('app.shiftClick')} ${t('app.selectPhrase')}`}>
+                    <span className="swatches">
+                      {EMPH_COLORS.map((c) => (
+                        <button key={c} className={`sw${c === emphColor ? ' on' : ''}`} style={{ background: c }} onClick={() => setEmphColor(c)} aria-label={t('app.color', { color: c })} title={t('app.highlightColor')} />
+                      ))}
+                    </span>
+                    <span className="sr-only">{t('app.clickWord')} {t('app.shiftClick')} {t('app.selectPhrase')}</span>
+                  </div>
+                )}
+                {preview && (
+                  <div className="monitor-actions monitor-send">
+                    {flash && <span className="hlhint ok" role="status" aria-live="polite"><i className="ti ti-check" aria-hidden="true" /> {flash}</span>}
+                    <button className="hlbtn go" onClick={projectPreview} title={t('app.projectRoomHint')} aria-label={t('mon.pushScreen')}>
+                      <i className="ti ti-device-tv" aria-hidden="true" /> <span>{t('mon.pushScreen')}</span>
+                    </button>
+                    <button className="hlbtn go pastor" onClick={pushToPastor} title={t('app.projectPastorHint')} aria-label={t('mon.pushPastor')}>
+                      <i className="ti ti-broadcast" aria-hidden="true" /> <span>{t('mon.pushPastor')}</span>
+                    </button>
+                  </div>
+                )}
               </div>
               <div className="monitor-tabs" role="tablist" aria-label={t('monitor.target')}>
                 <button
@@ -963,81 +1090,18 @@ export default function App(): JSX.Element {
             hidden={monitorTarget !== 'assembly'}
           >
             <div className={`monitor-panel monitor-preview${previewDisplay ? ' has-signal' : ' is-idle'}`}>
-              <div className="mh"><i className="ti ti-eye" /> {t('mon.preview')}
-                {preview && (
-                  <span className="prevacts">
-                    {previewPager && previewPager.pages.length > 1 && (
-                      <span className="monpage">
-                        <button className="iconbtn" onClick={() => flipPreviewPage(-1)} disabled={previewPager.idx === 0} title="Page précédente de l'aperçu"><i className="ti ti-chevron-left" /></button>
-                        <span className="pg">{previewPager.idx + 1}/{previewPager.pages.length}</span>
-                        <button className="iconbtn" onClick={() => flipPreviewPage(1)} disabled={previewPager.idx >= previewPager.pages.length - 1} title="Page suivante de l'aperçu"><i className="ti ti-chevron-right" /></button>
-                      </span>
-                    )}
-                    <button
-                      className={`hlbtn${emphMode ? ' on' : ''}`}
-                      aria-pressed={emphMode}
-                      onClick={() => setEmphMode((e) => !e)}
-                      title="Mettre des mots en valeur : active, puis clique les mots dans l'aperçu"
-                    ><i className="ti ti-highlight" /> {t('mon.emphasize')}</button>
-                    {editingDerouleId != null ? (
-                      <button className="hlbtn save" onClick={updatePreviewInDeroule} title="Enregistrer l'emphase modifiée dans l'élément du déroulé"><i className="ti ti-device-floppy" /> {t('mon.update')}</button>
-                    ) : (
-                      <button className="hlbtn icon-only" onClick={addPreviewToDeroule} title="Ajouter l'aperçu (avec l'emphase) au déroulé" aria-label={t('mon.toDeroule')}><i className="ti ti-list-check" /></button>
-                    )}
-                  </span>
-                )}
-              </div>
+              <div className="mh"><i className="ti ti-eye" /> {t('mon.preview')}</div>
               <ProjectionMonitorFrame background={previewDisplay?.media ? undefined : projectionBg} className={`${verseLayoutClassFor(previewDisplay)}${emphMode ? ' emph' : ''}`} style={{ '--emph': emphColor } as React.CSSProperties}>
-                {previewDisplay ? <SlideBox slide={previewDisplay} emphasis={emphasis} onToggle={emphMode ? toggleToken : undefined} compact={usesPreviewLayout} showReference={!usesPreviewLayout} /> : (<div className="sm">{t('mon.previewEmpty')}</div>)}
+                {previewDisplay ? <SlideBox slide={previewDisplay} emphasis={previewSongPage ? new Set(previewSongPage.emphasis ?? []) : emphasis} onToggle={emphMode ? toggleVisibleToken : undefined} compact={usesPreviewLayout} showReference={!usesPreviewLayout} /> : (<div className="sm">{t('mon.previewEmpty')}</div>)}
               </ProjectionMonitorFrame>
             </div>
             <div className={`monitor-panel monitor-live${live ? ' has-signal' : ' is-idle'}`}>
-              <div className="mh"><span className="dot" /> {t('mon.live')}
-                {paged && paged.pages.length > 1 && (
-                  <span className="monpage">
-                    <button className="iconbtn" onClick={() => flipPage(-1)} disabled={paged.idx === 0} title="Page précédente (PageUp)"><i className="ti ti-chevron-left" /></button>
-                    <span className="pg">{paged.idx + 1}/{paged.pages.length}</span>
-                    <button className="iconbtn" onClick={() => flipPage(1)} disabled={paged.idx >= paged.pages.length - 1} title="Page suivante (PageDown)"><i className="ti ti-chevron-right" /></button>
-                  </span>
-                )}
-                {live?.media?.type === 'video' && (
-                  <span className="vidctl">
-                    <button className="iconbtn" onClick={vidToggle} title={vidPlaying ? 'Pause' : 'Lecture'}><i className={`ti ${vidPlaying ? 'ti-player-pause' : 'ti-player-play'}`} /></button>
-                    <button className="iconbtn" onClick={vidStop} title="Stop (retour au début)"><i className="ti ti-player-stop" /></button>
-                    <button className="iconbtn" onClick={vidToggleMute} title={vidMuted ? 'Activer le son' : 'Couper le son'}><i className={`ti ${vidMuted ? 'ti-volume-off' : 'ti-volume'}`} /></button>
-                    <input className="vvol" type="range" min={0} max={1} step={0.05} value={vidMuted ? 0 : vidVolume} onChange={(e) => vidSetVolume(Number(e.target.value))} title="Volume" />
-                    <button className={`iconbtn${vidLoop ? ' on' : ''}`} aria-pressed={vidLoop} onClick={vidToggleLoop} title="Boucle"><i className="ti ti-repeat" /></button>
-                  </span>
-                )}
-              </div>
+              <div className="mh"><span className="dot" /> {t('mon.live')}</div>
               <ProjectionMonitorFrame background={live?.media ? undefined : projectionBg} className={verseLayoutClassFor(live)} style={{ '--emph': live?.emphasisColor ?? EMPH_COLORS[0] } as React.CSSProperties}>
                 {live ? <SlideBox slide={live} emphasis={live.emphasis ? new Set(live.emphasis) : undefined} compact={usesPreviewLayout} showReference={!usesPreviewLayout} /> : (<div className="sm">{t('mon.nothing')}</div>)}
               </ProjectionMonitorFrame>
             </div>
           </div>
-
-          {/* Les actions d'envoi apparaissent dès qu'un aperçu peut être routé. */}
-          {preview && <div className="pushrow">
-            {emphMode && preview && (
-              <div className="pcard pushcolors">
-                <span className="swatches">
-                  {EMPH_COLORS.map((c) => (
-                    <button key={c} className={`sw${c === emphColor ? ' on' : ''}`} style={{ background: c }} onClick={() => setEmphColor(c)} aria-label={`Couleur ${c}`} title="Couleur du surlignage" />
-                  ))}
-                </span>
-                <span className="hlhint">· Clique un mot · <b>Maj+clic</b> = phrase</span>
-              </div>
-            )}
-            <div className="pcard pushsend">
-              {flash && <span className="hlhint ok" role="status" aria-live="polite"><i className="ti ti-check" /> {flash}</span>}
-              <button className="hlbtn go" onClick={projectPreview} disabled={!preview} title="Projeter l'aperçu sur l'écran de l'assemblée">
-                <i className="ti ti-device-tv" /> {t('mon.pushScreen')}
-              </button>
-              <button className="hlbtn go pastor" onClick={pushToPastor} disabled={!preview} title="Envoyer l'aperçu uniquement sur l'écran de retour du pasteur">
-                <i className="ti ti-broadcast" /> {t('mon.pushPastor')}
-              </button>
-            </div>
-          </div>}
 
           {/* Écran de retour pasteur (§4.3) : aperçu de ce que voit le pasteur (horloge + contenu + décompteur). */}
           <div
@@ -1048,15 +1112,7 @@ export default function App(): JSX.Element {
             hidden={monitorTarget !== 'pastor'}
           >
             <div className={`monitor-panel monitor-preview${previewDisplay ? ' has-signal' : ' is-idle'}`}>
-              <div className="mh"><i className="ti ti-device-tv" /> {t('mon.previewPastor')}
-                {previewPager && previewPager.pages.length > 1 && (
-                  <span className="monpage">
-                    <button className="iconbtn" onClick={() => flipPreviewPage(-1)} disabled={previewPager.idx === 0} title="Page précédente de l'aperçu pasteur"><i className="ti ti-chevron-left" /></button>
-                    <span className="pg">{previewPager.idx + 1}/{previewPager.pages.length}</span>
-                    <button className="iconbtn" onClick={() => flipPreviewPage(1)} disabled={previewPager.idx >= previewPager.pages.length - 1} title="Page suivante de l'aperçu pasteur"><i className="ti ti-chevron-right" /></button>
-                  </span>
-                )}
-              </div>
+              <div className="mh"><i className="ti ti-device-tv" /> {t('mon.previewPastor')}</div>
               <ReturnPreview
                 content={slideContent(previewDisplay)}
                 timer={returnTimer} clock={clock} idle={null} background={returnBg} verseLineBreak={verseLineBreak}
@@ -1067,6 +1123,7 @@ export default function App(): JSX.Element {
               <div className="mh"><span className="dot" /> {t('mon.livePastor')}</div>
               <ReturnPreview
                 content={pastorContent ? returnContentOf(pastorContent) : slideContent(live)}
+                black={(pastorContent ?? livePayload)?.kind === 'black'}
                 timer={returnTimer}
                 clock={clock}
                 idle={null}

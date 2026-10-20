@@ -72,6 +72,22 @@ describe('Projection — rendu', () => {
     expect(container.querySelector('img.pmedia')).not.toBeNull()
   })
 
+  it('conserve les lignes, le titre et le surlignage en passant aux pages suivantes d’un chant', () => {
+    const { container } = render(<Projection />)
+    send({
+      kind: 'song', title: 'Un chant · Strophe 1 · 1/2',
+      text: 'Grâce et paix\nSur tous nos chemins\nNous marchons ensemble',
+      emphasis: ['0:0'], emphasisColor: '#ffaa00'
+    })
+    expect(container.querySelector('.pverse')?.textContent).toBe('Grâce et paix\nSur tous nos chemins\nNous marchons ensemble')
+    expect(container.querySelector('.pverse .hl')).toHaveTextContent('Grâce')
+    expect(container.querySelector('.pref')).toHaveTextContent('Un chant · Strophe 1 · 1/2')
+    send({ kind: 'song', title: 'Un chant · Strophe 1 · 2/2', text: 'Et nous continuons\nDans ta lumière' })
+    expect(container.querySelector('.pverse')?.textContent).toBe('Et nous continuons\nDans ta lumière')
+    expect(container.querySelector('.pref')).toHaveTextContent('Un chant · Strophe 1 · 2/2')
+    expect(container.querySelector('.pverse .hl')).toBeNull()
+  })
+
   it('affiche une fenêtre partagée en direct plein écran', async () => {
     Object.defineProperty(navigator, 'mediaDevices', {
       configurable: true,

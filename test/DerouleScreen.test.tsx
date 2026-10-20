@@ -1,0 +1,433 @@
+// @vitest-environment jsdom
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { DerouleDocument, DerouleItem, DerouleLibrary } from '@shared/types'
+import type { Stage } from '@/operator/stage'
+
+const { current, document, library, selectService, duplicateService, saveTemplate, createFromTemplate, removeTemplate, save, mediaList, setBackground } = vi.hoisted(() => ({
+  current: vi.fn(), document: vi.fn(), library: vi.fn(), selectService: vi.fn(), duplicateService: vi.fn(), saveTemplate: vi.fn(), createFromTemplate: vi.fn(), removeTemplate: vi.fn(),
+  save: vi.fn(), mediaList: vi.fn(), setBackground: vi.fn()
+}))
+vi.mock('@/lib/api', () => ({
+  api: { deroule: { current, document, library, selectService, duplicateService, saveTemplate, createFromTemplate, removeTemplate, save }, media: { list: mediaList }, projection: { setBackground } }
+}))
+
+import { LangContext } from '@/lib/i18n'
+import DerouleScreen from '@/operator/screens/DerouleScreen'
+
+const items: DerouleItem[] = [
+  { id: 1, order: 1, type: 'verse', label: 'Jean 3:16', payload: { kind: 'verse', reference: 'Jean 3:16', text: 'Car Dieu a tant aimé le monde.' } },
+  { id: 2, order: 2, type: 'song', label: 'Grâce infinie', payload: { kind: 'song', title: 'Grâce infinie', text: 'Grâce infinie de notre Dieu.' } }
+]
+const makeStage = (): Stage => ({ go: vi.fn(), preview: vi.fn(), loadForEdit: vi.fn() })
+const initialLibrary: DerouleLibrary = {
+  currentServiceId: 1,
+  services: [
+    { id: 1, title: 'Culte du dimanche', date: '2026-10-19', itemCount: 2 },
+    { id: 2, title: 'Réunion de prière', date: '2026-10-20', itemCount: 1 }
+  ],
+  templates: []
+}
+const secondDocument: DerouleDocument = {
+  id: 2, title: 'Réunion de prière', date: '2026-10-20',
+  items: [{ id: 1, order: 1, type: 'announcement', label: 'Prière du soir' }]
+}
+const renderScreen = (stage = makeStage(), onServiceChange = vi.fn()): ReturnType<typeof render> => render(
+  <DerouleScreen stage={stage} perPage="auto" onPerPageChange={vi.fn()} onServiceChange={onServiceChange} />
+)
+const row = (label: string): HTMLElement => screen.getByRole('button', { name: `Projeter ${label}` }).closest('.drow') as HTMLElement
+
+beforeEach(() => {
+  vi.resetAllMocks()
+  current.mockResolvedValue(items)
+  document.mockImplementation(async () => ({ id: 1, title: 'Culte du dimanche', date: '2026-10-19', items: await current() }))
+  library.mockResolvedValue(initialLibrary)
+  selectService.mockResolvedValue(secondDocument)
+  save.mockResolvedValue(undefined)
+  mediaList.mockResolvedValue([])
+  setBackground.mockResolvedValue(undefined)
+})
+
+describe('Déroulé — sélection, projection et clavier', () => {
+  it('garde le direct sur le contenu projeté lors du choix et de l’aperçu d’un autre élément', async () => {
+    const stage = makeStage()
+    renderScreen(stage)
+    fireEvent.click(await screen.findByRole('button', { name: 'Projeter Jean 3:16' }))
+    fireEvent.contextMenu(row('Grâce infinie'), { clientX: 50, clientY: 100 })
+    expect(within(row('Jean 3:16')).getByText('En direct')).toBeInTheDocument()
+    expect(within(row('Grâce infinie')).queryByText('En direct')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Aperçu' }))
+    expect(stage.preview).toHaveBeenCalledWith(expect.objectContaining({ title: 'Grâce infinie' }), items[1].payload)
+    expect(stage.go).toHaveBeenCalledTimes(1)
+    expect(within(row('Jean 3:16')).getByText('En direct')).toBeInTheDocument()
+    expect(within(row('Grâce infinie')).getByText('À suivre')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Projeter', exact: true }))
+    expect(stage.go).toHaveBeenLastCalledWith(items[1].payload, expect.objectContaining({ title: 'Grâce infinie' }))
+    expect(within(row('Grâce infinie')).getByText('En direct')).toBeInTheDocument()
+  })
+
+  it('donne un aperçu directement depuis la ligne sans déclencher de projection', async () => {
+    const stage = makeStage()
+    renderScreen(stage)
+    fireEvent.click(await screen.findByRole('button', { name: 'Aperçu Jean 3:16' }))
+    expect(stage.preview).toHaveBeenCalledTimes(1)
+    expect(stage.go).not.toHaveBeenCalled()
+    expect(screen.queryByText('En direct')).not.toBeInTheDocument()
+  })
+
+  it('navigue et réordonne au clavier sans projeter, puis rend le focus après le menu', async () => {
+    const stage = makeStage()
+    renderScreen(stage)
+    const first = await screen.findByRole('button', { name: 'Projeter Jean 3:16' })
+    const second = screen.getByRole('button', { name: 'Projeter Grâce infinie' })
+    act(() => first.focus())
+    fireEvent.keyDown(first, { key: 'ArrowDown' })
+    expect(second).toHaveFocus()
+    expect(stage.go).not.toHaveBeenCalled()
+    fireEvent.keyDown(second, { key: 'ArrowUp', altKey: true })
+    await waitFor(() => expect(save).toHaveBeenCalledWith([
+      { ...items[1], order: 1 }, { ...items[0], order: 2 }
+    ], 1))
+    await waitFor(() => expect(within(row('Grâce infinie')).getByRole('button', { name: 'Monter' })).toBeDisabled())
+    expect(second).toHaveFocus()
+
+    fireEvent.keyDown(second, { key: 'F10', shiftKey: true })
+    expect(screen.getByRole('menuitem', { name: 'Aperçu' })).toHaveFocus()
+    fireEvent.keyDown(window.document.activeElement as HTMLElement, { key: 'ArrowDown' })
+    expect(screen.getByRole('menuitem', { name: 'Projeter' })).toHaveFocus()
+    fireEvent.keyDown(window.document.activeElement as HTMLElement, { key: 'Escape' })
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    expect(second).toHaveFocus()
+    expect(stage.go).not.toHaveBeenCalled()
+  })
+
+  it('ignore le défilement déjà terminé à l’ouverture du menu, mais le ferme sur un nouveau mouvement', async () => {
+    renderScreen()
+    const trigger = await screen.findByRole('button', { name: 'Projeter Grâce infinie' })
+    const list = trigger.closest('.dlist') as HTMLElement
+    list.scrollTop = 100
+    fireEvent.contextMenu(row('Grâce infinie'), { clientX: 50, clientY: 100 })
+    expect(screen.getByRole('menu')).toBeInTheDocument()
+
+    fireEvent.scroll(list)
+    expect(screen.getByRole('menu')).toBeInTheDocument()
+
+    list.scrollTop = 140
+    fireEvent.scroll(list)
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+  })
+
+  it('désactive la duplication après suppression de la sélection', async () => {
+    renderScreen()
+    const selected = await screen.findByRole('button', { name: 'Projeter Jean 3:16' })
+    act(() => selected.focus())
+    expect(screen.getByRole('button', { name: 'Dupliquer' })).toBeEnabled()
+    fireEvent.click(within(row('Jean 3:16')).getByRole('button', { name: 'Supprimer' }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Projeter Jean 3:16' })).not.toBeInTheDocument())
+    expect(screen.getByRole('button', { name: 'Dupliquer' })).toBeDisabled()
+    expect(save).toHaveBeenCalledWith([{ ...items[1], order: 1 }], 1)
+  })
+})
+
+describe('Déroulé — persistance et erreurs', () => {
+  it('bloque les mutations avant le chargement et permet de réessayer après un échec', async () => {
+    let failLoad!: (error: Error) => void
+    current.mockReturnValueOnce(new Promise<DerouleItem[]>((_resolve, reject) => { failLoad = reject }))
+    renderScreen()
+    expect(screen.getByRole('status')).toHaveTextContent('Chargement du déroulé')
+    expect(screen.getByRole('button', { name: 'Ajouter un élément' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Projeter', exact: true })).toBeDisabled()
+    await waitFor(() => expect(current).toHaveBeenCalled())
+    await act(async () => failLoad(new Error('database unavailable')))
+    expect(screen.getByRole('alert')).toHaveTextContent('Impossible de charger le déroulé')
+    expect(screen.getByRole('button', { name: 'Ajouter un élément' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Réessayer' }))
+    expect(await screen.findByRole('button', { name: 'Projeter Jean 3:16' })).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Ajouter un élément' })).toBeEnabled())
+  })
+
+  it('conserve le déroulé et la sélection si l’enregistrement échoue', async () => {
+    save.mockRejectedValueOnce(new Error('disk full'))
+    renderScreen()
+    const selected = await screen.findByRole('button', { name: 'Projeter Jean 3:16' })
+    act(() => selected.focus())
+    fireEvent.click(within(row('Jean 3:16')).getByRole('button', { name: 'Supprimer' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Le déroulé précédent est conservé')
+    expect(screen.getByRole('button', { name: 'Projeter Jean 3:16' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Dupliquer' })).toBeEnabled()
+  })
+
+  it('attend la sauvegarde avant de modifier la liste et interdit les écritures concurrentes', async () => {
+    let finishSave!: () => void
+    save.mockReturnValueOnce(new Promise<void>((resolve) => { finishSave = resolve }))
+    renderScreen()
+    await screen.findByRole('button', { name: 'Projeter Jean 3:16' })
+    fireEvent.click(within(row('Jean 3:16')).getByRole('button', { name: 'Descendre' }))
+    expect(screen.getByRole('status')).toHaveTextContent('Enregistrement')
+    expect(screen.getByRole('button', { name: 'Ajouter un élément' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Ajouter un élément' }))
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
+    expect(within(row('Jean 3:16')).getByText('1')).toBeInTheDocument()
+    await act(async () => finishSave())
+    expect(within(row('Jean 3:16')).getByText('2')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Ajouter un élément' })).toBeEnabled()
+  })
+
+  it('ne change pas le fond en direct lorsqu’un autre élément est seulement prévisualisé', async () => {
+    mediaList.mockResolvedValue([{ id: 9, type: 'image', src: 'media://fond', title: 'Ciel', category: 'Fonds', color: '#000' }])
+    renderScreen()
+    fireEvent.click(await screen.findByRole('button', { name: 'Projeter Jean 3:16' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Aperçu Grâce infinie' }))
+    fireEvent.click(within(row('Grâce infinie')).getByRole('button', { name: 'Fond de projection' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Ciel' }))
+    await waitFor(() => expect(save).toHaveBeenCalledWith([
+      items[0], { ...items[1], background: { src: 'media://fond', mediaType: 'image', scrim: 0.45 } }
+    ], 1))
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Ciel' })).not.toBeInTheDocument())
+    expect(setBackground).not.toHaveBeenCalled()
+  })
+
+  it('ne remplace pas le fond d’un nouvel élément projeté pendant une sauvegarde', async () => {
+    let finishSave!: () => void
+    save.mockReturnValueOnce(new Promise<void>((resolve) => { finishSave = resolve }))
+    mediaList.mockResolvedValue([{ id: 9, type: 'image', src: 'media://fond', title: 'Ciel', category: 'Fonds', color: '#000' }])
+    renderScreen()
+    fireEvent.click(await screen.findByRole('button', { name: 'Projeter Jean 3:16' }))
+    fireEvent.click(within(row('Jean 3:16')).getByRole('button', { name: 'Fond de projection' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Ciel' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Projeter Grâce infinie' }))
+    await act(async () => finishSave())
+    expect(within(row('Grâce infinie')).getByText('En direct')).toBeInTheDocument()
+    expect(setBackground).not.toHaveBeenCalled()
+  })
+})
+
+describe('Déroulé — bibliothèque et modèles', () => {
+  it('ouvre un autre déroulé et réinitialise les commandes locales sans modifier la projection', async () => {
+    const stage = makeStage()
+    const onServiceChange = vi.fn()
+    renderScreen(stage, onServiceChange)
+    fireEvent.click(await screen.findByRole('button', { name: 'Projeter Jean 3:16' }))
+    fireEvent.click(within(row('Jean 3:16')).getByRole('button', { name: "Éditer l'emphase" }))
+    expect(stage.loadForEdit).toHaveBeenCalledWith(items[0].payload, 1)
+    fireEvent.change(screen.getByRole('combobox', { name: 'Déroulé courant' }), { target: { value: '2' } })
+    expect(await screen.findByRole('button', { name: 'Projeter Prière du soir' })).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'Déroulé courant' })).toHaveValue('2')
+    expect(screen.queryByText('En direct')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Dupliquer', exact: true })).toBeDisabled()
+    expect(stage.go).toHaveBeenCalledTimes(1)
+    expect(setBackground).not.toHaveBeenCalled()
+    expect(onServiceChange).toHaveBeenCalledTimes(1)
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  it('duplique tout le déroulé dans une copie nommée et garde l’original accessible', async () => {
+    const copied: DerouleDocument = { id: 3, title: 'Culte du 26 octobre', date: '2026-10-19', items }
+    duplicateService.mockImplementation(async () => {
+      library.mockResolvedValue({ ...initialLibrary, currentServiceId: 3, services: [...initialLibrary.services, { ...copied, itemCount: 2 }] })
+      return copied
+    })
+    renderScreen()
+    await screen.findByRole('button', { name: 'Projeter Jean 3:16' })
+    fireEvent.click(screen.getByRole('button', { name: 'Dupliquer le déroulé', exact: true }))
+    const form = screen.getByRole('form', { name: 'Dupliquer le déroulé' })
+    fireEvent.change(within(form).getByRole('textbox', { name: 'Nom du nouveau déroulé' }), { target: { value: '  Culte du 26 octobre  ' } })
+    fireEvent.submit(form)
+    await waitFor(() => expect(duplicateService).toHaveBeenCalledWith('Culte du 26 octobre'))
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Déroulé courant' })).toHaveValue('3'))
+    expect(screen.getByRole('option', { name: /Culte du dimanche/ })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: /Culte du 26 octobre/ })).toBeInTheDocument()
+    expect(screen.queryByRole('form', { name: 'Dupliquer le déroulé' })).not.toBeInTheDocument()
+    fireEvent.click(within(row('Jean 3:16')).getByRole('button', { name: 'Supprimer' }))
+    await waitFor(() => expect(save).toHaveBeenCalledWith([{ ...items[1], order: 1 }], 3))
+  })
+
+  it('enregistre un modèle puis crée un nouveau déroulé nommé depuis ce modèle', async () => {
+    const template = { id: 8, name: 'Culte habituel', itemCount: 2 }
+    saveTemplate.mockResolvedValue(template)
+    createFromTemplate.mockResolvedValue({ id: 4, title: 'Culte de Noël', date: '2026-10-19', items })
+    const stage = makeStage()
+    renderScreen(stage)
+    await screen.findByRole('button', { name: 'Projeter Jean 3:16' })
+    fireEvent.click(screen.getByRole('button', { name: /^Modèles/ }))
+    expect(screen.getByText(/Aucun modèle enregistré/)).toBeInTheDocument()
+    const saveForm = screen.getByRole('form', { name: 'Enregistrer comme modèle' })
+    fireEvent.change(within(saveForm).getByRole('textbox', { name: 'Nom du modèle' }), { target: { value: '  Culte habituel  ' } })
+    fireEvent.submit(saveForm)
+    await waitFor(() => expect(saveTemplate).toHaveBeenCalledWith('Culte habituel'))
+    expect(await screen.findByText('Culte habituel', { exact: true })).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'Nom du modèle' })).toHaveValue('')
+    fireEvent.click(screen.getByRole('button', { name: 'Créer depuis le modèle Culte habituel' }))
+    const createForm = screen.getByRole('form', { name: 'Créer depuis le modèle' })
+    fireEvent.change(within(createForm).getByRole('textbox', { name: 'Nom du nouveau déroulé' }), { target: { value: 'Culte de Noël' } })
+    fireEvent.submit(createForm)
+    await waitFor(() => expect(createFromTemplate).toHaveBeenCalledWith(8, 'Culte de Noël'))
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Déroulé courant' })).toHaveValue('4'))
+    expect(screen.getByText('Culte habituel', { exact: true })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: /Culte du dimanche/ })).toBeInTheDocument()
+    expect(stage.go).not.toHaveBeenCalled()
+  })
+
+  it('demande une confirmation locale et conserve le modèle si la suppression échoue', async () => {
+    library.mockResolvedValue({ ...initialLibrary, templates: [{ id: 8, name: 'Culte habituel', itemCount: 2 }] })
+    removeTemplate.mockRejectedValueOnce(new Error('disk locked')).mockResolvedValueOnce(undefined)
+    renderScreen()
+    await screen.findByRole('button', { name: 'Projeter Jean 3:16' })
+    fireEvent.click(screen.getByRole('button', { name: /^Modèles/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Supprimer le modèle Culte habituel' }))
+    const confirm = screen.getByRole('group', { name: 'Confirmer la suppression du modèle' })
+    expect(within(confirm).getByRole('button', { name: 'Annuler' })).toHaveFocus()
+    expect(removeTemplate).not.toHaveBeenCalled()
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Annuler' }))
+    expect(screen.queryByRole('group', { name: 'Confirmer la suppression du modèle' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Supprimer le modèle Culte habituel' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Supprimer le modèle', exact: true }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Impossible de supprimer le modèle')
+    expect(screen.getByText('Culte habituel', { exact: true })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Supprimer le modèle', exact: true }))
+    await waitFor(() => expect(screen.queryByText('Culte habituel', { exact: true })).not.toBeInTheDocument())
+    expect(removeTemplate).toHaveBeenCalledTimes(2)
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  it('garde le nom saisi et le déroulé d’origine après un échec de duplication', async () => {
+    duplicateService.mockRejectedValue(new Error('disk full'))
+    renderScreen()
+    await screen.findByRole('button', { name: 'Projeter Jean 3:16' })
+    fireEvent.click(screen.getByRole('button', { name: 'Dupliquer le déroulé', exact: true }))
+    const form = screen.getByRole('form', { name: 'Dupliquer le déroulé' })
+    fireEvent.change(within(form).getByRole('textbox'), { target: { value: '  ' } })
+    fireEvent.submit(form)
+    expect(screen.getByRole('alert')).toHaveTextContent('entre 1 et 120 caractères')
+    expect(duplicateService).not.toHaveBeenCalled()
+    fireEvent.change(within(form).getByRole('textbox'), { target: { value: 'Prochain dimanche' } })
+    fireEvent.submit(form)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Impossible de dupliquer le déroulé')
+    expect(within(form).getByRole('textbox')).toHaveValue('Prochain dimanche')
+    expect(screen.getByRole('combobox', { name: 'Déroulé courant' })).toHaveValue('1')
+    expect(screen.getByRole('button', { name: 'Projeter Jean 3:16' })).toBeInTheDocument()
+  })
+
+  it('conserve le déroulé affiché et sa sélection lorsque l’ouverture échoue', async () => {
+    selectService.mockRejectedValue(new Error('missing service'))
+    const onServiceChange = vi.fn()
+    renderScreen(makeStage(), onServiceChange)
+    const selected = await screen.findByRole('button', { name: 'Projeter Jean 3:16' })
+    act(() => selected.focus())
+    fireEvent.change(screen.getByRole('combobox', { name: 'Déroulé courant' }), { target: { value: '2' } })
+    expect(await screen.findByRole('alert')).toHaveTextContent('Impossible d’ouvrir ce déroulé')
+    expect(screen.getByRole('combobox', { name: 'Déroulé courant' })).toHaveValue('1')
+    expect(selected).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Dupliquer', exact: true })).toBeEnabled()
+    expect(onServiceChange).not.toHaveBeenCalled()
+  })
+
+  it('préserve les noms saisis et la source lorsque l’enregistrement ou la création depuis un modèle échoue', async () => {
+    const template = { id: 8, name: 'Culte habituel', itemCount: 2 }
+    library.mockResolvedValue({ ...initialLibrary, templates: [template] })
+    saveTemplate.mockRejectedValue(new Error('disk full'))
+    createFromTemplate.mockRejectedValue(new Error('disk full'))
+    renderScreen()
+    await screen.findByRole('button', { name: 'Projeter Jean 3:16' })
+    fireEvent.click(screen.getByRole('button', { name: /^Modèles/ }))
+    const saveForm = screen.getByRole('form', { name: 'Enregistrer comme modèle' })
+    fireEvent.change(within(saveForm).getByRole('textbox'), { target: { value: '  ' } })
+    fireEvent.submit(saveForm)
+    expect(screen.getByRole('alert')).toHaveTextContent('Le nom du modèle doit contenir entre 1 et 120 caractères')
+    expect(saveTemplate).not.toHaveBeenCalled()
+    fireEvent.change(within(saveForm).getByRole('textbox'), { target: { value: 'Nouveau modèle' } })
+    fireEvent.submit(saveForm)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Impossible d’enregistrer le modèle')
+    expect(within(saveForm).getByRole('textbox')).toHaveValue('Nouveau modèle')
+    fireEvent.click(screen.getByRole('button', { name: 'Créer depuis le modèle Culte habituel' }))
+    const createForm = screen.getByRole('form', { name: 'Créer depuis le modèle' })
+    fireEvent.change(within(createForm).getByRole('textbox'), { target: { value: 'Culte spécial' } })
+    fireEvent.submit(createForm)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Impossible de créer le déroulé depuis ce modèle')
+    expect(within(createForm).getByRole('textbox')).toHaveValue('Culte spécial')
+    expect(screen.getByRole('combobox', { name: 'Déroulé courant' })).toHaveValue('1')
+    expect(screen.getByText('Culte habituel', { exact: true })).toBeInTheDocument()
+  })
+
+  it('bloque le changement de service pendant une sauvegarde', async () => {
+    let finishSave!: () => void
+    save.mockReturnValueOnce(new Promise<void>((resolve) => { finishSave = resolve }))
+    renderScreen()
+    await screen.findByRole('button', { name: 'Projeter Jean 3:16' })
+    fireEvent.click(within(row('Jean 3:16')).getByRole('button', { name: 'Descendre' }))
+    const serviceSelect = screen.getByRole('combobox', { name: 'Déroulé courant' })
+    expect(serviceSelect).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Dupliquer le déroulé' })).toBeDisabled()
+    fireEvent.change(serviceSelect, { target: { value: '2' } })
+    expect(selectService).not.toHaveBeenCalled()
+    await act(async () => finishSave())
+    expect(serviceSelect).toBeEnabled()
+    expect(serviceSelect).toHaveValue('1')
+    expect(save).toHaveBeenCalledWith([{ ...items[1], order: 1 }, { ...items[0], order: 2 }], 1)
+  })
+
+  it('refuse d’écrire si le service actif a changé ailleurs, puis recharge sans perdre de données', async () => {
+    const onServiceChange = vi.fn()
+    renderScreen(makeStage(), onServiceChange)
+    await screen.findByRole('button', { name: 'Projeter Jean 3:16' })
+    library.mockResolvedValue({ ...initialLibrary, currentServiceId: 2 })
+    fireEvent.click(within(row('Jean 3:16')).getByRole('button', { name: 'Supprimer' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Le déroulé courant a changé')
+    expect(save).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'Projeter Jean 3:16' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Ajouter un élément' })).toBeDisabled()
+    document.mockResolvedValue(secondDocument)
+    fireEvent.click(screen.getByRole('button', { name: 'Recharger le déroulé' }))
+    expect(await screen.findByRole('button', { name: 'Projeter Prière du soir' })).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Ajouter un élément' })).toBeEnabled())
+    expect(onServiceChange).toHaveBeenCalledTimes(1)
+  })
+
+  it('refuse un chargement dont le document et la bibliothèque appartiennent à deux services différents', async () => {
+    library.mockResolvedValue({ ...initialLibrary, currentServiceId: 2 })
+    renderScreen()
+    expect(await screen.findByRole('alert')).toHaveTextContent('Impossible de charger le déroulé')
+    expect(screen.queryByRole('button', { name: 'Projeter Jean 3:16' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Ajouter un élément' })).toBeDisabled()
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  it('sérialise un rechargement externe après une sauvegarde en cours', async () => {
+    let finishSave!: () => void
+    save.mockReturnValueOnce(new Promise<void>((resolve) => { finishSave = resolve }))
+    const stage = makeStage()
+    const props = { stage, perPage: 'auto' as const, onPerPageChange: vi.fn() }
+    const view = render(<DerouleScreen {...props} refreshKey={0} />)
+    await screen.findByRole('button', { name: 'Projeter Jean 3:16' })
+    fireEvent.click(within(row('Jean 3:16')).getByRole('button', { name: 'Descendre' }))
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
+    view.rerender(<DerouleScreen {...props} refreshKey={1} />)
+    expect(document).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('combobox', { name: 'Déroulé courant' })).toBeDisabled()
+    document.mockResolvedValue({ id: 1, title: 'Culte du dimanche', date: '2026-10-19', items: [{ ...items[0], label: 'Texte actualisé' }] })
+    await act(async () => finishSave())
+    expect(await screen.findByRole('button', { name: 'Projeter Texte actualisé' })).toBeInTheDocument()
+    expect(document).toHaveBeenCalledTimes(2)
+    expect(screen.queryByRole('button', { name: 'Projeter Grâce infinie' })).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Ajouter un élément' })).toBeEnabled())
+  })
+})
+
+
+describe('Déroulé — interface anglaise', () => {
+  it('traduit actions, menu et types tout en gardant les noms des contenus enregistrés', async () => {
+    render(<LangContext.Provider value="en"><DerouleScreen stage={makeStage()} perPage="auto" onPerPageChange={vi.fn()} /></LangContext.Provider>)
+    const first = await screen.findByRole('button', { name: 'Project Jean 3:16' })
+    expect(screen.getByRole('button', { name: 'Duplicate service plan' })).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'Item type to add' })).toHaveDisplayValue('New verse')
+    expect(screen.getByRole('option', { name: 'Announcement' })).toBeInTheDocument()
+    fireEvent.contextMenu(first.closest('.drow') as HTMLElement)
+    expect(screen.getByRole('menu', { name: 'Actions for Jean 3:16' })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: 'Edit emphasis' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Preview' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Templates/ }))
+    expect(screen.getByRole('textbox', { name: 'Template name' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Save as template' })).toBeInTheDocument()
+  })
+})

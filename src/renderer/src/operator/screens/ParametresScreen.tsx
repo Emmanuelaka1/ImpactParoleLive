@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { AppSettingsView, BibleVersion, DisplayInfo, MediaItem } from '@shared/types'
 import { api } from '@/lib/api'
 import { useT, toLang } from '@/lib/i18n'
@@ -15,17 +15,51 @@ export default function ParametresScreen({ onSaved, onThemeChange }: { onSaved?:
   const [backgrounds, setBackgrounds] = useState<MediaItem[]>([])
   const [saved, setSaved] = useState(false)
   const [msg, setMsg] = useState('')
+  const [error, setError] = useState('')
+  const [loadAttempt, setLoadAttempt] = useState(0)
+  const [saving, setSaving] = useState(false)
+  const savePending = useRef(false)
+  const editRevision = useRef(0)
+  const mounted = useRef(false)
+  const savedTimer = useRef<ReturnType<typeof setTimeout>>()
+  const messageTimer = useRef<ReturnType<typeof setTimeout>>()
 
   useEffect(() => {
-    api.settings.get().then(setS)
-    api.bible.versions().then((v) => setVersions(orderBibleVersions(v)))
-    api.screens.list().then(setScreens)
-    api.media.list('Tous').then((m) => setBackgrounds(m.filter((x) => x.type === 'image' || x.type === 'video')))
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      clearTimeout(savedTimer.current)
+      clearTimeout(messageTimer.current)
+    }
   }, [])
 
-  if (!s) return <div className="empty">{t('set.loading')}</div>
+  useEffect(() => {
+    let cancelled = false
+    setError('')
+    void Promise.all([api.settings.get(), api.bible.versions(), api.screens.list(), api.media.list('Tous')])
+      .then(([settings, availableVersions, displays, media]) => {
+        if (cancelled) return
+        setS(settings)
+        setVersions(orderBibleVersions(availableVersions))
+        setScreens(displays)
+        setBackgrounds(media.filter((item) => item.type === 'image' || item.type === 'video'))
+      })
+      .catch((reason) => { if (!cancelled) setError(reason instanceof Error ? reason.message : String(reason)) })
+    return () => { cancelled = true }
+  }, [loadAttempt])
 
-  const set = (patch: Partial<AppSettingsView>): void => setS({ ...s, ...patch })
+  if (!s) return <div className="empty">{error
+    ? <><div className="flashline danger" role="alert">{error}</div><button className="btn" onClick={() => setLoadAttempt((value) => value + 1)}>{t('core.retry')}</button></>
+    : t('set.loading')}</div>
+
+  const set = (patch: Partial<AppSettingsView>): void => {
+    editRevision.current++
+    setSaved(false)
+    setS((current) => current ? { ...current, ...patch } : current)
+  }
+  const reportError = (reason: unknown): void => {
+    if (mounted.current) setError(reason instanceof Error ? reason.message : String(reason))
+  }
   const selectId = (value: string): number | null => value ? Number(value) : null
   const pct = (value: number): number => Math.round(value * 100)
   const suggestedProjectionScreen = String((screens.find((x) => !x.primary) ?? screens[0])?.id ?? '')
@@ -57,28 +91,58 @@ export default function ParametresScreen({ onSaved, onThemeChange }: { onSaved?:
     set({ visibleBibleVersionCodes: orderedVisibleCodes(next) })
   }
   const showAllVersions = (): void => set({ visibleBibleVersionCodes: allVersionCodes })
-  const applyScreens = (settings: AppSettingsView): void => {
-    const projectionId = Number(settings.projectionScreen || suggestedProjectionScreen)
-    if (Number.isFinite(projectionId)) void api.screens.setProjection(projectionId)
+  const applyScreens = async (settings: AppSettingsView): Promise<void> => {
+    const projectionValue = settings.projectionScreen || suggestedProjectionScreen
+    const projectionId = Number(projectionValue)
     const returnId = settings.returnScreen ? Number(settings.returnScreen) : null
-    void api.screens.setReturn(Number.isFinite(returnId) ? returnId : null)
+    await Promise.all([
+      projectionValue && Number.isFinite(projectionId) ? api.screens.setProjection(projectionId) : Promise.resolve(),
+      api.screens.setReturn(Number.isFinite(returnId) ? returnId : null)
+    ])
   }
   const save = async (): Promise<void> => {
-    const next = await api.settings.save({ ...s, projectionScreen: projectionScreenValue || s.projectionScreen })
-    setS(next)
-    applyScreens(next)
-    onSaved?.(next)
-    setSaved(true)
-    setTimeout(() => setSaved(false), 2000)
+    if (savePending.current) return
+    savePending.current = true
+    setSaving(true)
+    setSaved(false)
+    setError('')
+    const revision = editRevision.current
+    try {
+      const next = await api.settings.save({ ...s, projectionScreen: projectionScreenValue || s.projectionScreen })
+      if (!mounted.current) return
+      if (revision === editRevision.current) setS(next)
+      onSaved?.(next)
+      await applyScreens(next)
+      if (!mounted.current) return
+      setSaved(revision === editRevision.current)
+      clearTimeout(savedTimer.current)
+      savedTimer.current = setTimeout(() => setSaved(false), 2000)
+    } catch (reason) {
+      reportError(reason)
+    } finally {
+      savePending.current = false
+      if (mounted.current) setSaving(false)
+    }
   }
   const run = async (fn: () => Promise<{ message: string }>): Promise<void> => {
-    const r = await fn()
-    setMsg(r.message)
-    setTimeout(() => setMsg(''), 5000)
+    setError('')
+    setMsg('')
+    try {
+      const r = await fn()
+      if (!mounted.current) return
+      setMsg(r.message)
+      clearTimeout(messageTimer.current)
+      messageTimer.current = setTimeout(() => setMsg(''), 5000)
+    } catch (reason) {
+      reportError(reason)
+    }
   }
   return (
-    <div className="card">
-      <div className="sectitle">{t('set.langBible')}</div>
+    <div className="settings-workspace">
+      {error && <div className="flashline danger" role="alert">{error}</div>}
+      <div className="settings-sections">
+      <section className="card settings-section" aria-labelledby="settings-language-title">
+      <div className="sectitle" id="settings-language-title"><i className="ti ti-language" aria-hidden="true" /> {t('set.langBible')}</div>
       <div className="frow"><div className="lb">{t('set.appLang')}</div>
         <select className="fselect" value={toLang(s.appLanguage)} onChange={(e) => set({ appLanguage: e.target.value })}>
           <option value="fr">{t('common.french')}</option><option value="en">{t('common.english')}</option>
@@ -125,7 +189,9 @@ export default function ParametresScreen({ onSaved, onThemeChange }: { onSaved?:
         <button className="btn" onClick={() => void run(api.bible.import)}><i className="ti ti-book-upload" /> {t('set.importBible')}</button>
       </div>
 
-      <div className="sectitle">{t('set.display')}</div>
+      </section>
+      <section className="card settings-section" aria-labelledby="settings-display-title">
+      <div className="sectitle" id="settings-display-title"><i className="ti ti-palette" aria-hidden="true" /> {t('set.display')}</div>
       <div className="frow"><div className="lb">{t('set.theme')}<small>{t('set.themeHint')}</small></div>
         <select className="fselect" value={s.theme} onChange={(e) => { set({ theme: e.target.value }); onThemeChange?.(e.target.value) }}>
           {THEMES.map((th) => <option key={th}>{th}</option>)}
@@ -142,7 +208,9 @@ export default function ParametresScreen({ onSaved, onThemeChange }: { onSaved?:
         />
         <span className="sel setting-state">{s.verseLineBreak ? t('set.verseLineBreakOn') : t('set.verseLineBreakOff')}</span>
       </div>
-      <div className="sectitle">{t('set.defaultBackgrounds')}</div>
+      </section>
+      <section className="card settings-section" aria-labelledby="settings-backgrounds-title">
+      <div className="sectitle" id="settings-backgrounds-title"><i className="ti ti-photo" aria-hidden="true" /> {t('set.defaultBackgrounds')}</div>
       <div className="frow"><div className="lb">{t('set.defaultProjectionBg')}<small>{t('set.defaultBgHint')}</small></div>
         <div className="fcontrols">
           <select className="fselect" value={s.defaultProjectionBackgroundId?.toString() ?? ''} onChange={(e) => set({ defaultProjectionBackgroundId: selectId(e.target.value) })} aria-label={`${t('set.defaultBgSelect')} ${t('set.defaultProjectionBg')}`}>
@@ -196,12 +264,14 @@ export default function ParametresScreen({ onSaved, onThemeChange }: { onSaved?:
         </div>
       </div>
 
-      <div className="sectitle">{t('set.screens')}</div>
+      </section>
+      <section className="card settings-section" aria-labelledby="settings-screens-title">
+      <div className="sectitle" id="settings-screens-title"><i className="ti ti-devices" aria-hidden="true" /> {t('set.screens')}</div>
       <div className="frow"><div className="lb">{t('set.projectionScreen')}</div>
         <select className="fselect" value={projectionScreenValue} onChange={(e) => {
           set({ projectionScreen: e.target.value })
           const id = Number(e.target.value)
-          if (Number.isFinite(id)) void api.screens.setProjection(id)
+          if (Number.isFinite(id)) void api.screens.setProjection(id).catch(reportError)
         }}>
           {screens.map((m) => <option key={m.id} value={m.id.toString()}>{m.label} ({m.width}×{m.height})</option>)}
         </select>
@@ -211,14 +281,16 @@ export default function ParametresScreen({ onSaved, onThemeChange }: { onSaved?:
           const value = e.target.value
           set({ returnScreen: value || null })
           const id = value ? Number(value) : null
-          void api.screens.setReturn(Number.isFinite(id) ? id : null)
+          void api.screens.setReturn(Number.isFinite(id) ? id : null).catch(reportError)
         }}>
           <option value="">{t('set.returnNone')}</option>
           {screens.map((m) => <option key={m.id} value={m.id.toString()}>{m.label}</option>)}
         </select>
       </div>
 
-      <div className="sectitle">{t('set.dataFolders')}</div>
+      </section>
+      <section className="card settings-section" aria-labelledby="settings-data-title">
+      <div className="sectitle" id="settings-data-title"><i className="ti ti-folder" aria-hidden="true" /> {t('set.dataFolders')}</div>
       <div className="frow"><div className="lb">{t('set.mediaFolder')}</div><div className="sel" style={{ maxWidth: 340 }}>{s.mediaFolder} <i className="ti ti-folder" /></div></div>
       <div className="frow"><div className="lb">{t('set.backup')}</div>
         <span style={{ display: 'flex', gap: 8 }}>
@@ -227,8 +299,10 @@ export default function ParametresScreen({ onSaved, onThemeChange }: { onSaved?:
         </span>
       </div>
 
-      <div style={{ marginTop: 18, display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-        <button className="btn primary" onClick={() => void save()}><i className="ti ti-device-floppy" /> {t('set.saveSettings')}</button>
+      </section>
+      </div>
+      <div className="settings-savebar">
+        <button className="btn primary" disabled={saving} aria-busy={saving} onClick={() => void save()}><i className="ti ti-device-floppy" aria-hidden="true" /> {t('set.saveSettings')}</button>
         {saved && <span style={{ color: 'var(--accent2)', fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 6 }}><i className="ti ti-check" /> {t('set.saved')}</span>}
         {msg && <span style={{ color: 'var(--muted)', fontSize: 13 }}>{msg}</span>}
       </div>

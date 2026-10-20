@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { LangContext } from '@/lib/i18n'
 import type { AppSettingsView, DisplayInfo } from '@shared/types'
 
 const h = vi.hoisted(() => ({
@@ -78,4 +79,20 @@ describe('OutputSelector', () => {
     await waitFor(() => expect(h.setReturn).toHaveBeenCalledWith(null))
     expect(h.settingsSave).toHaveBeenCalledWith({ returnScreen: null })
   })
+
+  it('traduit les sorties en anglais sans changer les écrans sélectionnés', async () => {
+    const view = render(<LangContext.Provider value="fr"><OutputSelector /></LangContext.Provider>)
+    fireEvent.click(await screen.findByText(/Projection · Moniteur 1/))
+    fireEvent.change(screen.getByLabelText('Écran de retour pasteur'), { target: { value: '' } })
+    view.rerender(<LangContext.Provider value="en"><OutputSelector /></LangContext.Provider>)
+    expect(screen.getByText('Display outputs')).toBeInTheDocument()
+    expect(screen.getByLabelText('Pastor return screen')).toHaveValue('')
+    expect(screen.getByText('No mirrored screens enabled')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('switch', { name: 'Mirror Moniteur 3' }))
+    expect(h.setMirror).toHaveBeenLastCalledWith([3])
+    expect(screen.getByText('Projection mirrored on 1 screen')).toBeInTheDocument()
+    expect(screen.getByText(/Projection · Moniteur 1/)).toBeInTheDocument()
+    expect(h.settingsSave).toHaveBeenLastCalledWith({ returnScreen: null })
+  })
+
 })

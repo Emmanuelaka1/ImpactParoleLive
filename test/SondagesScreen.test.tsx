@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import type { PollServerStartRequest, PollServerState } from '@shared/types'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { useState } from 'react'
+import type { PollServerStartRequest, PollServerState, ProjectionPayload } from '@shared/types'
 import type { Stage } from '@/operator/stage'
+import { useLivePollProjection } from '@/lib/useLivePollProjection'
 
 const mocks = vi.hoisted(() => ({
   status: vi.fn(),
@@ -69,7 +71,26 @@ function activeState(overrides: Partial<PollServerState> = {}): PollServerState 
 
 const stage = (): Stage => ({ preview: vi.fn(), go: vi.fn(), loadForEdit: vi.fn() })
 
+function ProjectionHarness({ stage: fakeStage, onUpdate = () => {}, showScreen = true }: {
+  stage: Stage
+  onUpdate?: (payload: ProjectionPayload) => void
+  showScreen?: boolean
+}): JSX.Element {
+  const [payload, setPayload] = useState<ProjectionPayload | null>(null)
+  useLivePollProjection(payload, (next) => { onUpdate(next); setPayload(next) })
+  const managedStage: Stage = {
+    ...fakeStage,
+    go: (next, slide) => { fakeStage.go(next, slide); setPayload(next) }
+  }
+  return <>
+    <button onClick={() => setPayload({ kind: 'black' })}>Écran noir du test</button>
+    <output data-testid="projected-poll">{JSON.stringify(payload)}</output>
+    {showScreen && <SondagesScreen stage={managedStage} livePayload={payload} />}
+  </>
+}
+
 describe('SondagesScreen', () => {
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
   beforeEach(() => {
     vi.clearAllMocks()
     mocks.status.mockResolvedValue(INACTIVE)
@@ -164,7 +185,8 @@ describe('SondagesScreen', () => {
 
   it('ouvre le vote local, génère le QR et synchronise les résultats live', async () => {
     const fakeStage = stage()
-    render(<SondagesScreen stage={fakeStage} />)
+    const onUpdate = vi.fn()
+    const view = render(<ProjectionHarness stage={fakeStage} onUpdate={onUpdate} />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Ouvrir' }))
     await waitFor(() => expect(mocks.start).toHaveBeenCalledWith(expect.objectContaining({
@@ -182,10 +204,36 @@ describe('SondagesScreen', () => {
 
     fireEvent.click(screen.getAllByRole('button', { name: '+1' })[0])
     await waitFor(() => expect(mocks.adjustVote).toHaveBeenCalledWith(1, 1))
+    view.rerender(<ProjectionHarness stage={fakeStage} onUpdate={onUpdate} showScreen={false} />)
+    await waitFor(() => expect(onUpdate).toHaveBeenLastCalledWith(
+      expect.objectContaining({ kind: 'poll', mode: 'live', total: 1 })
+    ), { timeout: 2000 })
+    expect(fakeStage.go).toHaveBeenCalledTimes(1)
+    expect(screen.queryByText('Collecte en cours')).not.toBeInTheDocument()
+  })
+
+  it('actualise aussi les votes manuels sans serveur tant que le même sondage reste projeté', async () => {
+    const fakeStage = stage()
+    render(<ProjectionHarness stage={fakeStage} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Résultats live' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Projeter les résultats' }))
+    fireEvent.click(screen.getAllByRole('button', { name: '+1' })[0])
     await waitFor(() => expect(fakeStage.go).toHaveBeenLastCalledWith(
-      expect.objectContaining({ kind: 'poll', mode: 'live', total: 1 }),
-      expect.anything()
+      expect.objectContaining({ kind: 'poll', mode: 'live', total: 1, joinUrl: undefined }), expect.anything()
     ))
+    expect(fakeStage.go).toHaveBeenCalledTimes(2)
+  })
+
+  it('ne reprend jamais la projection noire à la suite d’un vote manuel', async () => {
+    const fakeStage = stage()
+    render(<ProjectionHarness stage={fakeStage} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Résultats live' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Projeter les résultats' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Écran noir du test' }))
+    fireEvent.click(screen.getAllByRole('button', { name: '+1' })[0])
+    await act(async () => { await Promise.resolve() })
+    expect(fakeStage.go).toHaveBeenCalledTimes(1)
+    expect(screen.getByTestId('projected-poll')).toHaveTextContent('{"kind":"black"}')
   })
 
   it('copie le lien, exporte puis ferme et archive le sondage', async () => {
@@ -206,5 +254,50 @@ describe('SondagesScreen', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Supprimer l’archive' }))
     await waitFor(() => expect(mocks.deleteArchive).toHaveBeenCalled())
     expect(await screen.findByText('Archive supprimée.')).toBeInTheDocument()
+  })
+
+  it('ignore une restauration tardive quand un nouveau sondage a déjà été ouvert', async () => {
+    let resolve!: (state: PollServerState) => void
+    mocks.status.mockReturnValueOnce(new Promise<PollServerState>((done) => { resolve = done }))
+    render(<SondagesScreen stage={stage()} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Ouvrir' }))
+    await screen.findByAltText('QR code du lien de vote')
+    await act(async () => { resolve(activeState({ question: 'Ancienne session' })) })
+    expect(screen.getByPlaceholderText(/Question/)).toHaveValue('Nouvelle question ?')
+    expect(screen.queryByText('Ancienne session')).not.toBeInTheDocument()
+  })
+
+  it.each(['arrêt', 'fermeture'] as const)('ne réactive pas un vote après %s avec une réponse de suivi périmée', async (action) => {
+    vi.useFakeTimers()
+    render(<SondagesScreen stage={stage()} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Ouvrir' }))
+    await act(async () => { await Promise.resolve() })
+    expect(screen.getByAltText('QR code du lien de vote')).toBeInTheDocument()
+    let resolve!: (state: PollServerState) => void
+    mocks.status.mockClear()
+    mocks.status.mockReturnValueOnce(new Promise<PollServerState>((done) => { resolve = done }))
+    await act(async () => { await vi.advanceTimersByTimeAsync(2100) })
+    expect(mocks.status).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: action === 'arrêt' ? 'Arrêter le partage' : 'Fermer' }))
+    await act(async () => { await Promise.resolve() })
+    await act(async () => { resolve(activeState()) })
+    expect(screen.queryByText('Collecte en cours')).not.toBeInTheDocument()
+    if (action === 'arrêt') expect(screen.queryByAltText('QR code du lien de vote')).not.toBeInTheDocument()
+    else expect(screen.getByText('Collecte fermée')).toBeInTheDocument()
+  })
+
+  it.each([
+    { action: 'Arrêter le partage', mock: mocks.stop },
+    { action: 'Réinitialiser les votes', mock: mocks.reset },
+    { action: 'Supprimer', mock: mocks.stop }
+  ])('conserve le sondage et affiche l’erreur quand $action échoue', async ({ action, mock }) => {
+    render(<SondagesScreen stage={stage()} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Ouvrir' }))
+    await screen.findByAltText('QR code du lien de vote')
+    mock.mockRejectedValueOnce(new Error('Action indisponible'))
+    fireEvent.click(screen.getByRole('button', { name: action, exact: true }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Action indisponible')
+    expect(screen.getByText('Collecte en cours')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: action, exact: true })).toBeEnabled()
   })
 })

@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
+import { subscribeLatest } from './subscribeLatest'
 import type {
   BibleVersion,
   BibleBook,
@@ -15,12 +16,18 @@ import type {
   MediaItem,
   MediaPatch,
   DerouleItem,
+  DerouleDocument,
+  DerouleLibrary,
+  DerouleTemplateSummary,
+  CountdownPreset,
+  CountdownPresetDraft,
   AppSettingsView,
   CurrentService,
   ActionResult,
   AiStatus,
   AiImageRequest,
   AiImageResult,
+  AiImageSaveRequest,
   AiRealtimeTranscriptionToken,
   AiRealtimeTranscriptionTokenRequest,
   AiTtsEnhanceRequest,
@@ -51,6 +58,19 @@ const subscribe = <T>(channel: string) => (cb: (payload: T) => void): (() => voi
   ipcRenderer.on(channel, handler)
   return () => ipcRenderer.removeListener(channel, handler)
 }
+
+// These listeners are active before the renderer module loads. A main-process
+// replay at did-finish-load must survive a later React useEffect subscription.
+const returnContent = subscribeLatest<ProjectionPayload | null>(ipcRenderer, 'return:content')
+const projectionUpdate = subscribeLatest<ProjectionPayload>(ipcRenderer, 'projection:update', () => {
+  // A room projection takes over the pastor mirror. Do not replay an older
+  // dedicated pastor payload after the newer projection when ReturnView mounts.
+  returnContent.clear()
+})
+const projectionBackground = subscribeLatest<ProjectionBackground>(ipcRenderer, 'projection:background')
+const projectionTheme = subscribeLatest<string>(ipcRenderer, 'projection:theme')
+const returnTimer = subscribeLatest<ReturnTimer>(ipcRenderer, 'return:timer')
+const returnBackground = subscribeLatest<ProjectionBackground>(ipcRenderer, 'return:background')
 
 const api = {
   bible: {
@@ -95,12 +115,18 @@ const api = {
   media: {
     list: (category?: string): Promise<MediaItem[]> => ipcRenderer.invoke('media:list', category),
     import: (): Promise<MediaItem[]> => ipcRenderer.invoke('media:import'),
+    generatePoster: (id: number, retry?: boolean): Promise<MediaItem | null> => ipcRenderer.invoke('media:generatePoster', id, retry),
     update: (id: number, patch: MediaPatch): Promise<MediaItem | null> => ipcRenderer.invoke('media:update', id, patch),
     remove: (id: number): Promise<boolean> => ipcRenderer.invoke('media:remove', id)
   },
   ai: {
     status: (): Promise<AiStatus> => ipcRenderer.invoke('ai:status'),
     generateImage: (request: AiImageRequest): Promise<AiImageResult> => ipcRenderer.invoke('ai:generateImage', request),
+    generateImages: (request: AiImageRequest): Promise<AiImageResult[]> => ipcRenderer.invoke('ai:generateImages', request),
+    imageHistory: (): Promise<AiImageResult[]> => ipcRenderer.invoke('ai:imageHistory'),
+    archiveImage: (id: string): Promise<boolean> => ipcRenderer.invoke('ai:archiveImage', id),
+    imageData: (mediaId: number): Promise<string> => ipcRenderer.invoke('ai:imageData', mediaId),
+    saveImage: (request: AiImageSaveRequest): Promise<AiImageResult> => ipcRenderer.invoke('ai:saveImage', request),
     transcribeAudio: (request: AiTranscriptionRequest): Promise<AiTranscriptionResult> =>
       ipcRenderer.invoke('ai:transcribeAudio', request),
     enhanceTtsText: (request: AiTtsEnhanceRequest): Promise<AiTtsEnhanceResult> =>
@@ -151,34 +177,46 @@ const api = {
   },
   deroule: {
     current: (): Promise<DerouleItem[]> => ipcRenderer.invoke('deroule:current'),
-    save: (items: DerouleItem[]): Promise<void> => ipcRenderer.invoke('deroule:save', items)
+    document: (): Promise<DerouleDocument> => ipcRenderer.invoke('deroule:document'),
+    save: (items: DerouleItem[], serviceId?: number): Promise<void> => ipcRenderer.invoke('deroule:save', items, serviceId),
+    library: (): Promise<DerouleLibrary> => ipcRenderer.invoke('deroule:library'),
+    selectService: (id: number): Promise<DerouleDocument> => ipcRenderer.invoke('deroule:selectService', id),
+    duplicateService: (title: string): Promise<DerouleDocument> => ipcRenderer.invoke('deroule:duplicateService', title),
+    saveTemplate: (name: string): Promise<DerouleTemplateSummary> => ipcRenderer.invoke('deroule:saveTemplate', name),
+    createFromTemplate: (templateId: number, title: string): Promise<DerouleDocument> => ipcRenderer.invoke('deroule:createFromTemplate', templateId, title),
+    removeTemplate: (id: number): Promise<void> => ipcRenderer.invoke('deroule:removeTemplate', id)
+  },
+  timers: {
+    list: (): Promise<CountdownPreset[]> => ipcRenderer.invoke('timers:list'),
+    create: (draft: CountdownPresetDraft): Promise<CountdownPreset> => ipcRenderer.invoke('timers:create', draft),
+    remove: (id: number): Promise<boolean> => ipcRenderer.invoke('timers:remove', id)
   },
   settings: {
     get: (): Promise<AppSettingsView> => ipcRenderer.invoke('settings:get'),
     save: (patch: Partial<AppSettingsView>): Promise<AppSettingsView> => ipcRenderer.invoke('settings:save', patch)
   },
   projection: {
-    show: (payload: ProjectionPayload): Promise<boolean> => ipcRenderer.invoke('projection:show', payload),
-    onUpdate: subscribe<ProjectionPayload>('projection:update'),
+    show: (payload: ProjectionPayload, options?: { preserveReturn?: boolean }): Promise<boolean> => ipcRenderer.invoke('projection:show', payload, options),
+    onUpdate: projectionUpdate.subscribe,
     // Contrôle de la vidéo projetée
     control: send<VideoControl>('projection:control'),
     onControl: subscribe<VideoControl>('projection:control'),
     // Fond d'image/voile (opérateur → projection)
     setBackground: send<ProjectionBackground>('projection:background'),
-    onBackground: subscribe<ProjectionBackground>('projection:background'),
+    onBackground: projectionBackground.subscribe,
     // Thème (opérateur → projection, application à chaud)
     setTheme: send<string>('projection:theme'),
-    onTheme: subscribe<string>('projection:theme')
+    onTheme: projectionTheme.subscribe
   },
   returnScreen: {
     setTimer: send<ReturnTimer>('return:timer'),
-    onTimer: subscribe<ReturnTimer>('return:timer'),
+    onTimer: returnTimer.subscribe,
     // Contenu dédié à l'écran de retour pasteur (indépendant de la projection assemblée)
     setContent: send<ProjectionPayload | null>('return:content'),
-    onContent: subscribe<ProjectionPayload | null>('return:content'),
+    onContent: returnContent.subscribe,
     // Fond/voile dédié à l'écran pasteur, distinct de la projection assemblée
     setBackground: send<ProjectionBackground>('return:background'),
-    onBackground: subscribe<ProjectionBackground>('return:background')
+    onBackground: returnBackground.subscribe
   },
   screens: {
     list: (): Promise<DisplayInfo[]> => ipcRenderer.invoke('screens:list'),

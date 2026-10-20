@@ -1,0 +1,250 @@
+/* Operator menus only: never inherited by the assembly or pastor windows. */
+.op .content-direct .direct-share,
+.op .content-minuteurs .timer-type-card,
+.op .content-minuteurs .timer-console-card,
+.op .content-minuteurs .timer-library-card,
+.op .content-sondages .poll-list-card,
+.op .content-sondages .poll-editor-card,
+.op .content-parametres .settings-section {
+  background: var(--bg2);
+  border-color: var(--line);
+  border-radius: 14px;
+  box-shadow: none;
+}
+
+.op .content-direct .ch,
+.op .content-minuteurs .ch,
+.op .content-projection .ch,
+.op .content-sondages .ch,
+.op .content-parametres .sectitle {
+  color: var(--txt);
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.op .content-direct .ch > span:first-child,
+.op .content-sondages .ch > span:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.op .content-direct .direct-share-head,
+.op .content-minuteurs .timer-type-card > .ch,
+.op .content-minuteurs .timer-console-card > .ch,
+.op .content-sondages .poll-editor-head,
+.op .content-sondages .poll-list-card > .ch {
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+/* Direct: keep source selection and its result visible together. */
+.op .content-direct .direct-share-intro { margin: 0 0 18px; font-size: 13px; line-height: 1.55; }
+.op .content-direct .direct-share-layout { grid-template-columns: minmax(0, .95fr) minmax(0, 1.2fr); gap: 20px; align-items: start; }
+.op .content-direct .direct-source-kind { padding: 4px; gap: 3px; background: var(--bg); border: 1px solid var(--line); border-radius: 11px; }
+.op .content-direct .direct-source-kind > button { min-height: 36px; border-color: transparent; background: transparent; }
+.op .content-direct .direct-source-kind > button.on { background: var(--bg3); border-color: var(--line); color: var(--txt); }
+.op .content-direct .direct-source-toolbar { min-height: 36px; margin-bottom: 10px; color: var(--txt); font-size: 13px; }
+.op .content-direct .direct-source-grid { max-height: 350px; gap: 10px; padding: 2px 4px 4px 2px; }
+.op .content-direct .share-source { padding: 6px; background: var(--bg); border-radius: 10px; }
+.op .content-direct .share-source span { font-size: 12px; line-height: 1.4; padding: 9px 3px 4px; }
+.op .content-direct .share-source.selected { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--bg)); }
+.op .content-direct .direct-preview { min-height: 0; aspect-ratio: 16 / 10; border-radius: 12px; background: var(--bg); }
+.op .content-direct .broadcast-preview-label { padding: 10px 12px; font-size: 12px; letter-spacing: 0; text-transform: none; }
+.op .content-direct .broadcast-status { padding: 6px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); font-size: 12px; letter-spacing: 0; }
+.op .content-direct .direct-share-actions { padding-top: 16px; border-top: 1px solid var(--line); margin-top: 20px; flex-wrap: wrap; }
+.op .content-direct .direct-share-actions .hint { max-width: 650px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.op .content-direct .direct-share-actions .btn { min-height: 40px; padding-inline: 16px; }
+
+/* Timers: a compact mode rail gives the console room to breathe. */
+.op .content-minuteurs .timer-workspace { grid-template-columns: minmax(220px, .65fr) minmax(0, 1.65fr); }
+.op .content-minuteurs .timer-type-card { padding: 16px 12px; }
+.op .content-minuteurs .timer-type-card > .ch { margin-inline: 4px; }
+.op .content-minuteurs .timer-type-card .row { width: 100%; min-height: 46px; margin: 4px 0; text-align: left; background: transparent; line-height: 1.4; }
+.op .content-minuteurs .timer-type-card .row.on { background: color-mix(in srgb, var(--accent) 12%, var(--bg)); }
+.op .content-minuteurs .timer-type-card .row:hover { background: var(--bg3); color: var(--txt); }
+.op .content-minuteurs .timer-type-card .row:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.op .content-minuteurs .timer-console-card { padding: 16px 20px; }
+.op .content-minuteurs .timer-console-card .big-timer {
+  padding: 12px 16px;
+  margin: 0 0 14px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  font-size: 60px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  letter-spacing: 1px;
+}
+.op .content-minuteurs .timer-console-card.running .big-timer { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
+.op .content-minuteurs .timer-ctrls { justify-content: flex-start; gap: 7px; margin-bottom: 6px; }
+.op .content-minuteurs .timer-ctrls .btn { min-height: 37px; }
+.op .content-minuteurs .timer-return-toggle { margin-left: auto; }
+.op .content-minuteurs .timer-console-card .frow { align-items: center; padding: 11px 0; gap: 12px; }
+.op .content-minuteurs .timer-console-card .lb { width: 150px; font-size: 13px; }
+.op .content-minuteurs .timer-console-card .fselect { max-width: 300px; }
+.op .content-minuteurs .timer-console-card .pcap { margin-top: 12px; color: var(--muted); line-height: 1.5; }
+.op .content-minuteurs .timer-library-head { padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+.op .content-minuteurs .timer-library-head p { color: var(--muted); font-size: 12px; }
+.op .content-minuteurs .timer-preset-row { padding: 11px 12px; background: var(--bg); }
+.op .content-minuteurs .timer-preset-copy strong { font-size: 14px; font-weight: 650; }
+.op .content-minuteurs .timer-preset-copy > span { color: var(--muted); font-family: var(--font); font-size: 12px; }
+.op .content-minuteurs .timer-preset-actions .iconbtn.danger { margin-left: 5px; }
+.op .content-minuteurs .timer-active-badge { font-size: 10px; letter-spacing: 0; text-transform: none; }
+.op .content-minuteurs .timer-preset-form label { color: var(--txt); font-size: 12px; }
+
+/* Projection: the gallery is a bounded library beside the working preview. */
+.op .content-projection .projection-workspace { min-width: 0; }
+.op .content-projection .projection-workspace > .ch { margin-bottom: 16px; }
+.op .content-projection .ptool { padding: 12px 14px; gap: 10px; background: var(--bg2); border: 1px solid var(--line); border-radius: 12px; margin-bottom: 16px; }
+.op .content-projection .ptool .lb { font-size: 12px; font-weight: 650; color: var(--muted); }
+.op .content-projection .ptool .seg { flex-wrap: wrap; }
+.op .content-projection .ptool .seg button { min-height: 36px; font-size: 12px; }
+.op .content-projection .projection-target-controls { display: flex; align-items: center; gap: 10px; flex: 1 1 400px; min-width: 0; }
+.op .content-projection .projection-scrim-controls { display: flex; align-items: center; gap: 9px; white-space: nowrap; }
+.op .content-projection .projection-layout { display: grid; grid-template-columns: minmax(230px, .65fr) minmax(0, 1.35fr); gap: 16px; align-items: start; }
+.op .content-projection .bgpick {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: start;
+  gap: 10px;
+  max-height: 490px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 12px;
+  background: var(--bg2);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  scrollbar-gutter: stable;
+}
+.op .content-projection .bgtile { border-width: 1px; border-radius: 9px; }
+.op .content-projection .bgtile.on { box-shadow: 0 0 0 2px var(--accent); }
+.op .content-projection .bgname { font-size: 11px; line-height: 1.35; }
+.op .content-projection .projection-preview-panel { min-width: 0; }
+.op .content-projection .pslide { min-height: 290px; padding: 28px; border-radius: 13px; }
+.op .content-projection .pslide .pc .big { font-size: 22px; line-height: 1.5; overflow-wrap: anywhere; }
+.op .content-projection .projection-empty-content { padding: 0; }
+.op .content-projection .projection-empty-content strong { font-size: 16px; }
+.op .content-projection .projection-empty-content span { max-width: 370px; line-height: 1.5; }
+.op .content-projection .projection-preview-panel > .acts { gap: 10px; }
+.op .content-projection .projection-preview-panel > .acts .btn { min-height: 40px; }
+.op .content-projection .projection-preview-panel > .acts .hint { flex: 1 1 210px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.op .content-projection .qtiles { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; margin-top: 16px; }
+.op .content-projection .qtile {
+  min-height: 84px;
+  height: auto;
+  padding: 14px 10px;
+  gap: 9px;
+  background: var(--bg2);
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  color: var(--txt);
+}
+.op .content-projection .qtile:hover { background: var(--bg3); border-color: var(--accent); }
+.op .content-projection .qtile .qs { color: var(--muted); font-size: 12px; line-height: 1.45; }
+.op .content-projection .qtile-home > i { color: var(--accent); }
+.op .content-projection .qtile-black { background: var(--bg); }
+.op .content-projection .pcap { color: var(--muted); font-size: 12px; line-height: 1.5; }
+
+/* Polls: align answer controls and make the collection state easy to scan. */
+.op .content-sondages .poll-screen { grid-template-columns: minmax(230px, .65fr) minmax(0, 1.7fr); }
+.op .content-sondages .poll-list { gap: 8px; }
+.op .content-sondages .poll-list-row { min-height: 70px; padding: 12px; background: var(--bg); }
+.op .content-sondages .poll-list-row strong { font-size: 13px; line-height: 1.45; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.op .content-sondages .poll-list-row small { font-size: 12px; }
+.op .content-sondages .poll-editor-card { gap: 15px; }
+.op .content-sondages .poll-question-input { font-size: 17px; font-weight: 650; padding: 13px 14px; background: var(--bg); }
+.op .content-sondages .poll-share-panel { border-color: var(--line); background: var(--bg3); padding: 16px; }
+.op .content-sondages .poll-share-copy h3 { font-size: 17px; }
+.op .content-sondages .poll-server-status { font-family: var(--font); font-size: 11px; letter-spacing: 0; }
+.op .content-sondages .poll-section-label { color: var(--txt); font-size: 13px; letter-spacing: 0; text-transform: none; }
+.op .content-sondages .poll-mode-seg button { min-height: 38px; padding-inline: 8px; line-height: 1.4; white-space: normal; }
+.op .content-sondages .polrow { grid-template-columns: minmax(110px, 1.35fr) 30px 26px 30px 30px minmax(60px, 1fr) 42px; gap: 7px; padding: 12px; margin: 0; background: var(--bg); }
+.op .content-sondages .polrow .finput { width: 100%; max-width: none; font-family: var(--font); font-size: 13px; }
+.op .content-sondages .polrow .pvotes, .op .content-sondages .polrow .ppct { text-align: right; font-variant-numeric: tabular-nums; }
+.op .content-sondages .polrow .pbar { min-width: 0; }
+.op .content-sondages .poll-editor-footer { padding-top: 14px; border-top: 1px solid var(--line); }
+.op .content-sondages .poll-total { font-size: 12px; }
+.op .content-sondages .poll-privacy-note { color: var(--muted); font-size: 12px; line-height: 1.5; }
+
+/* Settings: separate domains and keep the save action within reach. */
+.op .content-parametres .settings-workspace { display: flex; flex-direction: column; gap: 12px; height: 100%; min-width: 0; min-height: 0; overflow: hidden; }
+.op .content-parametres .settings-sections { display: flex; flex-direction: column; gap: 16px; flex: 1; min-height: 0; overflow-y: auto; padding: 0 3px 2px 0; }
+.op .content-parametres .settings-section { flex-shrink: 0; padding: 0 20px 6px; overflow: visible; }
+.op .content-parametres .settings-section .sectitle { display: flex; align-items: center; gap: 9px; margin: 0 -20px 0; padding: 16px 20px; background: color-mix(in srgb, var(--bg3) 55%, var(--bg2)); border-bottom: 1px solid var(--line); border-radius: 14px 14px 0 0; }
+.op .content-parametres .settings-section .sectitle > i { color: var(--accent); font-size: 18px; }
+.op .content-parametres .settings-section .frow { gap: 16px; align-items: center; padding: 14px 0; }
+.op .content-parametres .settings-section .lb { width: 240px; flex: 0 0 240px; font-size: 13px; font-weight: 550; line-height: 1.5; }
+.op .content-parametres .settings-section .lb small { color: var(--muted); font-size: 12px; font-weight: 400; line-height: 1.45; margin-top: 3px; }
+.op .content-parametres .settings-section .fselect { max-width: 380px; min-height: 38px; background: var(--bg); }
+.op .content-parametres .settings-section .fcontrols { gap: 12px; }
+.op .content-parametres .settings-section .frange { min-width: 220px; }
+.op .content-parametres .version-picker { min-width: 0; }
+.op .content-parametres .version-chip-grid { gap: 7px; max-width: 730px; }
+.op .content-parametres .version-choice { min-width: 51px; height: 32px; border-radius: 7px; font-size: 12px; background: var(--bg); }
+.op .content-parametres .version-choice.on { background: color-mix(in srgb, var(--accent) 10%, var(--bg)); }
+.op .content-parametres .settings-section .setting-state { min-height: 34px; border: 0; background: transparent; padding: 5px 0; }
+.op .content-parametres .settings-section .sel { overflow-wrap: anywhere; min-width: 0; }
+.op .content-parametres .settings-savebar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg2);
+  box-shadow: none;
+}
+.op .content-parametres .settings-savebar > .btn { min-height: 40px; }
+
+@media (max-width: 1200px) {
+  .op .content-minuteurs .timer-workspace { grid-template-columns: minmax(205px, .65fr) minmax(0, 1.4fr); gap: 12px; }
+  .op .content-minuteurs .timer-console-card { padding: 14px; }
+  .op .content-minuteurs .timer-console-card .lb { width: 110px; }
+  .op .content-minuteurs .timer-return-toggle { margin-left: 0; }
+  .op .content-projection .projection-layout { grid-template-columns: minmax(220px, .75fr) minmax(0, 1.25fr); gap: 12px; }
+  .op .content-projection .ptool { padding: 10px 12px; gap: 8px; margin-bottom: 12px; }
+  .op .content-projection .projection-target-controls { flex-basis: 100%; }
+  .op .content-projection .ptool .seg { flex: 1; }
+  .op .content-projection .pslide { min-height: 170px; padding: 16px; }
+  .op .content-projection .projection-empty-content { min-height: 130px; }
+  .op .content-projection .pslide .pc .big { font-size: 18px; }
+  .op .content-projection .bgpick { max-height: 340px; }
+  .op .content-projection .qtiles { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; margin-top: 10px; }
+  .op .content-projection .qtile { min-height: 64px; gap: 5px; padding: 7px 6px; }
+  .op .content-projection .qtile .qs { font-size: 11px; line-height: 1.35; }
+  .op .content-sondages .poll-screen { grid-template-columns: minmax(210px, .65fr) minmax(0, 1.4fr); gap: 12px; }
+  .op .content-sondages .poll-share-panel { grid-template-columns: 100px minmax(0, 1fr); gap: 12px; padding: 12px; }
+  .op .content-sondages .poll-qr-frame { width: 100px; height: 100px; }
+  .op .content-sondages .poll-share-actions .danger:last-child { margin-left: 0; }
+  .op .content-sondages .poll-mode-seg { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .op .content-sondages .polrow { grid-template-columns: minmax(0, 1fr) 30px 26px 30px 30px; gap: 7px; padding: 10px; }
+  .op .content-sondages .poll-mode-seg button:last-child { grid-column: auto; }
+  .op .content-sondages .polrow .pbar { grid-column: 1 / 4; width: 100%; }
+  .op .content-sondages .polrow .ppct { grid-column: 4 / 6; }
+  .op .content-parametres .settings-section .lb { width: 210px; flex-basis: 210px; }
+  .op .content-parametres .settings-section .fcontrols .fselect { min-width: 0; flex-basis: 100%; }
+}
+
+@media (max-width: 900px) {
+  .op .content-direct .direct-share-layout,
+  .op .content-minuteurs .timer-workspace,
+  .op .content-projection .projection-layout,
+  .op .content-sondages .poll-screen { grid-template-columns: minmax(0, 1fr); }
+  .op .content-direct .direct-source-grid { max-height: 240px; }
+  .op .content-minuteurs .timer-type-card { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+  .op .content-minuteurs .timer-type-card > .ch { grid-column: 1 / -1; }
+  .op .content-minuteurs .timer-type-card .row { margin: 0; }
+  .op .content-minuteurs .timer-console-card .big-timer { font-size: 52px; }
+  .op .content-projection .bgpick { max-height: 220px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .op .content-sondages .poll-list { max-height: 190px; }
+  .op .content-sondages .poll-privacy-note { margin-top: 14px; }
+  .op .content-parametres .settings-section .frow { gap: 9px; }
+  .op .content-parametres .settings-section .lb { flex-basis: 100%; width: auto; }
+  .op .content-parametres .settings-section .fselect { max-width: none; }
+  .op .content-parametres .version-picker { flex-basis: 100%; }
+}

@@ -120,15 +120,13 @@ for (const rel of ['out/main/index.js', 'out/preload/index.js', 'out/renderer/in
 }
 
 if (process.env.OPENAI_API_KEY) {
-  const key = process.env.OPENAI_API_KEY
-  pass(`OPENAI_API_KEY presente (${key.slice(0, 3)}...${key.slice(-4)}, ${key.length} caracteres)`)
+  pass('OPENAI_API_KEY presente (valeur masquee)')
 } else {
   warn('OPENAI_API_KEY absente: IA images/transcription desactivees sur ce poste')
 }
 
 if (process.env.ELEVENLABS_API_KEY) {
-  const key = process.env.ELEVENLABS_API_KEY
-  pass(`ELEVENLABS_API_KEY presente (${key.slice(0, 3)}...${key.slice(-4)}, ${key.length} caracteres)`)
+  pass('ELEVENLABS_API_KEY presente (valeur masquee)')
 } else {
   warn('ELEVENLABS_API_KEY absente: Text to Speech cloud desactive sur ce poste')
 }

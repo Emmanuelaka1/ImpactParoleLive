@@ -1,0 +1,185 @@
+/* Console uniquement : les thèmes et les sorties de projection gardent leur rendu. */
+.op {
+  --ui-panel: color-mix(in srgb, var(--bg2) 76%, var(--bg3));
+  --ui-border: color-mix(in srgb, var(--line) 82%, var(--muted));
+  --ui-selected: color-mix(in srgb, var(--accent) 11%, var(--bg2));
+}
+
+/* Navigation : une destination, une icône et un état de sélection net. */
+.op .nav { padding: 16px 12px 12px; background: var(--bg); }
+.op .logo { padding: 8px 8px 18px; margin-bottom: 14px; }
+.op .logo .nm { font-size: 16px; font-weight: 720; letter-spacing: -.025em; }
+.op .logo .sb { color: var(--muted); font-size: 11px; margin-top: 4px; }
+.op .navsec-t { color: var(--muted); font-size: 10px; letter-spacing: .1em; padding: 4px 12px 8px; }
+.op .navsec + .navsec { margin-top: 16px; }
+.op .nitem {
+  gap: 10px; min-height: 40px; padding: 5px 9px; border-radius: 8px;
+  color: var(--muted); font-size: 13px; font-weight: 550;
+}
+.op .nitem > i {
+  flex: 0 0 28px; width: 28px; height: 28px; display: grid; place-items: center;
+  border-radius: 6px; font-size: 18px; color: var(--muted);
+}
+.op .nitem:hover { background: var(--bg2); border-color: var(--line); color: var(--txt); }
+.op .nitem.on { background: var(--ui-selected); color: var(--txt); border-color: color-mix(in srgb, var(--accent) 36%, var(--line)); box-shadow: none; }
+.op .nitem.on > i { background: var(--accent); color: var(--accent-ink); }
+.op .nitem.on::before { top: 12px; bottom: 12px; width: 2px; }
+.op .nav-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.op .nav-status { border-radius: 8px; background: var(--bg2); border-color: var(--line); }
+.op .nav-status.on { background: color-mix(in srgb, var(--accent2) 7%, var(--bg)); border-color: color-mix(in srgb, var(--accent2) 32%, var(--line)); }
+.op .nav-status-copy small { color: var(--muted); }
+.op .nuser { margin-top: 10px; padding-bottom: 2px; font-size: 12px; }
+.op.nav-collapsed .nav { padding: 16px 10px 12px; }
+.op.nav-collapsed .logo { padding: 42px 0 14px; }
+.op.nav-collapsed .nitem { width: 44px; padding: 0; }
+.op.nav-collapsed .nitem > i { flex-basis: 30px; width: 30px; height: 30px; }
+.op.nav-collapsed .nitem.on::before { left: -9px; }
+.op.nav-collapsed .navsec + .navsec { margin-top: 10px; }
+
+/* Le titre, les commandes live et les sorties partagent une seule ligne. */
+.op .top {
+  grid-template-columns: minmax(0, 1fr) max-content auto;
+  grid-template-areas: "title actions meta";
+  gap: 12px; padding: 10px 22px;
+  background: var(--bg2); border-bottom-color: var(--ui-border);
+  box-shadow: none; backdrop-filter: none;
+}
+.op .top::after { display: none; }
+.op .top-id { gap: 12px; }
+.op .top-id-icon {
+  width: 40px; height: 40px; flex-basis: 40px; border-radius: 10px;
+  background: var(--bg3); border-color: var(--ui-border); color: var(--accent);
+}
+.op .top-id-icon i { font-size: 22px; }
+.op .top .ttl { font-size: 22px; font-weight: 700; line-height: 1.15; letter-spacing: -.025em; }
+.op .top .day { margin-top: 4px; font-size: 12px; color: var(--muted); font-weight: 400; }
+.op .top-right { gap: 8px; }
+.op .quickbar { justify-content: flex-start; padding-top: 0; border-top: 0; gap: 7px; }
+.op .headproj { border-radius: 8px; padding: 3px; background: var(--bg); }
+.op .headproj .tb { height: 32px; min-width: 32px; border-radius: 5px; }
+.op .headproj .tb.go { min-width: 110px; padding-inline: 14px; font-weight: 650; }
+.op .headproj .pageind { font-variant-numeric: tabular-nums; }
+.op .qbtn { height: 34px; border-radius: 7px; background: transparent; }
+.op .qbtn:hover { color: var(--txt); background: var(--bg3); }
+.op .quickbar .qbtn[aria-current="page"] {
+  color: var(--txt); background: var(--ui-selected); border-color: var(--accent);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.op .quickbar .qbtn[aria-current="page"] > i { color: var(--accent); }
+.op .quickbar .qbtn[aria-current="page"] kbd {
+  background: color-mix(in srgb, var(--accent) 16%, var(--bg2));
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); opacity: 1;
+}
+.op .qsep { margin-inline: 4px; height: 22px; }
+.op .themesel, .op .chip { border-radius: 7px; }
+.op .top .chip { font-family: var(--mono); font-size: 10px; }
+
+/* Rythme partagé par les treize écrans. */
+.op .content { padding: 18px 22px; }
+.op .content .card {
+  background: var(--ui-panel); border-color: var(--ui-border);
+  border-radius: 12px; box-shadow: none;
+}
+.op .content .ch {
+  color: var(--txt); font-size: 14px; font-weight: 650; line-height: 1.45;
+  text-transform: none; letter-spacing: -.01em;
+  margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--line);
+}
+.op .content .ch > i { color: var(--muted); font-size: 18px; }
+.op .content :is(.btn, .tb) { min-height: 34px; border-radius: 7px; font-size: 12px; font-weight: 550; }
+.op .content .btn:not(.primary):not(.danger):not(.capture-stop) { background: var(--bg2); color: var(--txt); border-color: var(--ui-border); }
+.op .content .btn.primary { font-weight: 650; }
+.op .content .btn:disabled { opacity: .45; }
+.op .content .btn:not(.danger):not(.capture-stop):not(:disabled):hover { border-color: var(--accent); }
+.op .content .tb:not(.go):not(:disabled):hover { color: var(--txt); background: var(--bg3); }
+.op .content .iconbtn { width: 30px; height: 30px; flex-shrink: 0; border-radius: 7px; }
+.op .content :is(.fselect, .finput) { min-height: 36px; border-radius: 7px; border-color: var(--ui-border); }
+.op .content .fselect.mini { min-height: 30px; }
+.op .content .search { border-radius: 8px; border-color: var(--ui-border); background: var(--bg); --search-bg: var(--bg); }
+.op .content .search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent); }
+.op .content .search input:focus-visible { outline: none; }
+.op .content .search input { font-size: 13px; padding-block: 11px; }
+.op .content .search input::placeholder { color: var(--muted); }
+.op .content :is(.cp, .chip) { font-size: 11px; border-radius: 6px; }
+.op .content .cp { min-height: 29px; }
+.op .content .cp.on { background: var(--ui-selected); border-color: var(--accent); color: var(--txt); box-shadow: none; }
+.op .content .empty-state { background: transparent; box-shadow: none; border-style: dashed; border-color: var(--ui-border); }
+.op .content .empty-state-copy p { color: var(--muted); font-size: 13px; }
+.op :is(button, input, select, textarea, summary):focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 3px;
+}
+.op :is(input[type="checkbox"], input[type="radio"], input[type="range"]) { accent-color: var(--accent); }
+.op .content, .op .content * { scrollbar-width: thin; scrollbar-color: var(--ui-border) transparent; }
+
+/* Les moniteurs restent distincts des formulaires et des bibliothèques. */
+.op .monitor-dock { border-radius: 10px; border-color: var(--ui-border); background: var(--bg); box-shadow: none; }
+.op .monitor-dock-head {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center; flex: 0 0 auto; gap: 12px;
+}
+.op .monitor-dock-title h2 { font-weight: 650; }
+.op .monitor-eyebrow { color: var(--muted); letter-spacing: .07em; }
+.op .monitor-tabs { width: auto; border-radius: 7px; background: var(--bg2); box-shadow: none; }
+.op .monitor-tabs button { border-radius: 5px; }
+.op .monitor-tabs button.on { box-shadow: none; background: var(--bg3); }
+.op .monitor-dock .mh { color: var(--muted); }
+.op .monitor-dock .hlbtn { border-radius: 6px; }
+.op .monitor-toolbar {
+  display: flex; align-items: center; justify-content: flex-start;
+  min-width: 0; gap: 10px; padding: 4px;
+  overflow-x: auto; scrollbar-width: thin;
+}
+.op .monitor-toolbar > .monitor-actions {
+  display: inline-flex; align-items: center; flex: 0 0 auto;
+  flex-wrap: nowrap; margin: 0; gap: 5px;
+}
+.op .monitor-toolbar > .monitor-actions + .monitor-actions { border-left: 1px solid var(--line); padding-left: 10px; }
+.op .monitor-toolbar .monitor-action-label { color: var(--muted); font-size: 14px; margin-right: 2px; }
+.op .monitor-dock .monitor-toolbar :is(.iconbtn, .prevacts .hlbtn) { width: 30px; height: 30px; }
+.op .monitor-toolbar .hlbtn { min-height: 30px; white-space: nowrap; font-size: 11px; }
+.op .monitor-toolbar .swatches { display: inline-flex; flex-wrap: nowrap; gap: 5px; }
+.op .monitor-toolbar .hlhint { white-space: nowrap; font-size: 11px; }
+.op .monitor-toolbar .monitor-send { margin-left: auto; }
+
+/* Un contenu chargé dispose d'une vraie surface de lecture, sans tasser les écrans au repos. */
+.op .content-preview-grid { grid-template-rows: minmax(0, 1fr) calc(clamp(126px, 17vh, 168px) + 12px); }
+.op .content-preview-grid > .monitor-dock { grid-row: 2; }
+.op .content-preview-grid:has(.monitor-set:not([hidden]) .has-signal) {
+  grid-template-rows: minmax(0, 1fr) clamp(230px, 28vh, 300px);
+}
+.op .monitor-dock > .monitor-set { flex: 1 1 0; }
+
+@container operator-workspace (max-width: 1120px) {
+  .op .top {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "title meta" "actions actions";
+    padding: 10px 16px; gap: 8px 12px;
+  }
+}
+@container operator-workspace (max-width: 980px) {
+  .op .top .ttl { font-size: 20px; }
+  .op .top-id-icon { width: 34px; height: 34px; flex-basis: 34px; }
+  .op .top-id-icon i { font-size: 19px; }
+  .op .top .day { font-size: 11px; }
+  .op .content { padding: 14px 16px; }
+  .op .content .card { padding: 14px; }
+  .op .content .ch { margin-bottom: 12px; padding-bottom: 10px; }
+  .op .monitor-eyebrow { display: none; }
+  .op .monitor-send .hlbtn { width: 30px; padding: 0; justify-content: center; }
+  .op .monitor-send .hlbtn > span { display: none; }
+}
+@container operator-workspace (max-width: 720px) {
+  .op .top { grid-template-columns: minmax(0, 1fr); grid-template-areas: "title" "actions" "meta"; }
+  .op .top-right { flex-wrap: wrap; justify-content: flex-start; padding-top: 7px; }
+  .op .quickbar { flex-wrap: wrap; }
+  .op .monitor-dock-head { gap: 8px; }
+  .op .monitor-toolbar { justify-content: flex-start; }
+}
+@container operator-workspace (max-width: 680px) {
+  .op .content-preview-grid > .monitor-dock > .monitor-set > div > :is(.slidebox, .rprev) {
+    min-height: 170px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .op .nav, .op .nitem, .op .content button { transition: none; }
+}
