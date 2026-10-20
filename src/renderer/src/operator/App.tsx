@@ -946,7 +946,7 @@ export default function App(): JSX.Element {
           <div className="quickbar" role="toolbar" aria-label={t('app.quickActions')}>
             {projectionPager}
             <span className="qsep" />
-            <button type="button" className="qbtn" onClick={showHome} title={t('app.homeKey')} aria-label={t('app.home')} aria-keyshortcuts="H"><i className="ti ti-home" /> <kbd aria-hidden="true">H</kbd></button>
+            <button type="button" className="qbtn" onClick={showHome} title={t('app.homeKey')} aria-label={t('app.home')} aria-pressed={livePayload?.kind === 'home'} aria-keyshortcuts="H"><i className="ti ti-home" aria-hidden="true" /> <kbd aria-hidden="true">H</kbd></button>
             <button type="button" className="qbtn" onClick={() => setTab('bible')} title={t('app.bibleKey')} aria-label={t('app.openBible')} aria-current={tab === 'bible' ? 'page' : undefined} aria-keyshortcuts="B"><i className="ti ti-book" aria-hidden="true" /> <kbd aria-hidden="true">B</kbd></button>
             <button type="button" className="qbtn" onClick={() => setTab('minuteurs')} title={t('app.timersKey')} aria-label={t('app.openTimers')} aria-current={tab === 'minuteurs' ? 'page' : undefined} aria-keyshortcuts="M"><i className="ti ti-clock-hour-4" aria-hidden="true" /> <kbd aria-hidden="true">M</kbd></button>
           </div>
