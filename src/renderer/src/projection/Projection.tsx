@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { ProjectionPayload } from '@shared/types'
 import { api } from '@/lib/api'
 import { DEFAULT_EMPHASIS_COLOR, emphasisSet, renderEmphasis as renderVerse } from '@/lib/emphasis'
+import { translate, type Translator } from '@/lib/i18n'
 import { useOutputSettings } from '@/lib/useOutputSettings'
 import { useOutputTextFit } from '@/lib/useOutputTextFit'
 import { VerseReference } from '@/components/VerseReference'
@@ -9,7 +10,9 @@ import { VerseRows } from '@/components/OutputLayers'
 
 export default function Projection(): JSX.Element {
   const [payload, setPayload] = useState<ProjectionPayload | null>(null)
-  const { bg, verseLineBreak } = useOutputSettings('projection')
+  const { bg, verseLineBreak, lang } = useOutputSettings('projection')
+  // Langue d'interface enregistrée (relue quand la régie la change) : la salle suit la régie.
+  const t: Translator = (key, params) => translate(lang, key, params)
   useEffect(() => api.projection.onUpdate(setPayload), [])
   const isVersePayload = payload?.kind === 'verse'
   const effectiveVerseLineBreak = isVersePayload ? payload.verseLineBreak ?? verseLineBreak : verseLineBreak
@@ -24,12 +27,12 @@ export default function Projection(): JSX.Element {
   // Contrôle de la vidéo projetée depuis l'opérateur.
   const videoRef = useRef<HTMLVideoElement>(null)
   const liveCaptureRef = useRef<HTMLVideoElement>(null)
-  const [liveCaptureError, setLiveCaptureError] = useState('')
+  const [liveCaptureFailed, setLiveCaptureFailed] = useState(false)
   useEffect(() => {
     if (payload?.kind !== 'liveCapture') return
     let active = true
     let stream: MediaStream | null = null
-    setLiveCaptureError('')
+    setLiveCaptureFailed(false)
     const desktopVideo = { mandatory: { chromeMediaSource: 'desktop', chromeMediaSourceId: payload.sourceId, maxFrameRate: 30 } }
     void navigator.mediaDevices.getUserMedia({ video: desktopVideo, audio: false } as unknown as MediaStreamConstraints)
       .then((nextStream) => {
@@ -40,7 +43,7 @@ export default function Projection(): JSX.Element {
           void liveCaptureRef.current.play().catch(() => undefined)
         }
       })
-      .catch(() => { if (active) setLiveCaptureError('La fenêtre partagée n’est plus disponible.') })
+      .catch(() => { if (active) setLiveCaptureFailed(true) })
     return () => {
       active = false
       stream?.getTracks().forEach((track) => track.stop())
@@ -100,7 +103,7 @@ export default function Projection(): JSX.Element {
       {showScrim && <div className="pscrim" style={hasTextBg ? { opacity: effectiveBg.scrim } : undefined} />}
 
       {(kind === 'welcome' || kind === 'clear' || payload == null) && (
-        <div className="pc"><div className="pwelcome">Bienvenue<small>Que la grâce et la paix vous soient données</small></div></div>
+        <div className="pc"><div className="pwelcome">{t('proj.welcome')}<small>{t('proj.welcomeSub')}</small></div></div>
       )}
 
       {payload?.kind === 'verse' && (
@@ -126,8 +129,8 @@ export default function Projection(): JSX.Element {
       )}
 
       {payload?.kind === 'liveCapture' && (
-        liveCaptureError
-          ? <div className="pc"><div className="pwelcome">Direct interrompu<small>{liveCaptureError}</small></div></div>
+        liveCaptureFailed
+          ? <div className="pc"><div className="pwelcome">{t('proj.liveInterrupted')}<small>{t('proj.liveUnavailable')}</small></div></div>
           : <video ref={liveCaptureRef} className="pbg pmedia live-capture-video" autoPlay muted playsInline />
       )}
 
@@ -147,16 +150,16 @@ export default function Projection(): JSX.Element {
           <div className="pquestion">{payload.question}</div>
           {payload.mode === 'qr' ? (
             <div className="poll-join">
-              {payload.qrDataUrl && <img src={payload.qrDataUrl} alt="QR code de participation" />}
+              {payload.qrDataUrl && <img src={payload.qrDataUrl} alt={t('proj.pollQrAlt')} />}
               <div>
-                <strong>Scannez pour voter</strong>
+                <strong>{t('poll.scanTitle')}</strong>
                 {payload.joinUrl && <span>{payload.joinUrl}</span>}
               </div>
             </div>
           ) : payload.mode === 'counter' ? (
             <div className="poll-counter">
               <strong>{payload.total}</strong>
-              <span>{payload.total === 1 ? 'vote reçu' : 'votes reçus'}</span>
+              <span>{t(payload.total === 1 ? 'proj.voteReceived' : 'proj.votesReceived')}</span>
             </div>
           ) : payload.mode === 'question' ? (
             <div className="poll-question-options">
@@ -173,12 +176,12 @@ export default function Projection(): JSX.Element {
             </div>
           )}
           {(payload.mode === 'live' || payload.mode === 'final' || payload.mode == null) && (
-            <div className="pref">{payload.mode === 'final' ? 'Résultat final · ' : ''}{payload.total} votes</div>
+            <div className="pref">{payload.mode === 'final' ? `${t('poll.modeFinal')} · ` : ''}{t('proj.votes', { count: payload.total })}</div>
           )}
         </div>
       )}
 
-      {kind !== 'black' && kind !== 'blank' && kind !== 'home' && kind !== 'liveCapture' && <div className="plogo">Église</div>}
+      {kind !== 'black' && kind !== 'blank' && kind !== 'home' && kind !== 'liveCapture' && <div className="plogo">{t('proj.church')}</div>}
     </div>
   )
 }

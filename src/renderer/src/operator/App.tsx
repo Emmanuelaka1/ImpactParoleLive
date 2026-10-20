@@ -11,6 +11,7 @@ import { DEFAULT_EMPHASIS_COLOR, emphasisSet } from '@/lib/emphasis'
 import { TimerProvider } from '@/lib/timer'
 import { useLivePollProjection } from '@/lib/useLivePollProjection'
 import { backgroundFromSettings } from '@/lib/backgrounds'
+import { readStored, writeStored } from '@/lib/safeStorage'
 import { projectionBackgroundBus, returnBackgroundBus, setProjectionBackground, setReturnBackground } from '@/lib/outputBackgrounds'
 import type { AppSettingsView, DerouleItem, MediaItem, ProjectionBackground, VerseLine, ProjectionPayload } from '@shared/types'
 import { slideFromPayload, type Slide, type Stage, type SongNavigator } from './stage'
@@ -175,6 +176,8 @@ export default function App(): JSX.Element {
   const [theme, setTheme] = useState('Studio')
   const [verseLineBreak, setVerseLineBreak] = useState(false)
   const [monitorTarget, setMonitorTarget] = useState<'assembly' | 'pastor'>('assembly')
+  // Dock des sorties replié : seule sa ligne d'entête (actions Projeter comprises) reste visible.
+  const [dockCollapsed, setDockCollapsed] = useState(() => readStored('ipl.dock.collapsed') === '1')
   // Écran de retour assigné (null = aucun) : partagé par l'entête et le badge du moniteur pasteur.
   const [returnScreenId, setReturnScreenId] = useState<number | null>(null)
   const { navCollapsed, navWidth, displayedNavWidth, toggleNavCollapsed, resetNavWidth, resizeNavFromKeyboard, startNavResize } = useNavLayout()
@@ -207,7 +210,8 @@ export default function App(): JSX.Element {
       console.error('[réglages]', error)
     })
   }, [applyDefaultBackgrounds, refreshService, reportOutputError])
-  useEffect(() => { applyTheme(theme); void api.projection.setTheme(theme).catch(reportOutputError) }, [theme, reportOutputError])
+  // Le thème est renvoyé aussi quand la langue change : les sorties relisent alors la langue enregistrée.
+  useEffect(() => { applyTheme(theme); void api.projection.setTheme(theme).catch(reportOutputError) }, [theme, uiLang, reportOutputError])
   // Fonds réellement envoyés aux sorties (déroulé, réglages…) : le main ne les renvoie pas à la régie.
   useEffect(() => projectionBackgroundBus.subscribe((bg) => { if (bg) setProjectionBg(bg) }), [])
   useEffect(() => returnBackgroundBus.subscribe((bg) => { if (bg) setReturnBg(bg) }), [])
@@ -267,7 +271,8 @@ export default function App(): JSX.Element {
 
   // Implémentation courante (closures du dernier rendu) derrière un objet stable :
   // les écrans reçoivent toujours le même `stage` (même motif qu'actionsRef).
-  const stageImpl: Stage = {
+  const stageImpl: Stage & { t: Translator } = {
+    t,
     preview: (slide, payload, songNav) => {
       setPreview(slide)
       setPreviewPayload(payload ?? null)
@@ -330,7 +335,8 @@ export default function App(): JSX.Element {
   const stage = useMemo<Stage>(() => ({
     preview: (...args) => stageRef.current.preview(...args),
     go: (...args) => stageRef.current.go(...args),
-    loadForEdit: (...args) => stageRef.current.loadForEdit(...args)
+    loadForEdit: (...args) => stageRef.current.loadForEdit(...args),
+    t: (...args) => stageRef.current.t(...args)
   }), [])
 
   /** Page précédente / suivante d'un passage paginé. */
@@ -547,6 +553,17 @@ export default function App(): JSX.Element {
     })
   }
 
+  const setDockCollapsedPersisted = (collapsed: boolean): void => {
+    setDockCollapsed(collapsed)
+    writeStored('ipl.dock.collapsed', collapsed ? '1' : '0')
+  }
+
+  /** Choisir un onglet du dock replié le déplie : l'opérateur veut voir ce moniteur. */
+  const showMonitor = (target: 'assembly' | 'pastor'): void => {
+    setMonitorTarget(target)
+    if (dockCollapsed) setDockCollapsedPersisted(false)
+  }
+
   /** Page ou section précédente / suivante de la projection en cours (passage ou chant). */
   const moveProjection = (dir: -1 | 1): void => {
     if (songPager) flipSong(dir)
@@ -646,8 +663,8 @@ export default function App(): JSX.Element {
       <span className="perpage" title={t('app.projectedPerPage')}>
         <i className="ti ti-layout-rows" />
         <select className="fselect mini" value={String(perPage)} onChange={(e) => changePerPage(e.target.value === 'auto' ? 'auto' : Number(e.target.value))} aria-label={t('core.versesPerPage')}>
-          <option value="auto">Auto</option>
-          {[1, 2, 3, 4, 5, 6].map((n) => <option key={n} value={n}>{n}/page</option>)}
+          <option value="auto">{t('app.perPageAuto')}</option>
+          {[1, 2, 3, 4, 5, 6].map((n) => <option key={n} value={n}>{t('app.perPageCount', { count: n })}</option>)}
         </select>
       </span>
     </div>
@@ -692,7 +709,7 @@ export default function App(): JSX.Element {
             <small>{live?.title ?? t('app.outputsReady')}</small>
           </span>
         </div>
-        <div className="nuser"><div className="av">JD</div><div className="nuser-label">Jean — {t('app.operator')}</div></div>
+        <div className="nuser"><div className="av" aria-hidden="true"><i className="ti ti-user" /></div><div className="nuser-label">{t('app.operatorStation')}</div></div>
         <button
           className="nav-resizer"
           type="button"
@@ -739,7 +756,7 @@ export default function App(): JSX.Element {
           </div>
         </header>
 
-        <div className={`content content-${tab} content-preview-grid`}>
+        <div className={`content content-${tab} content-preview-grid${dockCollapsed ? ' dock-collapsed' : ''}`}>
           {/* Bible : chargée d'emblée (onglet par défaut) mais protégée comme les écrans différés. */}
           {tab === 'bible' && <ScreenBoundary><BibleScreen stage={stage} perPage={perPage} onPerPageChange={changePerPage} /></ScreenBoundary>}
           {tab === 'chants' && <ChantsScreen stage={stage} />}
@@ -775,6 +792,17 @@ export default function App(): JSX.Element {
               <div className="monitor-dock-title">
                 <span className="monitor-eyebrow">{t('monitor.control')}</span>
                 <h2 id="monitor-dock-title">{t('monitor.previewLive')}</h2>
+                <button
+                  type="button"
+                  className="iconbtn monitor-dock-toggle"
+                  aria-expanded={!dockCollapsed}
+                  aria-controls="monitor-panel-assembly monitor-panel-pastor"
+                  aria-label={t(dockCollapsed ? 'monitor.expand' : 'monitor.collapse')}
+                  title={t(dockCollapsed ? 'monitor.expand' : 'monitor.collapse')}
+                  onClick={() => setDockCollapsedPersisted(!dockCollapsed)}
+                >
+                  <i className={`ti ${dockCollapsed ? 'ti-chevron-up' : 'ti-chevron-down'}`} aria-hidden="true" />
+                </button>
               </div>
               <div className="monitor-toolbar" role="toolbar" aria-label={t('monitor.previewLive')}>
                 {preview && (
@@ -810,7 +838,7 @@ export default function App(): JSX.Element {
                     <button className="iconbtn" onClick={vidToggle} title={vidPlaying ? t('core.pause') : t('core.play')}><i className={`ti ${vidPlaying ? 'ti-player-pause' : 'ti-player-play'}`} aria-hidden="true" /></button>
                     <button className="iconbtn" onClick={vidStop} title={t('app.stopVideo')}><i className="ti ti-player-stop" aria-hidden="true" /></button>
                     <button className="iconbtn" onClick={vidToggleMute} title={vidMuted ? t('app.unmute') : t('app.mute')}><i className={`ti ${vidMuted ? 'ti-volume-off' : 'ti-volume'}`} aria-hidden="true" /></button>
-                    <input className="vvol" type="range" min={0} max={1} step={0.05} value={vidMuted ? 0 : vidVolume} onChange={(e) => vidSetVolume(Number(e.target.value))} title={t('core.volume')} />
+                    <input className="vvol" type="range" min={0} max={1} step={0.05} value={vidMuted ? 0 : vidVolume} onChange={(e) => vidSetVolume(Number(e.target.value))} title={t('core.volume')} aria-label={t('core.volume')} />
                     <button className={`iconbtn${vidLoop ? ' on' : ''}`} aria-pressed={vidLoop} onClick={vidToggleLoop} title={t('core.loop')}><i className="ti ti-repeat" aria-hidden="true" /></button>
                   </div>
                 )}
@@ -854,7 +882,7 @@ export default function App(): JSX.Element {
                   aria-controls="monitor-panel-assembly"
                   aria-selected={monitorTarget === 'assembly'}
                   className={monitorTarget === 'assembly' ? 'on' : ''}
-                  onClick={() => setMonitorTarget('assembly')}
+                  onClick={() => showMonitor('assembly')}
                 >
                   <i className="ti ti-device-tv" />
                   <span>{t('monitor.assembly')}</span>
@@ -867,7 +895,7 @@ export default function App(): JSX.Element {
                   aria-controls="monitor-panel-pastor"
                   aria-selected={monitorTarget === 'pastor'}
                   className={monitorTarget === 'pastor' ? 'on' : ''}
-                  onClick={() => setMonitorTarget('pastor')}
+                  onClick={() => showMonitor('pastor')}
                 >
                   <i className="ti ti-broadcast" />
                   <span>{t('monitor.pastor')}</span>
@@ -883,7 +911,7 @@ export default function App(): JSX.Element {
             className="mon monitor-set monitor-assembly"
             role="tabpanel"
             aria-labelledby="monitor-tab-assembly"
-            hidden={monitorTarget !== 'assembly'}
+            hidden={dockCollapsed || monitorTarget !== 'assembly'}
           >
             <div className={`monitor-panel monitor-preview${previewDisplay ? ' has-signal' : ' is-idle'}`}>
               <div className="mh"><i className="ti ti-eye" /> {t('mon.preview')}</div>
@@ -901,7 +929,9 @@ export default function App(): JSX.Element {
               >
                 {liveKind === 'black' || liveKind === 'home'
                   ? null
-                  : live ? <SlideBox slide={live} emphasis={emphasisSet(live.emphasis)} /> : (<div className="sm">{t('mon.nothing')}</div>)}
+                  : liveKind === 'clear'
+                    ? <SlideBox slide={{ title: '', text: t('proj.welcome') }} />
+                    : live ? <SlideBox slide={live} emphasis={emphasisSet(live.emphasis)} /> : (<div className="sm">{t('mon.nothing')}</div>)}
               </ProjectionMonitorFrame>
             </div>
           </div>
@@ -912,7 +942,7 @@ export default function App(): JSX.Element {
             className="mon monitor-set monitor-pastor"
             role="tabpanel"
             aria-labelledby="monitor-tab-pastor"
-            hidden={monitorTarget !== 'pastor'}
+            hidden={dockCollapsed || monitorTarget !== 'pastor'}
           >
             <div className={`monitor-panel monitor-preview${previewDisplay ? ' has-signal' : ' is-idle'}`}>
               <div className="mh"><i className="ti ti-device-tv" /> {t('mon.previewPastor')}</div>

@@ -26,6 +26,7 @@ vi.mock('@/operator/screens/BibleScreen', async () => {
         <button onClick={() => stage.go({ kind: 'verse', reference: 'Jean 3:16', text: 'Car Dieu' }, { title: 'Jean 3:16', text: 'Car Dieu' })}>Projeter un verset</button>
         <button onClick={() => stage.preview({ title: 'Jean 3:16', text: 'Car Dieu' }, { kind: 'verse', reference: 'Jean 3:16', text: 'Car Dieu' })}>Préparer un verset</button>
         <button onClick={() => stage.go({ kind: 'black' }, { title: 'Écran noir', text: '' })}>Écran noir</button>
+        <button onClick={() => stage.go({ kind: 'clear' }, { title: 'Masquer', text: '' })}>Masquer</button>
         <button onClick={() => stage.go(poll, { title: 'Quel atelier ?', text: 'Audio — 100%' })}>Projeter un sondage</button>
         <button onClick={() => stage.preview(mediaSlide, media)}>Préparer un média</button>
         <button onClick={() => projectDerouleItem(item, stage)}>Élément avec fond</button>
@@ -37,7 +38,10 @@ vi.mock('@/operator/screens/BibleScreen', async () => {
 // Paramètres simulés : seul l'enregistrement (onSaved) intéresse la coquille.
 vi.mock('@/operator/screens/ParametresScreen', () => ({
   default: ({ onSaved }: { onSaved?: (settings: AppSettingsView) => void }) => (
-    <button onClick={() => h.saved && onSaved?.({ ...h.saved, verseLineBreak: true })}>Enregistrer les réglages simulés</button>
+    <>
+      <button onClick={() => h.saved && onSaved?.({ ...h.saved, verseLineBreak: true })}>Enregistrer les réglages simulés</button>
+      <button onClick={() => h.saved && onSaved?.({ ...h.saved, appLanguage: 'English' })}>Passer en anglais</button>
+    </>
   )
 }))
 
@@ -227,4 +231,59 @@ describe('raccourcis clavier', () => {
     expect(enter).toBe(true)
     slider.remove()
   })
+})
+
+describe('dock des sorties repliable', () => {
+  it('replie les moniteurs en gardant les actions, mémorise le choix et se déplie depuis un onglet', async () => {
+    await start()
+    const store = localStorage.setItem as ReturnType<typeof vi.fn>
+    fireEvent.click(screen.getByRole('button', { name: 'Préparer un verset' }))
+    const toggle = screen.getByRole('button', { name: 'Replier les sorties' })
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    expect(toggle).toHaveAttribute('aria-controls', 'monitor-panel-assembly monitor-panel-pastor')
+    fireEvent.click(toggle)
+    expect(screen.getByRole('button', { name: 'Déplier les sorties' })).toHaveAttribute('aria-expanded', 'false')
+    expect(document.querySelector('.content-preview-grid')).toHaveClass('dock-collapsed')
+    expect(document.getElementById('monitor-panel-assembly')).not.toBeVisible()
+    expect(document.getElementById('monitor-panel-pastor')).not.toBeVisible()
+    expect(screen.getByRole('button', { name: 'Projection (assemblée)' })).toBeVisible()
+    expect(store).toHaveBeenLastCalledWith('ipl.dock.collapsed', '1')
+    fireEvent.click(screen.getByRole('tab', { name: /Pasteur/ }))
+    expect(document.querySelector('.content-preview-grid')).not.toHaveClass('dock-collapsed')
+    expect(document.getElementById('monitor-panel-pastor')).toBeVisible()
+    expect(store).toHaveBeenLastCalledWith('ipl.dock.collapsed', '0')
+  })
+
+  it('démarre replié si l’opérateur l’avait replié', async () => {
+    vi.stubGlobal('localStorage', { getItem: vi.fn((key: string) => key === 'ipl.dock.collapsed' ? '1' : null), setItem: vi.fn() })
+    await start()
+    expect(screen.getByRole('button', { name: 'Déplier les sorties' })).toHaveAttribute('aria-expanded', 'false')
+    expect(document.getElementById('monitor-panel-assembly')).not.toBeVisible()
+  })
+})
+
+describe('textes de la régie traduits', () => {
+  it('affiche l’écran de bienvenue que la salle montre après « Masquer »', async () => {
+    await start()
+    fireEvent.click(screen.getByRole('button', { name: 'Masquer' }))
+    expect(liveAssembly()).toHaveTextContent('Bienvenue')
+  })
+
+  it('traduit le poste opérateur, les options de pagination et le volume', async () => {
+    const { show } = await start({ appLanguage: 'en' })
+    expect(screen.getByText('Operator station')).toBeInTheDocument()
+    expect(screen.queryByText(/Jean —/)).not.toBeInTheDocument()
+    expect(screen.getByRole('option', { name: '2/page' })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'Auto' })).toBeInTheDocument()
+    expect(show).not.toHaveBeenCalled()
+  })
+
+  it('renvoie le thème aux sorties quand la langue change, pour qu’elles la relisent', async () => {
+    await start()
+    const setTheme = vi.spyOn(api.projection, 'setTheme').mockResolvedValue(undefined)
+    fireEvent.click(screen.getByRole('button', { name: 'Paramètres' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Passer en anglais' }, { timeout: 5000 }))
+    await waitFor(() => expect(setTheme).toHaveBeenCalledWith('Studio'))
+    expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument()
+  }, 15_000)
 })

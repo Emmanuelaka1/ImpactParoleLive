@@ -202,3 +202,12 @@
 .op button.mirrorctl { padding: 0; border: 0; background: transparent; font-family: inherit; cursor: pointer; }
 /* Repli de la console après une erreur de rendu (hors .op : la coque n'est plus montée). */
 .console-crash { max-width: 520px; margin: 15vh auto 0; display: grid; gap: 12px; justify-items: start; }
+/* Dock des sorties repliable : replié, il ne garde que sa ligne d'entête (actions Projeter comprises). */
+.op .content-preview-grid.dock-collapsed { grid-template-rows: minmax(0, 1fr) auto; }
+.op .monitor-dock-toggle { align-self: center; flex: none; width: 26px; height: 26px; }
+/* Écrans bas : l'agrandissement du dock en présence d'un contenu reste plafonné. */
+@media (max-height: 820px) {
+  .op .content-preview-grid:has(.monitor-set:not([hidden]) .has-signal) {
+    grid-template-rows: minmax(0, 1fr) clamp(160px, 22vh, 200px);
+  }
+}

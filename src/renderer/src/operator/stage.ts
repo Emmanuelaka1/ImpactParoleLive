@@ -1,5 +1,6 @@
 import type { ProjectionPayload, VerseLine, DerouleItem } from '@shared/types'
 import { setProjectionBackground } from '@/lib/outputBackgrounds'
+import { translate, type Translator } from '@/lib/i18n'
 
 /** Contenu affiché dans les moniteurs aperçu / en-direct de l'opérateur. */
 export interface Slide {
@@ -35,7 +36,11 @@ export interface Stage {
   go: (payload: ProjectionPayload, slide: Slide, songNav?: SongNavigator) => void
   /** Charge un élément du déroulé dans l'aperçu pour éditer son emphase puis le ré-enregistrer. */
   loadForEdit: (payload: ProjectionPayload, derouleId: number) => void
+  /** Traducteur de la régie, pour les titres générés (écran noir, élément de déroulé). Français à défaut. */
+  t?: Translator
 }
+
+const frenchT: Translator = (key, params) => translate('fr', key, params)
 
 /** Slide des moniteurs pour un payload rejoué (déroulé, édition) ; `label` sert aux contenus sans titre propre. */
 export function slideFromPayload(p: ProjectionPayload, label: string): Slide {
@@ -46,14 +51,14 @@ export function slideFromPayload(p: ProjectionPayload, label: string): Slide {
       : { title: label, text: 'text' in p ? p.text : label }
 }
 
-function slideFromDerouleItem(d: DerouleItem): { payload: ProjectionPayload; slide: Slide } {
+function slideFromDerouleItem(d: DerouleItem, t: Translator): { payload: ProjectionPayload; slide: Slide } {
   if (d.payload) return { payload: d.payload, slide: slideFromPayload(d.payload, d.label) }
-  if (d.type === 'black') return { payload: { kind: 'black' }, slide: { title: 'Écran noir', text: '' } }
-  return { payload: { kind: 'text', text: d.label }, slide: { title: 'Déroulé', text: d.label } }
+  if (d.type === 'black') return { payload: { kind: 'black' }, slide: { title: t('proj.black'), text: '' } }
+  return { payload: { kind: 'text', text: d.label }, slide: { title: t('nav.deroule'), text: d.label } }
 }
 
 export function previewDerouleItem(d: DerouleItem, stage: Stage): void {
-  const { payload, slide } = slideFromDerouleItem(d)
+  const { payload, slide } = slideFromDerouleItem(d, stage.t ?? frenchT)
   stage.preview(slide, payload)
 }
 
@@ -64,6 +69,6 @@ export function projectDerouleItem(d: DerouleItem, stage: Stage): void {
   if (d.background) {
     void setProjectionBackground(d.background).catch((error: unknown) => console.error('[sorties]', error))
   }
-  const { payload, slide } = slideFromDerouleItem(d)
+  const { payload, slide } = slideFromDerouleItem(d, stage.t ?? frenchT)
   stage.go(payload, slide)
 }
