@@ -3,7 +3,7 @@ import type { BibleVersion, BibleBook, VerseResult, VerseComparison, DerouleItem
 import { bibleBookMatchesReference, normalizeBibleBookLookup } from '@shared/bibleReferences'
 import { api } from '@/lib/api'
 import { refRange } from '@/lib/verses'
-import { addToDeroule } from '@/lib/deroule'
+import { addToDeroule, derouleIcon } from '@/lib/deroule'
 import { useT } from '@/lib/i18n'
 import { filterVisibleBibleVersions, orderBibleVersions, pickDefaultBibleVersion } from '@/lib/bibleVersions'
 import { previewDerouleItem, projectDerouleItem, type Stage } from '../stage'
@@ -46,15 +46,6 @@ const hasReferenceSignal = (q: string): boolean => {
 }
 type SearchKind = 'reference' | 'keywords'
 type PerPage = number | 'auto'
-const DEROULE_ICON: Record<DerouleItem['type'], string> = {
-  verse: 'ti-book',
-  song: 'ti-music',
-  image: 'ti-photo',
-  video: 'ti-video',
-  announcement: 'ti-speakerphone',
-  timer: 'ti-hourglass',
-  black: 'ti-square-x'
-}
 const PER_PAGE_OPTIONS: PerPage[] = ['auto', 1, 2, 3, 4, 5, 6]
 
 export default function BibleScreen({
@@ -688,7 +679,7 @@ export default function BibleScreen({
                       <i className="ti ti-grip-vertical grip" aria-hidden="true" />
                       <span className="n">{d.order}</span>
                       <span className="lab">
-                        <i className={`ti ${DEROULE_ICON[d.type]}`} />
+                        <i className={`ti ${derouleIcon(d.type)}`} />
                         <span>{d.label}</span>
                       </span>
                       {d.duration && <span className="dur">{d.duration}</span>}

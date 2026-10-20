@@ -126,7 +126,39 @@ describe('Déroulé — sélection, projection et clavier', () => {
     fireEvent.click(within(row('Jean 3:16')).getByRole('button', { name: 'Supprimer' }))
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Projeter Jean 3:16' })).not.toBeInTheDocument())
     expect(screen.getByRole('button', { name: 'Dupliquer' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Dupliquer' })).toHaveAttribute('title', 'Sélectionne un élément pour le dupliquer')
     expect(save).toHaveBeenCalledWith([{ ...items[1], order: 1 }], 1)
+  })
+
+  it('annule une suppression dans la liste courante sans écraser un ajout fait entre-temps', async () => {
+    renderScreen()
+    await screen.findByRole('button', { name: 'Projeter Grâce infinie' })
+    const trash = within(row('Grâce infinie')).getByRole('button', { name: 'Supprimer' })
+    expect(trash).toHaveAttribute('title', 'Supprimer')
+    fireEvent.click(trash)
+    expect(await screen.findByText('« Grâce infinie » retiré du déroulé.')).toBeInTheDocument()
+    // L'ajout reprend l'identifiant libéré (2) : l'élément restauré en reçoit un nouveau.
+    fireEvent.click(screen.getByRole('button', { name: 'Ajouter un élément' }))
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2))
+    fireEvent.click(await screen.findByRole('button', { name: 'Annuler' }))
+    await waitFor(() => expect(save).toHaveBeenLastCalledWith([
+      { ...items[0], order: 1 },
+      { ...items[1], id: 3, order: 2 },
+      { id: 2, order: 3, type: 'verse', label: 'Nouveau verset' }
+    ], 1))
+    expect(await screen.findByRole('button', { name: 'Projeter Grâce infinie' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Annuler' })).not.toBeInTheDocument()
+  })
+
+  it('oublie l’annulation d’une suppression quand un autre déroulé est ouvert', async () => {
+    renderScreen()
+    await screen.findByRole('button', { name: 'Projeter Jean 3:16' })
+    fireEvent.click(within(row('Jean 3:16')).getByRole('button', { name: 'Supprimer' }))
+    expect(await screen.findByRole('button', { name: 'Annuler' })).toBeInTheDocument()
+    fireEvent.change(screen.getByRole('combobox', { name: 'Déroulé courant' }), { target: { value: '2' } })
+    expect(await screen.findByRole('button', { name: 'Projeter Prière du soir' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Annuler' })).not.toBeInTheDocument()
+    expect(save).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -186,6 +218,20 @@ describe('Déroulé — persistance et erreurs', () => {
     ], 1))
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Ciel' })).not.toBeInTheDocument())
     expect(setBackground).not.toHaveBeenCalled()
+  })
+
+  it('ne monte aucun lecteur vidéo dans le choix du fond', async () => {
+    mediaList.mockResolvedValue([
+      { id: 9, type: 'video', src: 'media://m/9', poster: 'media://poster/9', title: 'Boucle', category: 'Fonds', color: '#000' },
+      { id: 10, type: 'video', src: 'media://m/10', title: 'Sans vignette', category: 'Fonds', color: '#000' }
+    ])
+    const { container } = renderScreen()
+    await screen.findByRole('button', { name: 'Projeter Jean 3:16' })
+    fireEvent.click(within(row('Jean 3:16')).getByRole('button', { name: 'Fond de projection' }))
+    expect(await screen.findByRole('button', { name: 'Boucle' })).toBeInTheDocument()
+    expect(container.querySelector('.bgrow video')).toBeNull()
+    expect(within(screen.getByRole('button', { name: 'Boucle' })).getByRole('img')).toHaveAttribute('src', 'media://poster/9')
+    expect(screen.getByRole('button', { name: 'Sans vignette' }).querySelector('.ti-video')).not.toBeNull()
   })
 
   it('ne remplace pas le fond d’un nouvel élément projeté pendant une sauvegarde', async () => {

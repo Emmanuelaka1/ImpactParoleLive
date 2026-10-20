@@ -915,3 +915,12 @@
   max-width: 160px;
   font-family: var(--font);
 }
+
+/* Déroulé : vignette de fond d'une vidéo sans poster (aucun lecteur n'est monté). */
+.content-deroule .bgmini > i {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}

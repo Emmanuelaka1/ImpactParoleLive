@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Song, SongDetail, SongSection, SongCollection } from '@shared/types'
 import { api } from '@/lib/api'
-import { addToDeroule } from '@/lib/deroule'
+import { addToDeroule, derouleErrorKey } from '@/lib/deroule'
 import { useT } from '@/lib/i18n'
 import { parseStructuredSongText, sectionsToStructuredSongText, splitSongSections } from '@/lib/songText'
 import { sameSongContent, updateSongDraftSession, useSongDraftSession } from '@/lib/songDraftSession'
@@ -80,7 +80,7 @@ export default function ChantsScreen({ stage }: { stage: Stage }): JSX.Element {
   const addDer = (title: string, lyrics: string): void => {
     void addToDeroule(title, 'song', { kind: 'song', text: lyrics, title })
       .then(() => notify(t('core.addedToPlan', { label: title })))
-      .catch(() => setError(t('songs.addSectionError')))
+      .catch((reason: unknown) => setError(t(derouleErrorKey(reason, 'songs.addSectionError'))))
   }
   const sectionTitle = (source: SongDetail, section: SongSection, index: number): string =>
     `${source.title} — ${section.type || t('songs.verseNumber', { count: index + 1 })}`

@@ -1,6 +1,24 @@
 import { api } from './api'
 import type { DerouleItem, ProjectionPayload } from '@shared/types'
 
+const ITEM_ICONS: Record<DerouleItem['type'], string> = {
+  verse: 'ti-book', song: 'ti-music', image: 'ti-photo', video: 'ti-video',
+  announcement: 'ti-speakerphone', timer: 'ti-hourglass', black: 'ti-square-x'
+}
+
+/** Icône Tabler d'un élément ; les types hérités encore acceptés à l'écriture ('passage', 'text', 'blank') ont un repli. */
+export function derouleIcon(type: string): string {
+  return Object.hasOwn(ITEM_ICONS, type) ? ITEM_ICONS[type as DerouleItem['type']] : 'ti-file-text'
+}
+
+/** Code d'erreur (non affichable tel quel) : le déroulé courant a changé entre le clic et l'écriture. */
+export const DEROULE_SERVICE_CHANGED = 'service-changed'
+
+/** Clé i18n à afficher pour un échec d'écriture du déroulé : message dédié au changement de déroulé, sinon `fallbackKey`. */
+export function derouleErrorKey(error: unknown, fallbackKey: string): string {
+  return error instanceof Error && error.message === DEROULE_SERVICE_CHANGED ? 'deroule.serviceChanged' : fallbackKey
+}
+
 let pendingWrite: Promise<unknown> = Promise.resolve()
 
 /** Serialize read/modify/write helpers without changing the service chosen at
@@ -17,7 +35,7 @@ function changeDeroule(change: (items: DerouleItem[]) => DerouleItem[]): Promise
     const origin = await requested
     if (!origin.ok) throw origin.error
     const current = await api.deroule.document()
-    if (current.id !== origin.serviceId) throw new Error('Le déroulé courant a changé.')
+    if (current.id !== origin.serviceId) throw new Error(DEROULE_SERVICE_CHANGED)
     await api.deroule.save(change(current.items), origin.serviceId)
   })
   pendingWrite = operation.catch(() => undefined)

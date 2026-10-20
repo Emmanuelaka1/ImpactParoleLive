@@ -14,10 +14,11 @@ vi.mock('@/lib/api', () => ({
     }
   }
 }))
-vi.mock('@/lib/deroule', () => ({ addToDeroule: vi.fn() }))
+vi.mock('@/lib/deroule', async (importOriginal) => ({ ...await importOriginal<typeof import('@/lib/deroule')>(), addToDeroule: vi.fn() }))
 
 import { LangContext } from '@/lib/i18n'
 import { api } from '@/lib/api'
+import { addToDeroule } from '@/lib/deroule'
 import ChantsScreen from '@/operator/screens/ChantsScreen'
 import { clearSongDraftSession } from '@/lib/songDraftSession'
 import type { Stage } from '@/operator/stage'
@@ -642,5 +643,15 @@ describe('ChantsScreen — interface anglaise', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Search songs' }), { target: { value: 'missing' } })
     await act(async () => { await vi.advanceTimersByTimeAsync(150) })
     expect(screen.getByText('No songs found for “missing”.')).toBeInTheDocument()
+  })
+
+  it('traduit le changement de déroulé survenu pendant un ajout au lieu d’afficher le code brut', async () => {
+    vi.mocked(addToDeroule).mockRejectedValueOnce(new Error('service-changed'))
+    render(<LangContext.Provider value="en"><ChantsScreen stage={stage()} /></LangContext.Provider>)
+    await act(async () => { await vi.advanceTimersByTimeAsync(150) })
+    fireEvent.click(screen.getByRole('button', { name: 'Add to service plan' }))
+    await flush()
+    expect(screen.getByRole('alert')).toHaveTextContent('The current service plan has changed.')
+    expect(screen.getByRole('alert')).not.toHaveTextContent('service-changed')
   })
 })
