@@ -18,7 +18,8 @@ describe('default backgrounds', () => {
     expect(names.size).toBe(DEFAULT_BACKGROUND_ASSETS.length)
     expect(files.size).toBe(DEFAULT_BACKGROUND_ASSETS.length)
     expect(names).toContain('Ciel de Gloire')
-    expect(names).toContain('Nuit Etoilee')
+    expect(names).toContain('Nuit Étoilée')
+    expect(DEFAULT_BACKGROUND_ASSETS.find((bg) => bg.title === 'Nuit Étoilée')?.fileName).toBe('nuit-etoilee.png')
   })
 
   it('pointe vers des fichiers publics et des sources stables', () => {

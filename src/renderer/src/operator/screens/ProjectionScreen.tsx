@@ -1,8 +1,11 @@
-import { useEffect, useState } from 'react'
-import type { MediaItem, ProjectionBackground, ProjectionPayload } from '@shared/types'
+import { useEffect, useRef, useState, type SyntheticEvent } from 'react'
+import type { AppSettingsView, MediaItem, ProjectionBackground, ProjectionPayload } from '@shared/types'
 import { api } from '@/lib/api'
 import { useT } from '@/lib/i18n'
-import { buildProjectionBackground, defaultBackgroundId, defaultBackgroundScrim, type BackgroundTarget } from '@/lib/backgrounds'
+import {
+  BACKGROUND_TARGETS, DEFAULT_SCRIM, backgroundSettingsPatch, buildProjectionBackground,
+  defaultBackgroundId, defaultBackgroundScrim, type BackgroundTarget
+} from '@/lib/backgrounds'
 import type { Stage, Slide } from '../stage'
 
 type BackgroundSettings = Record<BackgroundTarget, { bgId: number | null; voile: number }>
@@ -12,6 +15,19 @@ const TARGET_LABELS: Record<BackgroundTarget, string> = {
   return: 'proj.target.return',
   returnHome: 'proj.target.returnHome'
 }
+const TARGET_ICONS: Record<BackgroundTarget, string> = {
+  projection: 'ti-device-tv',
+  home: 'ti-home',
+  return: 'ti-broadcast',
+  returnHome: 'ti-home-signal'
+}
+
+const targetSettings = (settings?: AppSettingsView): BackgroundSettings =>
+  Object.fromEntries(BACKGROUND_TARGETS.map((target) => [target, settings
+    ? { bgId: defaultBackgroundId(settings, target), voile: Math.round(defaultBackgroundScrim(settings, target) * 100) }
+    : { bgId: null, voile: Math.round(DEFAULT_SCRIM * 100) }])) as BackgroundSettings
+const voileByTarget = (settings: BackgroundSettings): Record<BackgroundTarget, number> =>
+  Object.fromEntries(BACKGROUND_TARGETS.map((target) => [target, settings[target].voile])) as Record<BackgroundTarget, number>
 
 export default function ProjectionScreen({
   stage,
@@ -35,15 +51,12 @@ export default function ProjectionScreen({
   const t = useT()
   const [fonds, setFonds] = useState<MediaItem[]>([])
   const [target, setTarget] = useState<BackgroundTarget>('projection')
-  const [settings, setSettings] = useState<BackgroundSettings>({
-    projection: { bgId: null, voile: 45 },
-    home: { bgId: null, voile: 45 },
-    returnHome: { bgId: null, voile: 45 },
-    return: { bgId: null, voile: 45 }
-  })
+  const [settings, setSettings] = useState<BackgroundSettings>(() => targetSettings())
   const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState<'load' | 'save' | null>(null)
   const [retry, setRetry] = useState(0)
+  // Dernier voile enregistré par cible : le curseur n'écrit en base qu'à la fin du geste.
+  const savedVoile = useRef(voileByTarget(settings))
 
   useEffect(() => {
     let active = true
@@ -51,25 +64,10 @@ export default function ProjectionScreen({
     setError(null)
     void Promise.all([api.media.list('Tous'), api.settings.get()]).then(([media, appSettings]) => {
       if (!active) return
+      const next = targetSettings(appSettings)
       setFonds(media.filter((x) => x.type === 'image' || x.type === 'video'))
-      setSettings({
-        projection: {
-          bgId: defaultBackgroundId(appSettings, 'projection'),
-          voile: Math.round(defaultBackgroundScrim(appSettings, 'projection') * 100)
-        },
-        home: {
-          bgId: defaultBackgroundId(appSettings, 'home'),
-          voile: Math.round(defaultBackgroundScrim(appSettings, 'home') * 100)
-        },
-        return: {
-          bgId: defaultBackgroundId(appSettings, 'return'),
-          voile: Math.round(defaultBackgroundScrim(appSettings, 'return') * 100)
-        },
-        returnHome: {
-          bgId: defaultBackgroundId(appSettings, 'returnHome'),
-          voile: Math.round(defaultBackgroundScrim(appSettings, 'returnHome') * 100)
-        }
-      })
+      setSettings(next)
+      savedVoile.current = voileByTarget(next)
       setLoaded(true)
     }).catch(() => { if (active) setError('load') })
     return () => { active = false }
@@ -78,21 +76,22 @@ export default function ProjectionScreen({
   const current = settings[target]
   const bg = fonds.find((m) => m.id === current.bgId) ?? null
   const saveTargetSettings = (nextTarget: BackgroundTarget, next: BackgroundSettings[BackgroundTarget]): void => {
-    const patch = {
-      projection: { defaultProjectionBackgroundId: next.bgId, defaultProjectionScrim: next.voile / 100 },
-      home: { defaultHomeBackgroundId: next.bgId, defaultHomeScrim: next.voile / 100 },
-      return: { defaultReturnBackgroundId: next.bgId, defaultReturnScrim: next.voile / 100 },
-      returnHome: { defaultReturnHomeBackgroundId: next.bgId, defaultReturnHomeScrim: next.voile / 100 }
-    }[nextTarget]
+    savedVoile.current[nextTarget] = next.voile
     setError(null)
-    void api.settings.save(patch).catch(() => setError('save'))
+    void api.settings.save(backgroundSettingsPatch(nextTarget, next.bgId, next.voile / 100)).catch(() => setError('save'))
   }
-  const setTargetSettings = (patch: Partial<BackgroundSettings[BackgroundTarget]>): void => {
+  const setTargetSettings = (patch: Partial<BackgroundSettings[BackgroundTarget]>, persist = true): void => {
     if (!loaded) return
     const next = { ...settings[target], ...patch }
     setSettings((s) => ({ ...s, [target]: { ...s[target], ...patch } }))
     if (target === 'home') onHomeBackgroundChange?.(buildProjectionBackground(fonds, next.bgId, next.voile / 100))
-    saveTargetSettings(target, next)
+    if (persist) saveTargetSettings(target, next)
+  }
+  // Fin du glissé (souris, clavier ou perte de focus) : une seule écriture pour tout le geste.
+  const commitVoile = (event: SyntheticEvent<HTMLInputElement>): void => {
+    const voile = Number(event.currentTarget.value)
+    if (!loaded || !Number.isFinite(voile) || savedVoile.current[target] === voile) return
+    saveTargetSettings(target, { ...settings[target], voile })
   }
 
   // Applique le fond + voile à la cible active ; debounce pour ne pas spammer l'IPC pendant le glissement.
@@ -145,22 +144,24 @@ export default function ProjectionScreen({
         <div className="projection-target-controls">
         <span className="lb" style={{ width: 'auto' }}>{t('proj.target')}</span>
         <span className="seg" role="group" aria-label={t('proj.target')}>
-          <button className={target === 'projection' ? 'on' : ''} onClick={() => setTarget('projection')} type="button"><i aria-hidden="true" className="ti ti-device-tv" /> {t(TARGET_LABELS.projection)}</button>
-          <button className={target === 'home' ? 'on' : ''} onClick={() => setTarget('home')} type="button"><i aria-hidden="true" className="ti ti-home" /> {t(TARGET_LABELS.home)}</button>
-          <button className={target === 'return' ? 'on' : ''} onClick={() => setTarget('return')} type="button"><i aria-hidden="true" className="ti ti-broadcast" /> {t(TARGET_LABELS.return)}</button>
-          <button className={target === 'returnHome' ? 'on' : ''} onClick={() => setTarget('returnHome')} type="button"><i aria-hidden="true" className="ti ti-home-signal" /> {t(TARGET_LABELS.returnHome)}</button>
+          {BACKGROUND_TARGETS.map((id) => (
+            <button key={id} className={target === id ? 'on' : ''} aria-pressed={target === id} onClick={() => setTarget(id)} type="button"><i aria-hidden="true" className={`ti ${TARGET_ICONS[id]}`} /> {t(TARGET_LABELS[id])}</button>
+          ))}
         </span>
         </div>
         <div className="projection-scrim-controls">
         <span className="lb" style={{ width: 'auto' }}>{t('proj.scrim')}</span>
-        <input className="vvol" disabled={!loaded} style={{ width: 160 }} type="range" min={0} max={100} step={5} value={current.voile} onChange={(e) => setTargetSettings({ voile: Number(e.target.value) })} title={t('proj.scrim')} />
+        <input className="vvol" disabled={!loaded} style={{ width: 160 }} type="range" min={0} max={100} step={5} value={current.voile}
+          onChange={(e) => setTargetSettings({ voile: Number(e.target.value) }, false)}
+          onPointerUp={commitVoile} onKeyUp={commitVoile} onBlur={commitVoile}
+          title={t('proj.scrim')} aria-valuetext={`${current.voile} %`} />
         <span className="vttime">{current.voile} %</span>
         </div>
-        <button disabled={!loaded} className={`cp${current.bgId === null ? ' on' : ''}`} onClick={() => setTargetSettings({ bgId: null })}><i aria-hidden="true" className="ti ti-ban" /> {t('proj.noBg')}</button>
+        <button type="button" disabled={!loaded} className={`cp${current.bgId === null ? ' on' : ''}`} aria-pressed={current.bgId === null} onClick={() => setTargetSettings({ bgId: null })}><i aria-hidden="true" className="ti ti-ban" /> {t('proj.noBg')}</button>
       </div>
 
       <div className="projection-layout">
-      <div className="bgpick" aria-label={t('set.defaultBackgrounds')}>
+      <div className="bgpick" role="group" aria-label={t('set.defaultBackgrounds')}>
         {!loaded ? (
           !error && <div className="empty">{t('proj.loading')}</div>
         ) : fonds.length === 0 ? (
@@ -171,7 +172,7 @@ export default function ProjectionScreen({
               {m.type === 'video' ? (
                 <video src={m.src} poster={m.poster} muted preload="metadata" />
               ) : m.src ? (
-                <img src={m.src} alt={m.title} />
+                <img src={m.src} alt="" />
               ) : (
                 <span className="bgph" style={{ background: m.color }} />
               )}

@@ -248,3 +248,8 @@
   .op .content-parametres .settings-section .fselect { max-width: none; }
   .op .content-parametres .version-picker { flex-basis: 100%; }
 }
+
+/* v2 · live */
+/* Paramètres : retours d'enregistrement/sauvegarde annoncés (role=status), mêmes styles qu'avant. */
+.op .content-parametres .settings-feedback { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
+.op .content-parametres .settings-feedback.success { color: var(--accent2); }

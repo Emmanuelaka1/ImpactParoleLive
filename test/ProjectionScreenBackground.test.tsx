@@ -272,4 +272,38 @@ describe('ProjectionScreen - fonds par ecran', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('n’a pas pu être enregistré')
   })
 
+  it('n’enregistre le voile qu’à la fin du geste, pour la cible active', async () => {
+    render(<ProjectionScreen stage={stage} live={null} onOpenTimers={h.onOpenTimers} />)
+    await screen.findByRole('button', { name: /Fond principal/ })
+    const slider = screen.getByRole('slider', { name: 'Voile de lisibilité' })
+    fireEvent.change(slider, { target: { value: '55' } })
+    fireEvent.change(slider, { target: { value: '60' } })
+    expect(h.saveSettings).not.toHaveBeenCalled()
+    expect(slider).toHaveAttribute('aria-valuetext', '60 %')
+
+    fireEvent.pointerUp(slider)
+    expect(h.saveSettings).toHaveBeenCalledTimes(1)
+    expect(h.saveSettings).toHaveBeenLastCalledWith({ defaultProjectionBackgroundId: null, defaultProjectionScrim: 0.6 })
+    fireEvent.blur(slider)
+    expect(h.saveSettings).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Accueil' }))
+    fireEvent.change(slider, { target: { value: '30' } })
+    fireEvent.keyUp(slider, { key: 'ArrowLeft' })
+    expect(h.saveSettings).toHaveBeenLastCalledWith({ defaultHomeBackgroundId: null, defaultHomeScrim: 0.3 })
+    expect(h.saveSettings).toHaveBeenCalledTimes(2)
+  })
+
+  it('expose l’état des cibles et du fond vide aux technologies d’assistance', async () => {
+    render(<ProjectionScreen stage={stage} live={null} onOpenTimers={h.onOpenTimers} />)
+    await screen.findByRole('button', { name: 'Fond principal' })
+    expect(screen.getByRole('button', { name: 'Projection', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'Accueil', exact: true })).toHaveAttribute('aria-pressed', 'false')
+    const noBackground = screen.getByRole('button', { name: 'Aucun fond' })
+    expect(noBackground).toHaveAttribute('aria-pressed', 'true')
+    expect(noBackground).toHaveAttribute('type', 'button')
+    expect(screen.getByRole('group', { name: 'Fonds par défaut' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Pasteur', exact: true }))
+    expect(screen.getByRole('button', { name: 'Pasteur', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  })
 })

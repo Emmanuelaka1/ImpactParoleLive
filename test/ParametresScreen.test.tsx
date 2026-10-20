@@ -25,11 +25,14 @@ const settings: AppSettingsView = {
   defaultReturnBackgroundId: null, defaultReturnScrim: 0.45, verseLineBreak: false
 }
 
+const optionValues = (select: HTMLElement): string[] => Array.from((select as HTMLSelectElement).options).map((option) => option.value)
+
 describe('ParametresScreen', () => {
   beforeEach(() => {
     vi.resetAllMocks()
     mocks.get.mockResolvedValue(settings)
-    mocks.save.mockImplementation(async (value: AppSettingsView) => value)
+    // Comme le main : le patch partiel est fusionné avec la base, la vue complète est renvoyée.
+    mocks.save.mockImplementation(async (patch: Partial<AppSettingsView>) => ({ ...settings, ...patch }))
     mocks.versions.mockResolvedValue([{ id: 1, code: 'LSG', name: 'Louis Segond', language: 'fr' }])
     mocks.screens.mockResolvedValue([{ id: 2, label: 'Projection', width: 1920, height: 1080, primary: false }])
     mocks.media.mockResolvedValue([])
@@ -83,13 +86,21 @@ describe('ParametresScreen', () => {
     await waitFor(() => expect(mocks.save).toHaveBeenLastCalledWith(expect.objectContaining({ appLanguage: 'en' })))
   })
 
+  // Seuls les écrans modifiés ici sont réappliqués à l'enregistrement : on change donc d'abord la
+  // projection (appliquée tout de suite), puis l'enregistrement la réapplique et échoue.
   it('signale un échec d’application aux écrans tout en transmettant les paramètres réellement enregistrés', async () => {
     const onSaved = vi.fn()
-    mocks.setProjection.mockRejectedValueOnce(new Error('Écran déconnecté'))
+    mocks.screens.mockResolvedValue([
+      { id: 2, label: 'Projection', width: 1920, height: 1080, primary: false },
+      { id: 3, label: 'Salle annexe', width: 1920, height: 1080, primary: false }
+    ])
+    mocks.setProjection.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('Écran déconnecté'))
     render(<ParametresScreen onSaved={onSaved} />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Enregistrer les paramètres' }))
+    const save = await screen.findByRole('button', { name: 'Enregistrer les paramètres' })
+    fireEvent.change(screen.getByRole('combobox', { name: 'Fenêtre de projection' }), { target: { value: '3' } })
+    fireEvent.click(save)
     expect(await screen.findByRole('alert')).toHaveTextContent('Écran déconnecté')
-    expect(onSaved).toHaveBeenCalledWith(settings)
+    expect(onSaved).toHaveBeenCalledWith({ ...settings, projectionScreen: '3' })
     expect(screen.queryByText('Enregistré', { exact: true })).not.toBeInTheDocument()
   })
 
@@ -98,5 +109,110 @@ describe('ParametresScreen', () => {
     render(<ParametresScreen />)
     fireEvent.click(await screen.findByRole('button', { name: 'Restaurer' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Archive invalide')
+  })
+
+  it('n’enregistre que les champs modifiés sans réécrire le thème ni les écrans choisis depuis le bandeau', async () => {
+    const onSaved = vi.fn()
+    // Pendant que l'écran est ouvert, le bandeau a enregistré un autre thème et un retour pasteur.
+    mocks.save.mockImplementation(async (patch: Partial<AppSettingsView>) => ({ ...settings, theme: 'Daylight', returnScreen: '3', ...patch }))
+    render(<ParametresScreen onSaved={onSaved} />)
+    const save = await screen.findByRole('button', { name: 'Enregistrer les paramètres' })
+    fireEvent.change(screen.getByRole('combobox', { name: "Langue de l'application" }), { target: { value: 'en' } })
+    fireEvent.click(save)
+    expect(await screen.findByRole('status')).toHaveTextContent('Enregistré')
+    expect(mocks.save).toHaveBeenCalledWith({ appLanguage: 'en' })
+    expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ appLanguage: 'en', theme: 'Daylight', returnScreen: '3' }))
+    expect(mocks.setProjection).not.toHaveBeenCalled()
+    expect(mocks.setReturn).not.toHaveBeenCalled()
+
+    // Après un enregistrement réussi, plus rien de périmé n'est renvoyé.
+    fireEvent.click(save)
+    await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(2))
+    expect(mocks.save).toHaveBeenLastCalledWith({})
+    expect(mocks.setReturn).not.toHaveBeenCalled()
+  })
+
+  it('mémorise l’écran de projection suggéré au premier enregistrement', async () => {
+    mocks.get.mockResolvedValue({ ...settings, projectionScreen: '' })
+    render(<ParametresScreen />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Enregistrer les paramètres' }))
+    await waitFor(() => expect(mocks.save).toHaveBeenCalledWith({ projectionScreen: '2' }))
+    await waitFor(() => expect(mocks.setProjection).toHaveBeenCalledWith(2))
+    expect(mocks.setReturn).not.toHaveBeenCalled()
+  })
+
+  it('n’offre jamais l’écran de projection au retour pasteur et libère le retour quand la projection le rejoint', async () => {
+    mocks.get.mockResolvedValue({ ...settings, returnScreen: '3' })
+    mocks.screens.mockResolvedValue([
+      { id: 1, label: 'Moniteur 1', width: 1920, height: 1080, primary: true },
+      { id: 2, label: 'Moniteur 2', width: 1920, height: 1080, primary: false },
+      { id: 3, label: 'Moniteur 3', width: 1280, height: 720, primary: false }
+    ])
+    render(<ParametresScreen />)
+    const save = await screen.findByRole('button', { name: 'Enregistrer les paramètres' })
+    const returnSelect = screen.getByRole('combobox', { name: 'Écran de retour pasteur' })
+    expect(optionValues(returnSelect)).toEqual(['', '1', '3'])
+    expect(screen.getByRole('option', { name: 'Moniteur 1 — console opérateur' })).toBeInTheDocument()
+    expect(returnSelect).toHaveValue('3')
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'Fenêtre de projection' }), { target: { value: '3' } })
+    expect(mocks.setProjection).toHaveBeenCalledWith(3)
+    expect(mocks.setReturn).toHaveBeenCalledWith(null)
+    expect(returnSelect).toHaveValue('')
+    expect(optionValues(returnSelect)).toEqual(['', '1', '2'])
+
+    fireEvent.click(save)
+    await waitFor(() => expect(mocks.save).toHaveBeenCalledWith({ projectionScreen: '3', returnScreen: null }))
+  })
+
+  it('garde le retour pasteur possible sur un poste à écran unique', async () => {
+    render(<ParametresScreen />)
+    await screen.findByRole('button', { name: 'Enregistrer les paramètres' })
+    const returnSelect = screen.getByRole('combobox', { name: 'Écran de retour pasteur' })
+    expect(optionValues(returnSelect)).toEqual(['', '2'])
+    fireEvent.change(returnSelect, { target: { value: '2' } })
+    expect(mocks.setReturn).toHaveBeenCalledWith(2)
+    expect(returnSelect).toHaveValue('2')
+  })
+
+  it('applique et enregistre aussitôt le thème, comme le sélecteur du bandeau', async () => {
+    const onThemeChange = vi.fn()
+    render(<ParametresScreen onThemeChange={onThemeChange} />)
+    const save = await screen.findByRole('button', { name: 'Enregistrer les paramètres' })
+    fireEvent.change(screen.getByRole('combobox', { name: 'Thème' }), { target: { value: 'Daylight' } })
+    expect(onThemeChange).toHaveBeenCalledWith('Daylight')
+    expect(mocks.save).toHaveBeenCalledWith({ theme: 'Daylight' })
+    expect(screen.getByRole('combobox', { name: 'Thème' })).toHaveValue('Daylight')
+    fireEvent.click(save)
+    await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(2))
+    expect(mocks.save).toHaveBeenLastCalledWith({})
+  })
+
+  it('nomme chaque contrôle et traduit le type des fonds par défaut', async () => {
+    mocks.media.mockResolvedValue([
+      { id: 5, title: 'Aube Dorée', type: 'video', category: 'Fonds', color: '#000', src: 'media://5' },
+      { id: 6, title: 'Ciel Clair', type: 'image', category: 'Fonds', color: '#000', src: 'media://6' }
+    ])
+    render(<ParametresScreen />)
+    const save = await screen.findByRole('button', { name: 'Enregistrer les paramètres' })
+    for (const name of ["Langue de l'application", 'Langue biblique par défaut', 'Version par défaut', 'Thème', 'Fenêtre de projection', 'Écran de retour pasteur']) {
+      expect(screen.getByRole('combobox', { name })).toBeInTheDocument()
+    }
+    expect(screen.getByRole('switch', { name: 'Retour à la ligne par verset' })).toHaveAttribute('aria-checked', 'false')
+    const homeScrim = screen.getByRole('slider', { name: 'Voile — Accueil assemblée' })
+    expect(homeScrim).toHaveAttribute('aria-valuetext', '45 %')
+    expect(screen.getAllByRole('slider')).toHaveLength(4)
+    expect(screen.getAllByRole('option', { name: 'Aube Dorée (vidéo)' })).toHaveLength(4)
+    expect(screen.getAllByRole('option', { name: 'Ciel Clair (image)' })).toHaveLength(4)
+
+    fireEvent.change(homeScrim, { target: { value: '60' } })
+    fireEvent.change(screen.getByRole('combobox', { name: 'Fond Retour pasteur' }), { target: { value: '6' } })
+    fireEvent.click(save)
+    await waitFor(() => expect(mocks.save).toHaveBeenCalledWith({
+      defaultHomeBackgroundId: null,
+      defaultHomeScrim: 0.6,
+      defaultReturnBackgroundId: 6,
+      defaultReturnScrim: 0.45
+    }))
   })
 })
