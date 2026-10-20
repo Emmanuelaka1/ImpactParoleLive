@@ -39,8 +39,9 @@
 .visual-number input[type=color] { min-height: 32px; background: transparent; border: 1px solid var(--line); border-radius: 6px; }
 .visual-confirm { margin-top: 12px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 12px; }
 .visual-confirm .btn + .btn { margin-left: 8px; }
-@media (max-width: 1150px) { .visual-studio .grid2 { grid-template-columns: minmax(0, 1fr); } }
-@media (max-width: 520px) { .visual-numbers { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* Zone de travail = fenêtre − menu par défaut (236 px). */
+@container operator-workspace (max-width: 914px) { .visual-studio .grid2 { grid-template-columns: minmax(0, 1fr); } }
+@container operator-workspace (max-width: 284px) { .visual-numbers { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .visual-error details { margin: 0 0 12px; padding: 0 10px; font-size: 12px; color: var(--muted); }
 .visual-error details p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .visual-source-list { overflow-wrap: anywhere; }

@@ -35,6 +35,16 @@
 .op.nav-collapsed .nitem > i { flex-basis: 30px; width: 30px; height: 30px; }
 .op.nav-collapsed .nitem.on::before { left: -9px; }
 .op.nav-collapsed .navsec + .navsec { margin-top: 10px; }
+/* Fenêtres basses : le menu se resserre avant de devoir défiler (13 entrées + statut). */
+@media (max-height: 920px) {
+  .op .nitem { min-height: 34px; padding-block: 2px; }
+  .op .navsec + .navsec { margin-top: 10px; }
+  .op .logo { padding-bottom: 10px; margin-bottom: 8px; }
+}
+@media (max-height: 800px) {
+  .op .nuser { display: none; }
+  .op .nav-status small { display: none; }
+}
 
 /* Le titre, les commandes live et les sorties partagent une seule ligne. */
 .op .top {
@@ -105,9 +115,6 @@
 .op .content .cp.on { background: var(--ui-selected); border-color: var(--accent); color: var(--txt); box-shadow: none; }
 .op .content .empty-state { background: transparent; box-shadow: none; border-style: dashed; border-color: var(--ui-border); }
 .op .content .empty-state-copy p { color: var(--muted); font-size: 13px; }
-.op :is(button, input, select, textarea, summary):focus-visible {
-  outline: 2px solid var(--accent); outline-offset: 3px;
-}
 .op :is(input[type="checkbox"], input[type="radio"], input[type="range"]) { accent-color: var(--accent); }
 .op .content, .op .content * { scrollbar-width: thin; scrollbar-color: var(--ui-border) transparent; }
 
@@ -179,7 +186,4 @@
   .op .content-preview-grid > .monitor-dock > .monitor-set > div > :is(.slidebox, .rprev) {
     min-height: 170px;
   }
-}
-@media (prefers-reduced-motion: reduce) {
-  .op .nav, .op .nitem, .op .content button { transition: none; }
 }

@@ -11,11 +11,13 @@
   border-radius: 14px;
   box-shadow: none;
 }
+/* Le partage en cours garde son repère « en direct » malgré l'habillage commun des cartes. */
+.op .content-direct .direct-share.live {
+  border-color: color-mix(in srgb, var(--accent2) 42%, var(--line));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent2) 14%, transparent);
+}
 
-.op .content-direct .ch,
-.op .content-minuteurs .ch,
-.op .content-projection .ch,
-.op .content-sondages .ch,
+/* Les .ch suivent déjà l'en-tête commun d'operatorDesign ; seul .sectitle reste à habiller. */
 .op .content-parametres .sectitle {
   color: var(--txt);
   font-size: 14px;
@@ -53,6 +55,8 @@
 .op .content-direct .share-source.selected { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--bg)); }
 .op .content-direct .direct-preview { min-height: 0; aspect-ratio: 16 / 10; border-radius: 12px; background: var(--bg); }
 .op .content-direct .broadcast-preview-label { padding: 10px 12px; font-size: 12px; letter-spacing: 0; text-transform: none; }
+/* Ici l'aperçu prend le fond du thème (--bg) : l'encre claire fixe de l'aperçu sombre ne convient plus. */
+.op .content-direct .broadcast-preview-empty { color: var(--muted); }
 .op .content-direct .broadcast-status { padding: 6px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); font-size: 12px; letter-spacing: 0; }
 .op .content-direct .direct-share-actions { padding-top: 16px; border-top: 1px solid var(--line); margin-top: 20px; flex-wrap: wrap; }
 .op .content-direct .direct-share-actions .hint { max-width: 650px; color: var(--muted); font-size: 12px; line-height: 1.5; }
@@ -80,6 +84,17 @@
   letter-spacing: 1px;
 }
 .op .content-minuteurs .timer-console-card.running .big-timer { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
+/* Seuil atteint / dépassement : couleur + badge texte (role="status") dans l'en-tête de la console. */
+.op .content-minuteurs .timer-console-card .big-timer.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 55%, var(--line)); }
+.op .content-minuteurs .timer-console-card .big-timer.over { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 55%, var(--line)); }
+.op .content-minuteurs .timer-alert { margin-left: auto; display: inline-flex; }
+.op .content-minuteurs .timer-alert-badge {
+  display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px;
+  border: 1px solid; border-radius: 999px; font-size: var(--fs-xs); font-weight: 650; line-height: 1.1;
+}
+.op .content-minuteurs .timer-alert-badge i { font-size: 14px; }
+.op .content-minuteurs .timer-alert-badge.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); background: color-mix(in srgb, var(--warn) 10%, transparent); }
+.op .content-minuteurs .timer-alert-badge.over { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, var(--line)); background: color-mix(in srgb, var(--danger) 10%, transparent); }
 .op .content-minuteurs .timer-ctrls { justify-content: flex-start; gap: 7px; margin-bottom: 6px; }
 .op .content-minuteurs .timer-ctrls .btn { min-height: 37px; }
 .op .content-minuteurs .timer-return-toggle { margin-left: auto; }
@@ -88,6 +103,8 @@
 .op .content-minuteurs .timer-console-card .fselect { max-width: 300px; }
 .op .content-minuteurs .timer-console-card .pcap { margin-top: 12px; color: var(--muted); line-height: 1.5; }
 .op .content-minuteurs .timer-library-head { padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+/* Un seul séparateur : celui de l'en-tête de bibliothèque, pas celui du titre imbriqué. */
+.op .content .timer-library-head .ch { margin-bottom: 4px; padding-bottom: 0; border-bottom: 0; }
 .op .content-minuteurs .timer-library-head p { color: var(--muted); font-size: 12px; }
 .op .content-minuteurs .timer-preset-row { padding: 11px 12px; background: var(--bg); }
 .op .content-minuteurs .timer-preset-copy strong { font-size: 14px; font-weight: 650; }
@@ -201,7 +218,8 @@
 }
 .op .content-parametres .settings-savebar > .btn { min-height: 40px; }
 
-@media (max-width: 1200px) {
+/* Seuils mesurés sur la zone de travail (.main) : fenêtre − menu par défaut de 236 px. */
+@container operator-workspace (max-width: 964px) {
   .op .content-minuteurs .timer-workspace { grid-template-columns: minmax(205px, .65fr) minmax(0, 1.4fr); gap: 12px; }
   .op .content-minuteurs .timer-console-card { padding: 14px; }
   .op .content-minuteurs .timer-console-card .lb { width: 110px; }
@@ -218,6 +236,8 @@
   .op .content-projection .qtile { min-height: 64px; gap: 5px; padding: 7px 6px; }
   .op .content-projection .qtile .qs { font-size: 11px; line-height: 1.35; }
   .op .content-sondages .poll-screen { grid-template-columns: minmax(210px, .65fr) minmax(0, 1.4fr); gap: 12px; }
+  .op .content-sondages .poll-list-row { grid-template-columns: auto minmax(0, 1fr); row-gap: 6px; }
+  .op .content-sondages .poll-list-row > .pstat { grid-column: 2; justify-self: start; }
   .op .content-sondages .poll-share-panel { grid-template-columns: 100px minmax(0, 1fr); gap: 12px; padding: 12px; }
   .op .content-sondages .poll-qr-frame { width: 100px; height: 100px; }
   .op .content-sondages .poll-share-actions .danger:last-child { margin-left: 0; }
@@ -230,7 +250,7 @@
   .op .content-parametres .settings-section .fcontrols .fselect { min-width: 0; flex-basis: 100%; }
 }
 
-@media (max-width: 900px) {
+@container operator-workspace (max-width: 664px) {
   .op .content-direct .direct-share-layout,
   .op .content-minuteurs .timer-workspace,
   .op .content-projection .projection-layout,

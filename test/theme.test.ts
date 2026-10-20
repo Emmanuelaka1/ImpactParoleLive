@@ -1,5 +1,6 @@
-import { describe, it, expect } from 'vitest'
-import { resolveTheme, THEMES } from '@/lib/theme'
+// @vitest-environment jsdom
+import { describe, it, expect, vi, afterEach } from 'vitest'
+import { applyTheme, isLightTheme, resolveTheme, THEMES } from '@/lib/theme'
 
 describe('resolveTheme', () => {
   it('renvoie les variables du thème demandé', () => {
@@ -20,5 +21,89 @@ describe('THEMES', () => {
     for (const [name, vars] of Object.entries(THEMES)) {
       expect(Object.keys(vars).sort(), `clés du thème ${name}`).toEqual(keys)
     }
+  })
+
+  it('la police de projection vise la face embarquée par @fontsource-variable', () => {
+    // Le paquet déclare « Archivo Variable » : « Archivo » seul retombait sur la police système.
+    for (const [name, vars] of Object.entries(THEMES)) {
+      if (name === 'Sanctuary') continue
+      expect(vars['--p-font'], `police du thème ${name}`).toMatch(/^'Archivo Variable', /)
+    }
+    expect(THEMES.Sanctuary['--p-font']).toMatch(/^Georgia/)
+  })
+})
+
+// Ratio de contraste WCAG entre deux couleurs hexadécimales.
+const luminance = (hex: string): number => {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+    .map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+const contrast = (a: string, b: string): number => {
+  const [x, y] = [luminance(a), luminance(b)].sort((m, n) => n - m)
+  return (x + 0.05) / (y + 0.05)
+}
+
+describe('jetons de contraste', () => {
+  it('les textes secondaires et accent2 des thèmes clairs passent AA sur leurs fonds', () => {
+    for (const name of ['Daylight', 'Brume']) {
+      const v = THEMES[name]
+      for (const token of ['--muted', '--hint', '--accent2', '--warn', '--danger', '--pastor', '--highlight']) {
+        for (const bg of ['--bg', '--bg2']) {
+          expect(contrast(v[token], v[bg]), `${name} ${token} sur ${bg}`).toBeGreaterThanOrEqual(4.5)
+        }
+      }
+    }
+  })
+
+  it("l'encre posée sur --danger (bouton d'arrêt) atteint 4,5:1 dans chaque thème", () => {
+    for (const [name, v] of Object.entries(THEMES)) {
+      expect(contrast(v['--danger-ink'], v['--danger']), `danger-ink ${name}`).toBeGreaterThanOrEqual(4.5)
+    }
+  })
+
+  it('les jetons de projection restent lisibles sur le fond --slide des sorties', () => {
+    for (const [name, v] of Object.entries(THEMES)) {
+      if (name === 'Contraste' || name === 'Studio Vert') continue // --slide coloré : valeurs historiques conservées
+      for (const token of ['--p-accent', '--p-warn', '--p-danger']) {
+        expect(contrast(v[token], v['--slide']), `${name} ${token}`).toBeGreaterThanOrEqual(4.5)
+      }
+    }
+  })
+})
+
+describe('applyTheme', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    document.documentElement.removeAttribute('style')
+    document.documentElement.className = ''
+  })
+
+  it('pose les variables, data-theme et le schéma de couleurs des contrôles natifs', () => {
+    applyTheme('Brume')
+    const root = document.documentElement
+    expect(root.dataset.theme).toBe('Brume')
+    expect(root.style.getPropertyValue('--color-scheme')).toBe('light')
+    expect(root.style.getPropertyValue('--danger-ink')).toBe('#ffffff')
+    expect(isLightTheme('Brume')).toBe(true)
+    expect(isLightTheme('Studio')).toBe(false)
+  })
+
+  it('suspend les transitions pendant un rendu puis les rétablit', () => {
+    const frames: FrameRequestCallback[] = []
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { frames.push(cb); return frames.length })
+    applyTheme('Daylight')
+    const root = document.documentElement
+    expect(root.classList.contains('theme-switching')).toBe(true)
+    frames.shift()?.(0)
+    expect(root.classList.contains('theme-switching')).toBe(true)
+    frames.shift()?.(16)
+    expect(root.classList.contains('theme-switching')).toBe(false)
+  })
+
+  it('rétablit immédiatement sans requestAnimationFrame', () => {
+    vi.stubGlobal('requestAnimationFrame', undefined)
+    applyTheme('Studio')
+    expect(document.documentElement.classList.contains('theme-switching')).toBe(false)
   })
 })

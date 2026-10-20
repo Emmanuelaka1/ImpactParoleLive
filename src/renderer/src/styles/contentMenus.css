@@ -187,10 +187,8 @@
 
 .content-bible .bk.on > i { color: var(--accent); }
 
-.content-bible .browser .bk:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
-}
+/* Le navigateur rogne son contenu : l'anneau de focus du socle passe à l'intérieur. */
+.content-bible .browser :is(.bk, .ngrid) { --focus-offset: -2px; }
 
 .content-bible .num {
   min-height: 32px;
@@ -207,15 +205,16 @@
 .content-bible .num.cur { box-shadow: inset 0 0 0 1px var(--accent2); }
 .content-bible .num.on.cur { box-shadow: inset 0 0 0 2px var(--accent-ink); }
 
-.content-bible .browser .ngrid:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
-}
-
 .content-bible .vline {
   padding: 7px 9px;
   margin-bottom: 5px;
   line-height: 1.65;
+}
+
+/* Le bouton interne porte son propre rembourrage : la carte de résultat reste pleine. */
+.content-bible .keyword-results .vline.keyword-hit {
+  padding: 0;
+  margin-bottom: 6px;
 }
 
 .content-bible .selbar {
