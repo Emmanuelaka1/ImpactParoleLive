@@ -1,10 +1,15 @@
 import type { ReactNode } from 'react'
-import { useT } from '@/lib/i18n'
+import { toLang, translate } from '@/lib/i18n'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
 
-/** Repli de la console : les fenêtres de sortie restent affichées, seule la régie est rechargée. */
+/**
+ * Repli de la console : les fenêtres de sortie restent affichées, seule la régie est rechargée.
+ * La régie (et son LangContext) n'est plus montée : la langue est relue sur `<html lang>`,
+ * que la régie tient à jour.
+ */
 function ConsoleCrash(): JSX.Element {
-  const t = useT()
+  const lang = toLang(document.documentElement.lang)
+  const t = (key: string): string => translate(lang, key)
   return (
     <div className="card console-crash" role="alert">
       <p className="empty">{t('app.crashTitle')}</p>

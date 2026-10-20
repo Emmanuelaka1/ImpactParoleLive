@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { StrictMode } from 'react'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { LangContext } from '@/lib/i18n'
 import type { AppSettingsView, DisplayInfo } from '@shared/types'
@@ -112,7 +113,8 @@ describe('OutputSelector', () => {
   it('sépare l’interrupteur miroir du bouton de ligne et désactive les lignes sans action', async () => {
     h.settingsGet.mockResolvedValue({ ...settings, returnScreen: null })
     h.setMirror.mockClear()
-    render(<OutputSelector />)
+    // StrictMode rejoue les updaters d'état : l'IPC ne doit pourtant partir qu'une fois.
+    render(<StrictMode><OutputSelector /></StrictMode>)
     fireEvent.click(await screen.findByRole('button', { name: /Projection · Moniteur 1/ }))
     const toggle = screen.getByRole('switch', { name: 'Miroir Moniteur 3' })
     expect(toggle.tagName).toBe('BUTTON')

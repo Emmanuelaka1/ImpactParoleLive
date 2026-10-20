@@ -15,6 +15,8 @@ vi.mock('@/operator/screens/BibleScreen', async () => {
   const poll: ProjectionPayload = { kind: 'poll', question: 'Quel atelier ?', options: [{ label: 'Audio', votes: 1, pct: 100 }], total: 1, mode: 'live' }
   const media: ProjectionPayload = { kind: 'image', label: 'Fond bleu nuit', src: 'media://bleu', mediaType: 'image' }
   const mediaSlide: Slide = { title: 'Image · Fonds', text: 'Fond bleu nuit', media: { src: 'media://bleu', type: 'image' } }
+  const video: ProjectionPayload = { kind: 'image', label: 'Clip', src: 'media://clip', mediaType: 'video' }
+  const videoSlide: Slide = { title: 'Clip', text: '', media: { src: 'media://clip', type: 'video' } }
   const item: DerouleItem = {
     id: 9, order: 1, type: 'announcement', label: 'Annonce',
     background: { src: 'media://deroule', mediaType: 'image', scrim: 0.3 }, payload: { kind: 'text', text: 'Annonce' }
@@ -29,6 +31,7 @@ vi.mock('@/operator/screens/BibleScreen', async () => {
         <button onClick={() => stage.go({ kind: 'clear' }, { title: 'Masquer', text: '' })}>Masquer</button>
         <button onClick={() => stage.go(poll, { title: 'Quel atelier ?', text: 'Audio — 100%' })}>Projeter un sondage</button>
         <button onClick={() => stage.preview(mediaSlide, media)}>Préparer un média</button>
+        <button onClick={() => stage.go(video, videoSlide)}>Projeter une vidéo</button>
         <button onClick={() => projectDerouleItem(item, stage)}>Élément avec fond</button>
         <input aria-label="Curseur test" type="range" min={0} max={10} defaultValue={5} />
       </>
@@ -275,7 +278,12 @@ describe('textes de la régie traduits', () => {
     expect(screen.queryByText(/Jean —/)).not.toBeInTheDocument()
     expect(screen.getByRole('option', { name: '2/page' })).toBeInTheDocument()
     expect(screen.getByRole('option', { name: 'Auto' })).toBeInTheDocument()
+    // Langue du document tenue à jour (lecteurs d'écran, repli de la console après une erreur).
+    expect(document.documentElement.lang).toBe('en')
     expect(show).not.toHaveBeenCalled()
+    // Le curseur de volume de la vidéo en direct porte un nom accessible, pas seulement un title.
+    fireEvent.click(screen.getByRole('button', { name: 'Projeter une vidéo' }))
+    expect(screen.getByRole('slider', { name: 'Volume' })).toHaveAttribute('aria-label', 'Volume')
   })
 
   it('renvoie le thème aux sorties quand la langue change, pour qu’elles la relisent', async () => {

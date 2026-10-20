@@ -86,6 +86,17 @@ describe('frontières d’erreur', () => {
     expect(screen.getByRole('button', { name: 'Recharger la console' })).toBeInTheDocument()
   })
 
+  it('affiche le repli de la console dans la langue de la régie, sans son contexte', () => {
+    document.documentElement.lang = 'en'
+    try {
+      render(<RootBoundary><Boom fail /></RootBoundary>)
+      expect(screen.getByRole('alert')).toHaveTextContent('The console ran into an error.')
+      expect(screen.getByRole('button', { name: 'Reload the console' })).toBeInTheDocument()
+    } finally {
+      document.documentElement.lang = ''
+    }
+  })
+
   it('protège un écran chargé d’emblée et permet de le relancer', () => {
     let fail = true
     function Flaky(): JSX.Element { return <Boom fail={fail} /> }

@@ -212,6 +212,8 @@ export default function App(): JSX.Element {
   }, [applyDefaultBackgrounds, refreshService, reportOutputError])
   // Le thème est renvoyé aussi quand la langue change : les sorties relisent alors la langue enregistrée.
   useEffect(() => { applyTheme(theme); void api.projection.setTheme(theme).catch(reportOutputError) }, [theme, uiLang, reportOutputError])
+  // Langue du document (lecteurs d'écran), relue aussi par le repli de la console après une erreur.
+  useEffect(() => { document.documentElement.lang = uiLang }, [uiLang])
   // Fonds réellement envoyés aux sorties (déroulé, réglages…) : le main ne les renvoie pas à la régie.
   useEffect(() => projectionBackgroundBus.subscribe((bg) => { if (bg) setProjectionBg(bg) }), [])
   useEffect(() => returnBackgroundBus.subscribe((bg) => { if (bg) setReturnBg(bg) }), [])
