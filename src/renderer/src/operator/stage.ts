@@ -37,17 +37,17 @@ export interface Stage {
   loadForEdit: (payload: ProjectionPayload, derouleId: number) => void
 }
 
+/** Slide des moniteurs pour un payload rejoué (déroulé, édition) ; `label` sert aux contenus sans titre propre. */
+export function slideFromPayload(p: ProjectionPayload, label: string): Slide {
+  return p.kind === 'verse'
+    ? { title: p.reference, text: p.text, verses: p.verses, emphasis: p.emphasis, emphasisColor: p.emphasisColor }
+    : p.kind === 'song'
+      ? { title: p.title, text: p.text, emphasis: p.emphasis, emphasisColor: p.emphasisColor }
+      : { title: label, text: 'text' in p ? p.text : label }
+}
+
 function slideFromDerouleItem(d: DerouleItem): { payload: ProjectionPayload; slide: Slide } {
-  const p = d.payload
-  if (p) {
-    const slide: Slide =
-      p.kind === 'verse'
-        ? { title: p.reference, text: p.text, verses: p.verses, emphasis: p.emphasis, emphasisColor: p.emphasisColor }
-        : p.kind === 'song'
-          ? { title: p.title, text: p.text, emphasis: p.emphasis, emphasisColor: p.emphasisColor }
-          : { title: d.label, text: 'text' in p ? p.text : d.label }
-    return { payload: p, slide }
-  }
+  if (d.payload) return { payload: d.payload, slide: slideFromPayload(d.payload, d.label) }
   if (d.type === 'black') return { payload: { kind: 'black' }, slide: { title: 'Écran noir', text: '' } }
   return { payload: { kind: 'text', text: d.label }, slide: { title: 'Déroulé', text: d.label } }
 }
@@ -61,18 +61,6 @@ export function previewDerouleItem(d: DerouleItem, stage: Stage): void {
 export function projectDerouleItem(d: DerouleItem, stage: Stage): void {
   // Fond propre à l'élément (surcharge le fond global) ; sinon on laisse le fond courant.
   if (d.background) void api.projection.setBackground(d.background)
-  const p = d.payload
-  if (p) {
-    const slide: Slide =
-      p.kind === 'verse'
-        ? { title: p.reference, text: p.text, verses: p.verses, emphasis: p.emphasis, emphasisColor: p.emphasisColor }
-        : p.kind === 'song'
-          ? { title: p.title, text: p.text, emphasis: p.emphasis, emphasisColor: p.emphasisColor }
-          : { title: d.label, text: 'text' in p ? p.text : d.label }
-    stage.go(p, slide)
-  } else if (d.type === 'black') {
-    stage.go({ kind: 'black' }, { title: 'Écran noir', text: '' })
-  } else {
-    stage.go({ kind: 'text', text: d.label }, { title: 'Déroulé', text: d.label })
-  }
+  const { payload, slide } = slideFromDerouleItem(d)
+  stage.go(payload, slide)
 }

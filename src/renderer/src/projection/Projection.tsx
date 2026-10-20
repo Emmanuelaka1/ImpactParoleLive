@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ProjectionPayload } from '@shared/types'
 import { api } from '@/lib/api'
-import { renderEmphasis as renderVerse } from '@/lib/emphasis'
+import { DEFAULT_EMPHASIS_COLOR, emphasisSet, renderEmphasis as renderVerse } from '@/lib/emphasis'
 import { useOutputSettings } from '@/lib/useOutputSettings'
 import { useOutputTextFit } from '@/lib/useOutputTextFit'
 import { VerseReference } from '@/components/VerseReference'
+import { VerseRows } from '@/components/OutputLayers'
 
 export default function Projection(): JSX.Element {
   const [payload, setPayload] = useState<ProjectionPayload | null>(null)
@@ -71,6 +72,8 @@ export default function Projection(): JSX.Element {
   const showScrim = kind !== 'black' && kind !== 'blank' && kind !== 'image' && kind !== 'liveCapture'
   const effectiveBg = payload?.kind === 'home' && payload.background ? payload.background : bg
   const hasTextBg = !!effectiveBg.src && showScrim // fond d'image derrière le texte / accueil (§15.1)
+  // Ensemble construit une fois par rendu (et non une fois par verset).
+  const emph = payload?.kind === 'verse' || payload?.kind === 'song' ? emphasisSet(payload.emphasis) : undefined
 
   return (
     <div className={cls}>
@@ -100,23 +103,19 @@ export default function Projection(): JSX.Element {
       )}
 
       {payload?.kind === 'verse' && (
-        <div className="pc text-fit verse-content" ref={pcRef} style={{ '--emph': payload.emphasisColor ?? '#f1c875' } as React.CSSProperties}>
+        <div className="pc text-fit verse-content" ref={pcRef} style={{ '--emph': payload.emphasisColor ?? DEFAULT_EMPHASIS_COLOR } as React.CSSProperties}>
           <VerseReference className="pref" ref={titleRef} reference={payload.reference} />
           {payload.verses ? (
-            <div className="pverse vlines" ref={txtRef}>
-              {payload.verses.map((v) => (
-                <div className="vrow" key={v.n}><span className="vbadge">{v.n}</span><span>{renderVerse(v.text, v.n, payload.emphasis ? new Set(payload.emphasis) : undefined)}</span></div>
-              ))}
-            </div>
+            <div className="pverse vlines" ref={txtRef}><VerseRows verses={payload.verses} emphasis={emph} /></div>
           ) : (
-            <div className="pverse" ref={txtRef}>{renderVerse(payload.text, 0, payload.emphasis ? new Set(payload.emphasis) : undefined)}</div>
+            <div className="pverse" ref={txtRef}>{renderVerse(payload.text, 0, emph)}</div>
           )}
         </div>
       )}
 
       {payload?.kind === 'song' && (
-        <div className="pc text-fit" ref={pcRef} style={{ '--emph': payload.emphasisColor ?? '#f1c875' } as React.CSSProperties}>
-          <div className="pverse" ref={txtRef} style={{ whiteSpace: 'pre-line' }}>{renderVerse(payload.text, 0, payload.emphasis ? new Set(payload.emphasis) : undefined)}</div>
+        <div className="pc text-fit" ref={pcRef} style={{ '--emph': payload.emphasisColor ?? DEFAULT_EMPHASIS_COLOR } as React.CSSProperties}>
+          <div className="pverse" ref={txtRef} style={{ whiteSpace: 'pre-line' }}>{renderVerse(payload.text, 0, emph)}</div>
           <div className="pref" ref={titleRef}>{payload.title}</div>
         </div>
       )}
