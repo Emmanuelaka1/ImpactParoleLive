@@ -121,37 +121,39 @@ function parseNumber(value: string): number | undefined {
   return parseUnderHundred(tokens)
 }
 
-function addRef(out: DetectedRef[], seen: Set<string>, bookRaw: string, chapterRaw: string, verseRaw?: string): void {
+/** Ajoute la référence (une seule fois) ; false si le passage ne forme pas une référence valide. */
+function addRef(out: DetectedRef[], seen: Set<string>, bookRaw: string, chapterRaw: string, verseRaw?: string): boolean {
   const book = normalizeBook(bookRaw)
-  if (!book) return
-  if (BAD_BOOKS.has(normalize(book))) return
+  if (!book) return false
+  if (BAD_BOOKS.has(normalize(book))) return false
   const chapter = parseNumber(chapterRaw)
   const verse = verseRaw ? parseNumber(verseRaw) : undefined
-  if (!chapter || chapter > 150 || (verseRaw && (!verse || verse > 176))) return
+  if (!chapter || chapter > 150 || (verseRaw && (!verse || verse > 176))) return false
   const reference = verse ? `${book} ${chapter}:${verse}` : `${book} ${chapter}`
   const key = reference.toLowerCase()
-  if (seen.has(key)) return
+  if (seen.has(key)) return true
   seen.add(key)
   out.push({ reference, book, chapter, verse })
+  return true
 }
 
 export function detectReferences(text: string): DetectedRef[] {
   const out: DetectedRef[] = []
   const seen = new Set<string>()
   // Passages déjà lus par les formes parlées : « Romains 8 verset 28 » ne doit pas
-  // produire en plus « Romains 8 » (chapitre entier) via la forme courte.
+  // produire en plus « Romains 8 » (chapitre entier) via la forme courte. Seule une forme
+  // parlée valide masque son passage : un nombre en lettres avale les mots suivants
+  // (« vingt trois puis Jean ») et ne doit pas cacher la référence chiffrée qui suit.
   const spoken: Array<[number, number]> = []
   let m: RegExpExecArray | null
   SPOKEN_REF_RE.lastIndex = 0
   while ((m = SPOKEN_REF_RE.exec(text)) !== null) {
-    spoken.push([m.index, m.index + m[0].length])
-    addRef(out, seen, m[1], m[2], m[3])
+    if (addRef(out, seen, m[1], m[2], m[3])) spoken.push([m.index, m.index + m[0].length])
   }
 
   BOOK_VERSET_RE.lastIndex = 0
   while ((m = BOOK_VERSET_RE.exec(text)) !== null) {
-    spoken.push([m.index, m.index + m[0].length])
-    addRef(out, seen, m[1], m[2], m[3])
+    if (addRef(out, seen, m[1], m[2], m[3])) spoken.push([m.index, m.index + m[0].length])
   }
 
   REF_RE.lastIndex = 0

@@ -356,6 +356,33 @@ describe('IAAudioScreen', () => {
     expect(screen.getByRole('tab', { name: /Suggestions/ })).toHaveTextContent('1')
   })
 
+  it('n’historise que la nouvelle référence citée et garde le statut de la précédente', async () => {
+    // La signature change (nouvelle référence) : seule la Map des lignes déjà historisées évite le doublon.
+    const romains828 = { ...jean316, reference: 'Romains 8:28', text: 'Toutes choses concourent au bien', book: 'Romains', chapter: 8, verse: 28 }
+    h.status.mockResolvedValue(browserOnlyStatus)
+    h.bibleSearch.mockImplementation(async (query: string) =>
+      query === 'Jean 3:16' ? [jean316] : query === 'Romains 8:28' ? [romains828] : [])
+    let nextId = 0
+    h.historyRecord.mockImplementation(async (items: Array<Record<string, unknown>>) =>
+      items.map((item) => ({ ...item, id: ++nextId, status: 'detected', createdAt: '2026-07-25T10:00:00.000Z' })))
+    const { default: IAAudioScreen } = await import('@/operator/screens/IAAudioScreen')
+    const stage: Stage = { preview: vi.fn(), go: vi.fn(), loadForEdit: vi.fn() }
+    render(<IAAudioScreen stage={stage} />)
+
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Jean 3:16' } })
+    await screen.findByText('Référence explicite', {}, { timeout: 2500 })
+    fireEvent.click(screen.getByRole('button', { name: 'Projeter' }))
+    await waitFor(() => expect(h.historyUpdateStatus).toHaveBeenCalledWith(1, 'projected'))
+
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Jean 3:16 puis Romains 8:28' } })
+    await waitFor(() => expect(h.historyRecord).toHaveBeenCalledTimes(2), { timeout: 2500 })
+
+    expect(h.historyRecord.mock.calls[1][0].map((item: { reference: string }) => item.reference)).toEqual(['Romains 8:28'])
+    await waitFor(() => expect(screen.getByRole('tab', { name: /Suggestions/ })).toHaveTextContent('2'))
+    expect(screen.getByText('Projeté')).toBeVisible()
+    expect(screen.getByText('Détecté')).toBeVisible()
+  })
+
   it('cherche encore les références récentes d’une longue prédication', async () => {
     h.status.mockResolvedValue(browserOnlyStatus)
     const { default: IAAudioScreen } = await import('@/operator/screens/IAAudioScreen')

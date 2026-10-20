@@ -58,7 +58,13 @@ describe('rankAudioSuggestions', () => {
   it('garde les suggestions précédentes sous les nouvelles, sans doublon et dans la limite', () => {
     const hit = (id: number, confidence: number) => ({ id, confidence })
     expect(mergeAudioHits([hit(3, 100), hit(4, 60)], [hit(1, 100), hit(3, 100), hit(2, 70)]).map((item) => item.id))
-      .toEqual([3, 1, 2, 4])
+      .toEqual([3, 4, 1, 2])
     expect(mergeAudioHits([hit(5, 90)], [hit(1, 80), hit(2, 70)], 2).map((item) => item.id)).toEqual([5, 1])
+  })
+
+  it('n’écarte jamais une suggestion de la fenêtre courante au profit d’anciennes plus sûres', () => {
+    const hit = (id: number, confidence: number) => ({ id, confidence })
+    const previous = Array.from({ length: 8 }, (_, i) => hit(i + 1, 100))
+    expect(mergeAudioHits([hit(9, 70)], previous).map((item) => item.id)).toEqual([9, 1, 2, 3, 4, 5, 6, 7])
   })
 })

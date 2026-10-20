@@ -74,13 +74,12 @@ export function rankAudioSuggestions(
 }
 
 /**
- * Suggestions affichées pendant le direct : celles de la fenêtre courante d'abord,
- * puis les précédentes (déjà historisées, statut conservé), par confiance décroissante.
- * Une référence citée plus tôt reste donc visible tant que de meilleures ne la poussent pas.
+ * Suggestions affichées pendant le direct : celles de la fenêtre courante d'abord (déjà
+ * classées par confiance), puis les précédentes (déjà historisées, statut conservé) dans
+ * la place restante. Trier l'ensemble par confiance laisserait d'anciennes références
+ * explicites (96–100 %) masquer un passage cité à l'instant.
  */
-export function mergeAudioHits<T extends { id: number; confidence: number }>(current: T[], previous: T[], limit = 8): T[] {
+export function mergeAudioHits<T extends { id: number }>(current: T[], previous: T[], limit = 8): T[] {
   const ids = new Set(current.map((item) => item.id))
-  return [...current, ...previous.filter((item) => !ids.has(item.id))]
-    .sort((a, b) => b.confidence - a.confidence)
-    .slice(0, Math.max(0, limit))
+  return [...current, ...previous.filter((item) => !ids.has(item.id))].slice(0, Math.max(0, limit))
 }

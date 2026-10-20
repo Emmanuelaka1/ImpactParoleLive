@@ -57,4 +57,8 @@ describe('detectReferences', () => {
     expect(detectReferences('Romains 8 verset 28').map((r) => r.reference)).toEqual(['Romains 8:28'])
     expect(detectReferences('Jean 3:16 puis Romains 8 verset 28').map((r) => r.reference)).toEqual(['Romains 8:28', 'Jean 3:16'])
   })
+  it('garde une référence chiffrée qui suit une forme parlée non reconnue', () => {
+    // La forme parlée avale « vingt trois puis Jean » sans former de nombre : elle ne doit pas masquer Jean 3:16.
+    expect(detectReferences('Psaume chapitre vingt trois puis Jean 3:16').map((r) => r.reference)).toContain('Jean 3:16')
+  })
 })
