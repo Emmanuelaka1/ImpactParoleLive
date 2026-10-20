@@ -187,3 +187,30 @@
     min-height: 170px;
   }
 }
+/* v2 · shell */
+/* Messages flash du dock : régions live toujours montées, succès ou erreur. */
+.op .monitor-flash, .op .monitor-flash > span { display: inline-flex; align-items: center; }
+.op .monitor-flash .hlhint { margin-top: 0; }
+.op .hlhint.err { color: var(--danger); }
+/* Badge pasteur sans écran de retour assigné : le signal existe mais personne ne le voit. */
+.op .monitor-signal.unassigned { color: var(--warn); background: color-mix(in srgb, var(--warn) 11%, transparent); }
+/* Sélecteur de sorties : déclencheur, lignes et interrupteur miroir sont de vrais boutons. */
+.op .seg.btn-out { padding: 0; font-family: inherit; line-height: inherit; text-align: left; }
+.op .popr { cursor: default; }
+.op .popr-main {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px;
+  padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.op .popr-main:disabled { cursor: default; color: inherit; }
+.op button.mirrorctl { padding: 0; border: 0; background: transparent; font-family: inherit; cursor: pointer; }
+/* Repli de la console après une erreur de rendu (hors .op : la coque n'est plus montée). */
+.console-crash { max-width: 520px; margin: 15vh auto 0; display: grid; gap: 12px; justify-items: start; }
+/* Dock des sorties repliable : replié, il ne garde que sa ligne d'entête (actions Projeter comprises). */
+.op .content-preview-grid.dock-collapsed { grid-template-rows: minmax(0, 1fr) auto; }
+.op .monitor-dock-toggle { align-self: center; flex: none; width: 26px; height: 26px; }
+/* Écrans bas : l'agrandissement du dock en présence d'un contenu reste plafonné. */
+@media (max-height: 820px) {
+  .op .content-preview-grid:has(.monitor-set:not([hidden]) .has-signal) {
+    grid-template-rows: minmax(0, 1fr) clamp(160px, 22vh, 200px);
+  }
+}

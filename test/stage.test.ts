@@ -4,7 +4,7 @@ import type { DerouleItem, ProjectionPayload } from '@shared/types'
 vi.mock('@/lib/api', () => ({ api: { projection: { setBackground: vi.fn() } } }))
 
 import { api } from '@/lib/api'
-import { projectDerouleItem, type Stage } from '@/operator/stage'
+import { previewDerouleItem, projectDerouleItem, slideFromPayload, type Stage } from '@/operator/stage'
 
 const setBackground = api.projection.setBackground as ReturnType<typeof vi.fn>
 beforeEach(() => vi.clearAllMocks())
@@ -75,5 +75,26 @@ describe('projectDerouleItem', () => {
     const { stage } = fakeStage()
     projectDerouleItem(item({ payload: { kind: 'text', text: 'x' } }), stage)
     expect(setBackground).not.toHaveBeenCalled()
+  })
+})
+
+describe('slideFromPayload', () => {
+  it('reprend référence, versets et emphase d’un passage, et le libellé pour les autres contenus', () => {
+    const verse: ProjectionPayload = { kind: 'verse', text: 'A', reference: 'Jean 3:16', verses: [{ n: 16, text: 'A' }], emphasis: ['16:0'], emphasisColor: '#0f0' }
+    expect(slideFromPayload(verse, 'ignoré')).toEqual({ title: 'Jean 3:16', text: 'A', verses: [{ n: 16, text: 'A' }], emphasis: ['16:0'], emphasisColor: '#0f0' })
+    expect(slideFromPayload({ kind: 'text', text: 'Annonce' }, '')).toEqual({ title: '', text: 'Annonce' })
+    expect(slideFromPayload({ kind: 'black' }, 'Noir')).toEqual({ title: 'Noir', text: 'Noir' })
+  })
+})
+
+describe('titres générés dans la langue de la régie', () => {
+  it('utilise le traducteur fourni par le stage', () => {
+    const go = vi.fn()
+    const preview = vi.fn()
+    const stage: Stage = { preview, go, loadForEdit: vi.fn(), t: (key) => ({ 'proj.black': 'Black screen', 'nav.deroule': 'Service plan' })[key] ?? key }
+    projectDerouleItem(item({ type: 'black', payload: undefined }), stage)
+    expect(go).toHaveBeenCalledWith({ kind: 'black' }, { title: 'Black screen', text: '' })
+    previewDerouleItem(item({ type: 'announcement', label: 'Welcome', payload: undefined }), stage)
+    expect(preview).toHaveBeenCalledWith({ title: 'Service plan', text: 'Welcome' }, { kind: 'text', text: 'Welcome' })
   })
 })

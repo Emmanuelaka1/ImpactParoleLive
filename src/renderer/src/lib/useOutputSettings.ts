@@ -2,20 +2,33 @@ import { useEffect, useState } from 'react'
 import type { ProjectionBackground } from '@shared/types'
 import { api } from './api'
 import { backgroundFromSettings } from './backgrounds'
+import { toLang, type Lang } from './i18n'
 import { applyTheme } from './theme'
 
 /** Les événements live (y compris ceux rejoués par le preload) priment sur le chargement initial. */
 export function useOutputSettings(target: 'projection' | 'return'): {
   bg: ProjectionBackground
   verseLineBreak: boolean
+  lang: Lang
 } {
   const [bg, setBg] = useState<ProjectionBackground>({ scrim: 0.45 })
   const [verseLineBreak, setVerseLineBreak] = useState(false)
+  const [lang, setLang] = useState<Lang>('fr')
 
   useEffect(() => {
     let active = true
     let receivedBackground = false
     let receivedTheme = false
+    // Seule la dernière lecture de la langue compte (lecture initiale ou relecture après un thème).
+    let langRequest = 0
+    const refreshLang = (): void => {
+      const request = ++langRequest
+      void api.settings.get().then((settings) => {
+        if (active && request === langRequest) setLang(toLang(settings.appLanguage))
+      }).catch(() => {
+        // Garder la langue courante : le prochain thème relancera la lecture.
+      })
+    }
     const output = target === 'projection' ? api.projection : api.returnScreen
     const unsubscribeBackground = output.onBackground((next) => {
       receivedBackground = true
@@ -24,12 +37,17 @@ export function useOutputSettings(target: 'projection' | 'return'): {
     const unsubscribeTheme = api.projection.onTheme((next) => {
       receivedTheme = true
       applyTheme(next)
+      // La régie renvoie le thème quand sa langue change : relire la langue enregistrée.
+      // Un thème rejoué à l'abonnement précède la lecture initiale, qui suffit alors.
+      if (langRequest > 0) refreshLang()
     })
     // Une erreur de bibliothèque ne doit pas empêcher le thème de s'initialiser.
     const media = api.media.list('Tous').catch(() => [])
+    const initialRequest = ++langRequest
     void api.settings.get().then(async (settings) => {
       if (!active) return
       if (!receivedTheme) applyTheme(settings.theme)
+      if (initialRequest === langRequest) setLang(toLang(settings.appLanguage))
       setVerseLineBreak(settings.verseLineBreak)
       const items = await media
       if (active && !receivedBackground) setBg(backgroundFromSettings(settings, items, target))
@@ -43,5 +61,5 @@ export function useOutputSettings(target: 'projection' | 'return'): {
     }
   }, [target])
 
-  return { bg, verseLineBreak }
+  return { bg, verseLineBreak, lang }
 }
