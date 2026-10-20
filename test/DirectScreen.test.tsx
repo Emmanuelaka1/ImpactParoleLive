@@ -104,4 +104,33 @@ describe('DirectScreen', () => {
     expect(screen.queryByRole('button', { name: 'Arrêter le direct' })).not.toBeInTheDocument()
   })
 
+  it('complète le motif d’onglets : panneau associé, un seul arrêt de tabulation et flèches', async () => {
+    sources.mockResolvedValue([{ id: 'window:1:0', name: 'Back-office', kind: 'window', thumbnail: '' }])
+    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: vi.fn().mockResolvedValue({ getTracks: () => [{ stop: vi.fn() }] }) } })
+    const stage = { preview: vi.fn(), go: vi.fn(), loadForEdit: vi.fn() } satisfies Stage
+    render(<DirectScreen stage={stage} />)
+    await screen.findByText('Back-office')
+
+    const browserTab = screen.getByRole('tab', { name: /Navigateur complet/ })
+    const windowTab = screen.getByRole('tab', { name: /Fenêtre précise/ })
+    expect(windowTab).toHaveAttribute('tabindex', '0')
+    expect(browserTab).toHaveAttribute('tabindex', '-1')
+    const panel = screen.getByRole('tabpanel', { name: /Fenêtre précise/ })
+    expect(windowTab).toHaveAttribute('aria-controls', panel.id)
+    expect(browserTab).toHaveAttribute('aria-controls', panel.id)
+
+    windowTab.focus()
+    fireEvent.keyDown(windowTab, { key: 'ArrowRight' })
+    expect(browserTab).toHaveAttribute('aria-selected', 'true')
+    expect(browserTab).toHaveFocus()
+    expect(screen.getByRole('tabpanel', { name: /Navigateur complet/ })).toBe(panel)
+    fireEvent.keyDown(browserTab, { key: 'End' })
+    expect(windowTab).toHaveAttribute('aria-selected', 'true')
+    fireEvent.keyDown(windowTab, { key: 'Home' })
+    expect(browserTab).toHaveAttribute('aria-selected', 'true')
+    fireEvent.keyDown(browserTab, { key: 'ArrowLeft' })
+    expect(windowTab).toHaveAttribute('aria-selected', 'true')
+    fireEvent.keyDown(windowTab, { key: 'Enter' })
+    expect(windowTab).toHaveAttribute('aria-selected', 'true')
+  })
 })
