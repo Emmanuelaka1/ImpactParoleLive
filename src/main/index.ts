@@ -138,9 +138,49 @@ let lastReturnBackground: ProjectionBackground | null = null
 const preload = join(__dirname, '../preload/index.js')
 const rendererUrl = process.env['ELECTRON_RENDERER_URL']
 
+// Le preload compilé ne requiert que 'electron' (contextBridge + ipcRenderer) : le
+// renderer peut rester isolé et sandboxé, sans aucun accès à Node.
+const secureWebPreferences = { preload, sandbox: true, contextIsolation: true, nodeIntegration: false } as const
+
 function loadPage(win: BrowserWindow, page: 'index' | 'projection' | 'return'): void {
   if (rendererUrl) win.loadURL(`${rendererUrl}/${page}.html`)
   else win.loadFile(join(__dirname, `../renderer/${page}.html`))
+}
+
+/**
+ * Une fenêtre applicative ne quitte jamais sa page : un fichier glissé depuis l'Explorateur
+ * (navigation file://), un lien ou un window.open remplaceraient la console — minuteurs live
+ * compris — par une page qui recevrait le preload. Le rechargement de la même page reste permis.
+ */
+function hardenWindow(win: BrowserWindow): void {
+  win.webContents.on('will-navigate', (event) => {
+    if (event.url !== win.webContents.getURL()) event.preventDefault()
+  })
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  win.webContents.on('will-attach-webview', (event) => event.preventDefault())
+}
+
+const RECOVERY_WINDOW_MS = 60_000
+const MAX_RECOVERIES = 3
+
+/**
+ * Recharge un renderer qui a planté (GPU, décodage vidéo, mémoire) : les sorties rejouent
+ * l'état courant sur did-finish-load. Borné à 3 rechargements par minute pour ne pas boucler.
+ */
+function autoRecover(win: BrowserWindow, label: string): void {
+  const recoveries: number[] = []
+  win.webContents.on('render-process-gone', (_event, details) => {
+    if (details.reason === 'clean-exit' || win.isDestroyed()) return
+    const now = Date.now()
+    while (recoveries.length && now - recoveries[0] > RECOVERY_WINDOW_MS) recoveries.shift()
+    if (recoveries.length >= MAX_RECOVERIES) {
+      console.error(`[fenêtres] ${label} : renderer arrêté (${details.reason}), rechargement automatique abandonné.`)
+      return
+    }
+    recoveries.push(now)
+    console.warn(`[fenêtres] ${label} : renderer arrêté (${details.reason}), rechargement.`)
+    win.webContents.reload()
+  })
 }
 
 function makeProjectionWindow(display: Electron.Display, fullscreen: boolean): BrowserWindow {
@@ -152,8 +192,10 @@ function makeProjectionWindow(display: Electron.Display, fullscreen: boolean): B
     fullscreen,
     backgroundColor: '#06070e',
     autoHideMenuBar: true,
-    webPreferences: { preload, sandbox: false, autoplayPolicy: 'no-user-gesture-required' }
+    webPreferences: { ...secureWebPreferences, autoplayPolicy: 'no-user-gesture-required' }
   })
+  hardenWindow(win)
+  autoRecover(win, 'projection')
   loadPage(win, 'projection')
   // The preload retains this state until React subscribes, including after reload.
   win.webContents.on('did-finish-load', () => {
@@ -176,6 +218,8 @@ function moveOutputWindow(win: BrowserWindow, display: Electron.Display, fullscr
         height: Math.min(540, display.bounds.height)
       })
   win.setFullScreen(fullscreen)
+  // Une sortie masquée après le retrait de son écran réapparaît, sans voler le focus à l'opérateur.
+  if (!win.isVisible()) win.showInactive()
 }
 
 function createOperatorWindow(): void {
@@ -189,8 +233,11 @@ function createOperatorWindow(): void {
     autoHideMenuBar: true,
     // This renderer owns the live countdown sent to the pastor display. It
     // must keep ticking while the operator works in another app/minimizes it.
-    webPreferences: { preload, sandbox: false, autoplayPolicy: 'no-user-gesture-required', backgroundThrottling: false }
+    webPreferences: { ...secureWebPreferences, autoplayPolicy: 'no-user-gesture-required', backgroundThrottling: false }
   })
+  hardenWindow(operatorWin)
+  // Un rechargement perd l'état React non enregistré, mais vaut mieux qu'une console vide.
+  autoRecover(operatorWin, 'console opérateur')
   loadPage(operatorWin, 'index')
   operatorWin.on('closed', () => {
     operatorWin = null
@@ -235,8 +282,10 @@ function createReturnWindow(display: Electron.Display): void {
     fullscreen: true,
     backgroundColor: '#06070e',
     autoHideMenuBar: true,
-    webPreferences: { preload, sandbox: false, backgroundThrottling: false }
+    webPreferences: { ...secureWebPreferences, backgroundThrottling: false }
   })
+  hardenWindow(win)
+  autoRecover(win, 'écran de retour')
   returnWin = win
   returnDisplayId = display.id
   loadPage(win, 'return')
@@ -285,6 +334,14 @@ function restoreConfiguredOutputWindows(): void {
   } else if (savedProjection && projectionDisplayId !== savedProjection.id) {
     moveOutputWindow(projectionWin, savedProjection, savedProjection.id !== primaryId)
     projectionDisplayId = savedProjection.id
+  } else if (!savedProjection && projectionDisplayId === null) {
+    // Projection masquée après le retrait de son écran, sans écran enregistré joignable :
+    // même repli qu'à la création, le premier écran secondaire s'il y en a un.
+    const fallback = displays.find((display) => display.id !== primaryId)
+    if (fallback) {
+      moveOutputWindow(projectionWin, fallback, true)
+      projectionDisplayId = fallback.id
+    }
   }
 
   const savedReturnId = storedDisplayId(settings.returnScreen)
@@ -295,6 +352,27 @@ function restoreConfiguredOutputWindows(): void {
   } else if (returnDisplayId !== savedReturn.id) {
     moveOutputWindow(returnWin, savedReturn, true)
     returnDisplayId = savedReturn.id
+  }
+}
+
+/**
+ * Écran débranché (HDMI, veille du projecteur, sélecteur vidéo) : Windows replacerait la
+ * sortie plein écran par-dessus la console. On la masque (son renderer continue de recevoir
+ * le direct) et on oublie l'écran, pour que son retour la replace via display-added.
+ */
+function handleDisplayRemoved(display: Electron.Display): void {
+  if (projectionDisplayId === display.id) {
+    if (projectionWin && !projectionWin.isDestroyed()) projectionWin.hide()
+    projectionDisplayId = null
+  }
+  if (returnDisplayId === display.id) {
+    if (returnWin && !returnWin.isDestroyed()) returnWin.hide()
+    returnDisplayId = null
+  }
+  const mirror = mirrorWins.get(display.id)
+  if (mirror) {
+    mirrorWins.delete(display.id)
+    if (!mirror.isDestroyed()) mirror.close()
   }
 }
 
@@ -699,14 +777,7 @@ function registerIpc(database: ReturnType<typeof initDb>): void {
     const d = screen.getAllDisplays().find((x) => x.id === displayId)
     if (!d) return
     if (!projectionWin || projectionWin.isDestroyed()) {
-      const win = makeProjectionWindow(d, d.id !== screen.getPrimaryDisplay().id)
-      projectionWin = win
-      projectionDisplayId = d.id
-      win.on('closed', () => {
-        if (projectionWin !== win) return
-        projectionWin = null
-        projectionDisplayId = null
-      })
+      createProjectionWindow(d.id)
       return
     }
     if (projectionDisplayId === d.id) return
@@ -741,7 +812,8 @@ function registerIpc(database: ReturnType<typeof initDb>): void {
       const d = displays.find((x) => x.id === id)
       if (!d) continue
       const w = makeProjectionWindow(d, true)
-      w.on('closed', () => mirrorWins.delete(id))
+      // close() est asynchrone : le « closed » d'un ancien miroir ne doit pas retirer son remplaçant.
+      w.on('closed', () => { if (mirrorWins.get(id) === w) mirrorWins.delete(id) })
       mirrorWins.set(id, w)
     }
   })
@@ -757,7 +829,7 @@ protocol.registerSchemesAsPrivileged([
 const userDataOverride = process.env['IMPACTPAROLELIVE_USER_DATA_DIR']
 if (userDataOverride) app.setPath('userData', resolve(userDataOverride))
 
-app.whenReady().then(() => {
+function startApp(): void {
   const database = initDb()
   registerIpc(database)
 
@@ -785,6 +857,9 @@ app.whenReady().then(() => {
   screen.on('display-added', () => {
     restoreConfiguredOutputWindows()
   })
+  screen.on('display-removed', (_event, display) => {
+    handleDisplayRemoved(display)
+  })
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
@@ -792,7 +867,26 @@ app.whenReady().then(() => {
       restoreConfiguredOutputWindows()
     }
   })
-})
+}
+
+// Une seule console par profil : un double lancement (aucune fenêtre n'apparaît pendant
+// l'import initial des Bibles) ouvrirait deux projections plein écran et une seconde
+// connexion en écriture. Le verrou suit userData : chaque profil E2E garde le sien.
+if (!app.requestSingleInstanceLock()) {
+  app.exit(0)
+} else {
+  app.on('second-instance', () => {
+    if (!operatorWin || operatorWin.isDestroyed()) return
+    if (operatorWin.isMinimized()) operatorWin.restore()
+    operatorWin.focus()
+  })
+  // Sans ce catch, un échec d'initDb (base endommagée, schéma introuvable…) laisserait un
+  // processus invisible : aucune fenêtre, donc jamais de window-all-closed.
+  app.whenReady().then(startApp).catch((e: unknown) => {
+    dialog.showErrorBox('ImpactParoleLive ne peut pas démarrer', e instanceof Error ? e.message : String(e))
+    app.exit(1)
+  })
+}
 
 app.on('window-all-closed', () => {
   void stopBroadcastServer()
