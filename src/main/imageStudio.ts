@@ -13,6 +13,8 @@ interface Dependencies {
   insertMedia(files: { path: string; title: string }[]): MediaItem[]
   removeMedia(id: number): boolean
   labelMedia(id: number, rights: string): void
+  /** Vérifie qu'une image se décode (sans recadrage ni encodage) ; lève sinon. */
+  validate(bytes: Buffer): void
   normalize(bytes: Buffer, ratio: VisualRatio): Buffer
   generate(request: AiImageRequest, inputs: OpenAIImageInput[]): Promise<OpenAIImageData[]>
 }
@@ -34,11 +36,11 @@ export function createImageStudio(db: DatabaseSync, deps: Dependencies) {
     if (!mimeType || statSync(path).size > 20 * 1024 * 1024) throw new Error('Utilise une image PNG, JPEG ou WebP de moins de 20 Mo.')
     const bytes = readFileSync(path)
     // Decode before transmission: a renamed non-image file is never uploaded.
-    deps.normalize(bytes, '1:1')
+    deps.validate(bytes)
     return { snapshot: { mediaId, role, title: media.title, usageRights: media.usageRights || '' }, file: { bytes, mimeType, name: `reference-${mediaId}${ext}`, role } }
   }
-  const persist = (bytes: Buffer, metadata: Omit<AiImageResult, 'src'>): AiImageResult => {
-    const normalized = deps.normalize(bytes, metadata.ratio)
+  // Écrit un PNG déjà normalisé : generate() normalise tout le lot une seule fois, avant toute écriture.
+  const persistNormalized = (normalized: Buffer, metadata: Omit<AiImageResult, 'src'>): AiImageResult => {
     if (!normalized.length) throw new Error('Image générée illisible.')
     const id = randomUUID(), createdAt = new Date().toISOString()
     mkdirSync(deps.directory, { recursive: true })
@@ -58,6 +60,8 @@ export function createImageStudio(db: DatabaseSync, deps: Dependencies) {
       throw error
     }
   }
+  const persist = (bytes: Buffer, metadata: Omit<AiImageResult, 'src'>): AiImageResult =>
+    persistNormalized(deps.normalize(bytes, metadata.ratio), metadata)
   return {
     list,
     imageData(mediaId: number): string {
@@ -75,7 +79,7 @@ export function createImageStudio(db: DatabaseSync, deps: Dependencies) {
       const validated = generated.map(img => ({ ...img, bytes: deps.normalize(img.bytes, img.ratio) }))
       const saved: AiImageResult[] = []
       try {
-        for (const img of validated) saved.push(persist(img.bytes, { prompt: req.prompt, style: req.style, ratio: req.ratio, model: img.model, inputs: sources.map(item => item.snapshot), operation: base ? 'edit' : 'generate', parentId: parent?.id, rightsConfirmed: req.rightsConfirmed === true }))
+        for (const img of validated) saved.push(persistNormalized(img.bytes, { prompt: req.prompt, style: req.style, ratio: req.ratio, model: img.model, inputs: sources.map(item => item.snapshot), operation: base ? 'edit' : 'generate', parentId: parent?.id, rightsConfirmed: req.rightsConfirmed === true }))
         return saved
       } catch (error) {
         for (const record of saved) {

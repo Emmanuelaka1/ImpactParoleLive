@@ -1,6 +1,24 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { getLocalTtsStatus, localTtsPythonCandidates, validateLocalTtsRequest } from '../src/main/localTts'
+import { execFile } from 'node:child_process'
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
+import {
+  cancelLocalTts,
+  generateLocalTtsSpeech,
+  getLocalTtsStatus,
+  invalidateLocalTtsStatus,
+  localTtsPythonCandidates,
+  validateLocalTtsRequest,
+  workerEnv
+} from '../src/main/localTts'
 import type { TtsGenerateRequest, TtsModelId } from '../src/shared/types'
+
+// Aucun Python réel n'est lancé : execFile est simulé (promisify retombe sur la convention callback).
+vi.mock('node:child_process', () => ({ execFile: vi.fn() }))
+const execFileMock = execFile as unknown as Mock
+type ExecCallback = (error: Error | null, result?: { stdout: string; stderr: string }) => void
+type ExecOptions = { env?: NodeJS.ProcessEnv; signal?: AbortSignal }
 
 const request = (patch: Partial<TtsGenerateRequest> = {}): TtsGenerateRequest => ({
   provider: 'local',
@@ -91,5 +109,148 @@ describe('Text to Speech local', () => {
       modelId: 'unknown' as TtsModelId
     }))).toThrow('local non autorisé')
     expect(() => validateLocalTtsRequest(request({ text: 'x'.repeat(2_001) }))).toThrow('2 000')
+  })
+})
+
+describe('Text to Speech local — processus Python', () => {
+  let directory = ''
+
+  beforeEach(() => {
+    invalidateLocalTtsStatus()
+    execFileMock.mockReset()
+    directory = mkdtempSync(join(tmpdir(), 'ipl-local-tts-'))
+    vi.stubEnv('IMPACTPAROLELIVE_LOCAL_TTS_PYTHON', 'python-test')
+    vi.stubEnv('IMPACTPAROLELIVE_DISABLE_LOCAL_TTS', '')
+    vi.stubEnv('OPENAI_API_KEY', 'sk-secret')
+    vi.stubEnv('ELEVENLABS_API_KEY', 'el-secret')
+  })
+
+  afterEach(() => {
+    cancelLocalTts()
+    vi.unstubAllEnvs()
+    rmSync(directory, { recursive: true, force: true })
+  })
+
+  const ready = (): void => {
+    execFileMock.mockImplementation((_file: string, _args: string[], _options: ExecOptions, callback: ExecCallback) => {
+      callback(null, { stdout: 'cuda\n', stderr: '' })
+    })
+  }
+
+  const input = (name = 'sortie') => {
+    const referencePath = join(directory, 'reference.wav')
+    const workerPath = join(directory, 'worker.py')
+    writeFileSync(referencePath, 'ref')
+    writeFileSync(workerPath, '# worker')
+    return {
+      request: request(),
+      referencePath,
+      workerPath,
+      outputPath: join(directory, `${name}.wav`),
+      requestPath: join(directory, `.${name}-request.json`),
+      pythonPath: 'python-test',
+      cacheDir: join(directory, 'cache')
+    }
+  }
+
+  it('retire les clés API cloud de l\'environnement transmis à Python', () => {
+    const env = workerEnv({ PATH: '/bin', OPENAI_API_KEY: 'a', ELEVENLABS_API_KEY: 'b', openai_api_key: 'c', HF_TOKEN: 'hf' }, { HF_HOME: '/cache' })
+    expect(env).toEqual({ PATH: '/bin', HF_TOKEN: 'hf', HF_HOME: '/cache' })
+  })
+
+  it('mémorise un moteur prêt, partage le contrôle en cours et relance avec force', async () => {
+    ready()
+    const [first, concurrent] = await Promise.all([
+      getLocalTtsStatus('C:\\data', 'C:\\app'),
+      getLocalTtsStatus('C:\\data', 'C:\\app')
+    ])
+    expect(first).toMatchObject({ configured: true, device: 'cuda', pythonPath: 'python-test' })
+    expect(concurrent).toEqual(first)
+    await getLocalTtsStatus('C:\\data', 'C:\\app')
+    expect(execFileMock).toHaveBeenCalledTimes(1)
+    const env = (execFileMock.mock.calls[0][2] as ExecOptions).env!
+    expect(env.OPENAI_API_KEY).toBeUndefined()
+    expect(env.ELEVENLABS_API_KEY).toBeUndefined()
+
+    await getLocalTtsStatus('C:\\data', 'C:\\app', true)
+    expect(execFileMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('recontrôle à chaque appel un moteur absent', async () => {
+    execFileMock.mockImplementation((_file: string, _args: string[], _options: ExecOptions, callback: ExecCallback) => {
+      callback(new Error('No module named chatterbox'))
+    })
+    await expect(getLocalTtsStatus('C:\\data', 'C:\\app')).resolves.toMatchObject({ configured: false })
+    const calls = execFileMock.mock.calls.length
+    expect(calls).toBeGreaterThan(0)
+    await getLocalTtsStatus('C:\\data', 'C:\\app')
+    expect(execFileMock.mock.calls.length).toBe(calls * 2)
+  })
+
+  it('génère sans transmettre les clés API et nettoie la requête temporaire', async () => {
+    const job = input()
+    execFileMock.mockImplementation((_file: string, _args: string[], options: ExecOptions, callback: ExecCallback) => {
+      expect(options.env).toMatchObject({ HF_HOME: job.cacheDir, PYTHONUTF8: '1' })
+      expect(options.env!.OPENAI_API_KEY).toBeUndefined()
+      writeFileSync(job.outputPath, Buffer.alloc(100))
+      callback(null, { stdout: '', stderr: '' })
+    })
+    await expect(generateLocalTtsSpeech(job)).resolves.toMatchObject({ outputFormat: 'wav_24000' })
+    expect(existsSync(job.requestPath)).toBe(false)
+    expect(existsSync(job.outputPath)).toBe(true)
+  })
+
+  it('refuse une seconde génération concurrente et annule proprement la première', async () => {
+    const job = input('premiere')
+    execFileMock.mockImplementation((_file: string, _args: string[], options: ExecOptions, callback: ExecCallback) => {
+      writeFileSync(job.outputPath, 'partiel')
+      options.signal!.addEventListener('abort', () => {
+        callback(Object.assign(new Error('The operation was aborted'), { name: 'AbortError', killed: true }))
+      })
+    })
+    const first = generateLocalTtsSpeech(job)
+    await expect(generateLocalTtsSpeech(input('seconde'))).rejects.toThrow('déjà en cours')
+    expect(execFileMock).toHaveBeenCalledTimes(1)
+
+    expect(cancelLocalTts()).toBe(true)
+    await expect(first).rejects.toThrow('Génération locale annulée.')
+    expect(existsSync(job.outputPath)).toBe(false)
+    expect(existsSync(job.requestPath)).toBe(false)
+    expect(cancelLocalTts()).toBe(false)
+  })
+
+  it('distingue le dépassement de journal du délai de 30 minutes', async () => {
+    execFileMock.mockImplementation((_file: string, _args: string[], _options: ExecOptions, callback: ExecCallback) => {
+      callback(Object.assign(new Error('stdout maxBuffer length exceeded'), { code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER', killed: true }))
+    })
+    await expect(generateLocalTtsSpeech(input())).rejects.toThrow('journal du worker trop volumineux')
+
+    execFileMock.mockImplementation((_file: string, _args: string[], _options: ExecOptions, callback: ExecCallback) => {
+      callback(Object.assign(new Error('timeout'), { killed: true, signal: 'SIGTERM' }))
+    })
+    await expect(generateLocalTtsSpeech(input())).rejects.toThrow('30 minutes')
+  })
+
+  it('oublie le statut mémorisé quand le worker échoue et supprime un fichier inexploitable', async () => {
+    ready()
+    await getLocalTtsStatus('C:\\data', 'C:\\app')
+    expect(execFileMock).toHaveBeenCalledTimes(1)
+
+    const job = input()
+    execFileMock.mockImplementationOnce((_file: string, _args: string[], _options: ExecOptions, callback: ExecCallback) => {
+      writeFileSync(job.outputPath, 'partiel')
+      callback(Object.assign(new Error('Command failed'), { stderr: 'ModuleNotFoundError: No module named torch' }))
+    })
+    await expect(generateLocalTtsSpeech(job)).rejects.toThrow('ModuleNotFoundError')
+    expect(existsSync(job.outputPath)).toBe(false)
+    await getLocalTtsStatus('C:\\data', 'C:\\app')
+    expect(execFileMock).toHaveBeenCalledTimes(3)
+
+    execFileMock.mockImplementationOnce((_file: string, _args: string[], _options: ExecOptions, callback: ExecCallback) => {
+      writeFileSync(job.outputPath, 'RIFF')
+      callback(null, { stdout: '', stderr: '' })
+    })
+    await expect(generateLocalTtsSpeech(job)).rejects.toThrow('aucun fichier audio exploitable')
+    expect(existsSync(job.outputPath)).toBe(false)
   })
 })

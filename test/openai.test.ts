@@ -169,4 +169,43 @@ describe('transcription OpenAI', () => {
     })
     expect(fetchMock).toHaveBeenCalledOnce()
   })
+
+  it('adapte le budget de sortie à la longueur du texte source', async () => {
+    process.env.OPENAI_API_KEY = 'test-key'
+    const budgets: number[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      budgets.push((JSON.parse(String(init?.body)) as { max_output_tokens: number }).max_output_tokens)
+      return new Response(JSON.stringify({
+        status: 'completed',
+        output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify({ enhancedText: 'Texte.', summary: '', tags: [] }) }] }]
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    })
+    const enhance = (text: string) => enhanceTtsText({ text, language: 'fr', provider: 'local', modelId: 'chatterbox_multilingual_v3', maxCharacters: 10_000 })
+
+    await enhance('Court.')
+    await enhance('x'.repeat(8_000))
+    expect(budgets[0]).toBeGreaterThanOrEqual(1_500)
+    // 8 000 caractères (≈ 2 700 tokens réécrits) + JSON + raisonnement : au-delà des 3 000 d'origine.
+    expect(budgets[1]).toBeGreaterThan(5_000)
+    expect(budgets[1]).toBeLessThanOrEqual(16_000)
+  })
+
+  it('signale une réponse tronquée au lieu d\'une proposition « illisible »', async () => {
+    process.env.OPENAI_API_KEY = 'test-key'
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        status: 'incomplete',
+        incomplete_details: { reason: 'max_output_tokens' },
+        output: [{ type: 'message', content: [{ type: 'output_text', text: '{"enhancedText":"Bienvenue à tous, le cul' }] }]
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        status: 'incomplete',
+        incomplete_details: { reason: 'content_filter' },
+        output: []
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    const request = { text: 'Bienvenue à tous.', language: 'fr' as const, provider: 'local' as const, modelId: 'chatterbox_multilingual_v3' as const, maxCharacters: 2_000 }
+
+    await expect(enhanceTtsText(request)).rejects.toThrow('Texte trop long pour une amélioration en une fois')
+    await expect(enhanceTtsText(request)).rejects.toThrow('filtrage de contenu')
+  })
 })

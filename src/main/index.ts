@@ -15,7 +15,7 @@ import {
   transcribeOpenAIAudio
 } from './openai'
 import { generateElevenLabsSpeech, getTtsStatus, listElevenLabsVoices } from './elevenlabs'
-import { generateLocalTtsSpeech, getLocalTtsStatus } from './localTts'
+import { cancelLocalTts, generateLocalTtsSpeech, getLocalTtsStatus } from './localTts'
 import { DEFAULT_LOCAL_TTS_MODEL, TTS_MODELS, ttsSampleName } from '../shared/tts'
 import { answerBroadcastOffer, startBroadcastServer, stopBroadcastServer, takeBroadcastOffers } from './liveBroadcast'
 import {
@@ -311,7 +311,13 @@ function removeOwnedFile(filePath: string | null, ownedDir: string): boolean {
   const file = resolve(filePath).toLowerCase()
   const root = `${resolve(ownedDir).toLowerCase()}${sep}`
   if (!file.startsWith(root)) return false
-  if (existsSync(filePath)) unlinkSync(filePath)
+  // La ligne est déjà supprimée en base : un fichier verrouillé (EBUSY/EPERM sous Windows,
+  // encore lu par un <audio>) ne doit pas faire échouer l'appel ni laisser l'élément affiché.
+  try {
+    if (existsSync(filePath)) unlinkSync(filePath)
+  } catch (error) {
+    console.warn('[tts] fichier non supprimé :', filePath, error)
+  }
   return true
 }
 
@@ -407,15 +413,22 @@ function registerIpc(database: ReturnType<typeof initDb>): void {
   })
 
   ipcMain.handle('ai:status', () => getOpenAIStatus())
+  const decodeImage = (bytes: Buffer): Electron.NativeImage => {
+    const source = nativeImage.createFromBuffer(bytes)
+    const size = source.getSize()
+    if (source.isEmpty() || size.width * size.height > 40_000_000) throw new Error('Image vide, illisible ou trop grande.')
+    return source
+  }
   const imageStudio = createImageStudio(database, {
     directory: join(app.getPath('userData'), 'generated-images'),
     listMedia, mediaPath: getMediaPath, insertMedia, removeMedia,
     labelMedia: (id, rights) => { updateMedia(id, { category: 'IA générées', usageRights: rights, tags: ['visuel'] }) },
     generate: generateOpenAIImages,
+    // Simple décodage pour valider une référence : ni recadrage ni encodage PNG.
+    validate: (bytes) => { decodeImage(bytes) },
     normalize: (bytes, ratio) => {
-      const source = nativeImage.createFromBuffer(bytes)
+      const source = decodeImage(bytes)
       const size = source.getSize()
-      if (source.isEmpty() || size.width * size.height > 40_000_000) throw new Error('Image vide, illisible ou trop grande.')
       const [width, height] = visualDimensions(ratio)
       const crop = cropRectangle(size.width, size.height, width, height)
       return source.crop({ x: Math.floor(crop.x), y: Math.floor(crop.y), width: Math.floor(crop.width), height: Math.floor(crop.height) }).resize({ width, height, quality: 'best' }).toPNG()
@@ -440,9 +453,12 @@ function registerIpc(database: ReturnType<typeof initDb>): void {
     async (_e, req?: AiRealtimeTranscriptionTokenRequest): Promise<AiRealtimeTranscriptionToken> =>
       createRealtimeTranscriptionToken(req)
   )
-  ipcMain.handle('tts:status', async (): Promise<TtsStatus> => {
+  // Une génération locale encore en cours ne doit pas survivre à l'application (macOS, Linux).
+  app.once('will-quit', () => { cancelLocalTts() })
+  ipcMain.handle('tts:status', async (_e, force?: boolean): Promise<TtsStatus> => {
     const elevenLabs = getTtsStatus()
-    const local = await getLocalTtsStatus(app.getPath('userData'), app.getAppPath())
+    // Statut local mis en cache par localTts ; `force` (actualisation explicite du moteur) relance le contrôle Python.
+    const local = await getLocalTtsStatus(app.getPath('userData'), app.getAppPath(), force === true)
     return {
       configured: local.configured || elevenLabs.configured,
       elevenLabsConfigured: elevenLabs.configured,
@@ -517,7 +533,12 @@ function registerIpc(database: ReturnType<typeof initDb>): void {
       filters: [{ name: 'Audio', extensions: [extname(source).replace(/^\./, '') || 'wav'] }]
     })
     if (res.canceled || !res.filePath) return { ok: false, message: 'Export annulé.' }
-    copyFileSync(source, res.filePath)
+    try {
+      copyFileSync(source, res.filePath)
+    } catch (error) {
+      // Destination verrouillée ou en lecture seule : un résultat explicite plutôt qu'un rejet IPC.
+      return { ok: false, message: `Export impossible : ${(error as Error).message}` }
+    }
     return { ok: true, message: `Audio exporté : ${res.filePath}` }
   })
   ipcMain.handle('tts:remove', (_e, id: number): boolean => {

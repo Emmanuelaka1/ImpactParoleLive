@@ -137,7 +137,7 @@ const api = {
       ipcRenderer.invoke('ai:createRealtimeTranscriptionToken', request)
   },
   tts: {
-    status: (): Promise<TtsStatus> => ipcRenderer.invoke('tts:status'),
+    status: (force?: boolean): Promise<TtsStatus> => ipcRenderer.invoke('tts:status', force),
     voices: (): Promise<TtsVoice[]> => ipcRenderer.invoke('tts:voices'),
     history: (limit?: number): Promise<TtsGeneration[]> => ipcRenderer.invoke('tts:history', limit),
     generate: (request: TtsGenerateRequest): Promise<TtsGeneration> => ipcRenderer.invoke('tts:generate', request),
