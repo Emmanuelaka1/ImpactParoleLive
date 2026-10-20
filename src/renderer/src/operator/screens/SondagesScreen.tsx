@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import QRCode from 'qrcode'
 import type { PollProjectionMode, PollServerState, ProjectionPayload } from '@shared/types'
 import { api } from '@/lib/api'
-import { useT } from '@/lib/i18n'
+import { useT, type Translator } from '@/lib/i18n'
 import { tallyPoll } from '@/lib/polls'
 import { updatePollProjectionVotes } from '@/lib/useLivePollProjection'
 import type { Stage } from '../stage'
@@ -20,16 +20,32 @@ interface Poll {
 type PollProjectionPayload = Extract<ProjectionPayload, { kind: 'poll' }>
 
 let seq = 100
-const newPoll = (): Poll => ({
+const newPoll = (t: Translator): Poll => ({
   id: ++seq,
-  question: 'Nouvelle question ?',
+  question: t('poll.defaultQuestion'),
   options: [
-    { id: 1, label: 'Option A', votes: 0 },
-    { id: 2, label: 'Option B', votes: 0 }
+    { id: 1, label: t('poll.defaultOption', { label: 'A' }), votes: 0 },
+    { id: 2, label: t('poll.defaultOption', { label: 'B' }), votes: 0 }
   ],
   status: 'draft',
   anonymous: true
 })
+
+interface PollSession {
+  polls: Poll[]
+  selId: number | null
+  activePollId: number | null
+  displayMode: PollProjectionMode
+}
+
+// App démonte l'onglet à chaque changement : brouillons, sélection, sondage diffusé et mode projeté
+// vivent ici, hors du composant, pour être retrouvés au retour sur Sondages (comme le minuteur).
+let pollSession: PollSession | null = null
+
+/** Oublie la session conservée entre deux montages (isolation des tests). */
+export function resetPollSessionForTests(): void {
+  pollSession = null
+}
 
 const EMPTY_SERVER: PollServerState = {
   active: false,
@@ -53,16 +69,21 @@ const MODES: { id: PollProjectionMode; icon: string; key: string }[] = [
 
 export default function SondagesScreen({ stage, livePayload }: { stage: Stage; livePayload?: ProjectionPayload | null }): JSX.Element {
   const t = useT()
-  const initialPoll = useMemo(() => newPoll(), [])
-  const [polls, setPolls] = useState<Poll[]>([initialPoll])
-  const [selId, setSelId] = useState<number | null>(initialPoll.id)
-  const [activePollId, setActivePollId] = useState<number | null>(null)
+  const resumed = useRef(pollSession !== null)
+  const [session] = useState<PollSession>(() => {
+    if (pollSession) return pollSession
+    const poll = newPoll(t)
+    return { polls: [poll], selId: poll.id, activePollId: null, displayMode: 'question' }
+  })
+  const [polls, setPolls] = useState<Poll[]>(session.polls)
+  const [selId, setSelId] = useState<number | null>(session.selId)
+  const [activePollId, setActivePollId] = useState<number | null>(session.activePollId)
   const [serverState, setServerState] = useState<PollServerState>(EMPTY_SERVER)
   const [serverBusy, setServerBusy] = useState(false)
   const [serverError, setServerError] = useState('')
   const [notice, setNotice] = useState('')
   const [qrDataUrl, setQrDataUrl] = useState('')
-  const [displayMode, setDisplayMode] = useState<PollProjectionMode>('question')
+  const [displayMode, setDisplayMode] = useState<PollProjectionMode>(session.displayMode)
   const localProjection = useRef<{ pollId: number; payload: PollProjectionPayload } | null>(null)
   const serverRevision = useRef(0)
   const serverMutation = useRef(false)
@@ -83,12 +104,26 @@ export default function SondagesScreen({ stage, livePayload }: { stage: Stage; l
   }, [])
 
   useEffect(() => {
+    pollSession = { polls, selId, activePollId, displayMode }
+  }, [polls, selId, activePollId, displayMode])
+
+  useEffect(() => {
     let cancelled = false
     const revision = serverRevision.current
+    const remembered = session.polls.some((poll) => poll.id === session.activePollId) ? session.activePollId : null
     void api.polls.status().then((next) => {
       if (cancelled || revision !== serverRevision.current) return
       setServerState(next)
-      if (!next.active) return
+      if (!next.active) {
+        if (session.activePollId != null) setActivePollId(null)
+        return
+      }
+      // Retour sur l'onglet : le brouillon diffusé reprend l'état du serveur, sans toucher
+      // aux autres brouillons ni au mode projeté choisi par la régie.
+      if (remembered != null) {
+        syncServerState(next, remembered)
+        return
+      }
       const restored: Poll = {
         id: ++seq,
         question: next.question,
@@ -96,7 +131,7 @@ export default function SondagesScreen({ stage, livePayload }: { stage: Stage; l
         status: next.open ? 'open' : 'closed',
         anonymous: true
       }
-      setPolls([restored])
+      setPolls((previous) => resumed.current ? [...previous, restored] : [restored])
       setSelId(restored.id)
       setActivePollId(restored.id)
       setDisplayMode(next.open ? 'qr' : 'final')
@@ -175,7 +210,7 @@ export default function SondagesScreen({ stage, livePayload }: { stage: Stage; l
 
   const create = (): void => {
     serverRevision.current++
-    const poll = newPoll()
+    const poll = newPoll(t)
     setPolls((previous) => [...previous, poll])
     setSelId(poll.id)
     setDisplayMode('question')
@@ -200,7 +235,7 @@ export default function SondagesScreen({ stage, livePayload }: { stage: Stage; l
       ...poll.options,
       {
         id: Math.max(0, ...poll.options.map((option) => option.id)) + 1,
-        label: `Option ${poll.options.length + 1}`,
+        label: t('poll.defaultOption', { label: poll.options.length + 1 }),
         votes: 0
       }
     ]
@@ -289,6 +324,9 @@ export default function SondagesScreen({ stage, livePayload }: { stage: Stage; l
 
   const displayOptions = activeSelected ? serverState.options : sel?.options ?? []
   const tally = useMemo(() => tallyPoll(displayOptions), [displayOptions])
+  // QR et compteur n'ont de sens que pour le sondage diffusé : sinon (partage arrêté, autre
+  // sondage sélectionné) on projette la question plutôt qu'un « Scannez pour voter » sans QR.
+  const effectiveMode: PollProjectionMode = !activeSelected && (displayMode === 'qr' || displayMode === 'counter') ? 'question' : displayMode
 
   const projectionPayload = useMemo<PollProjectionPayload | null>(() => {
     if (!sel) return null
@@ -297,16 +335,16 @@ export default function SondagesScreen({ stage, livePayload }: { stage: Stage; l
       question: sel.question,
       options: tally.options,
       total: tally.total,
-      mode: displayMode,
+      mode: effectiveMode,
       joinUrl: activeSelected ? serverState.url ?? undefined : undefined,
       qrDataUrl: activeSelected ? qrDataUrl || undefined : undefined
     }
-  }, [activeSelected, displayMode, qrDataUrl, sel, serverState.url, tally])
+  }, [activeSelected, effectiveMode, qrDataUrl, sel, serverState.url, tally])
 
   const project = (): void => {
     if (!sel || !projectionPayload) return
     const text = tally.options.map((option) => `${option.label} — ${option.pct}%`).join('\n')
-    localProjection.current = !projectionPayload.joinUrl && (displayMode === 'live' || displayMode === 'counter')
+    localProjection.current = !projectionPayload.joinUrl && (effectiveMode === 'live' || effectiveMode === 'counter')
       ? { pollId: sel.id, payload: projectionPayload } : null
     stage.go(projectionPayload, { title: sel.question, text })
   }
@@ -358,9 +396,9 @@ export default function SondagesScreen({ stage, livePayload }: { stage: Stage; l
     <div className="grid2 poll-screen">
       <div className="card poll-list-card">
         <div className="ch">
-          <span><i className="ti ti-chart-bar" /> {t('poll.title')}</span>
+          <span><i className="ti ti-chart-bar" aria-hidden="true" /> {t('poll.title')}</span>
           <span className="ch-r">
-            <button className="btn" onClick={create}><i className="ti ti-plus" /> {t('poll.new')}</button>
+            <button className="btn" onClick={create}><i className="ti ti-plus" aria-hidden="true" /> {t('poll.new')}</button>
           </span>
         </div>
         {polls.length === 0 ? (
@@ -375,7 +413,7 @@ export default function SondagesScreen({ stage, livePayload }: { stage: Stage; l
                 aria-pressed={selId === poll.id}
                 onClick={() => setSelId(poll.id)}
               >
-                <i className="ti ti-chart-bar" />
+                <i className="ti ti-chart-bar" aria-hidden="true" />
                 <span>
                   <strong>{poll.question}</strong>
                   <small>{poll.options.length} {t('poll.answers')}</small>
@@ -386,7 +424,7 @@ export default function SondagesScreen({ stage, livePayload }: { stage: Stage; l
           </div>
         )}
         <div className="poll-privacy-note">
-          <i className="ti ti-shield-lock" />
+          <i className="ti ti-shield-lock" aria-hidden="true" />
           <span><strong>{t('poll.anonymousTitle')}</strong>{t('poll.anonymousHint')}</span>
         </div>
       </div>
@@ -397,7 +435,7 @@ export default function SondagesScreen({ stage, livePayload }: { stage: Stage; l
         ) : (
           <>
             <div className="ch poll-editor-head">
-              <span><i className="ti ti-edit" /> {t('poll.edit')}</span>
+              <span><i className="ti ti-edit" aria-hidden="true" /> {t('poll.edit')}</span>
               <span className="ch-r">
                 {!activeSelected
                   ? (
@@ -417,13 +455,13 @@ export default function SondagesScreen({ stage, livePayload }: { stage: Stage; l
                       </button>
                       )}
                 <button className="btn primary" aria-label={t('poll.project')} onClick={project}>
-                  <i className="ti ti-device-tv" /> {t('poll.projectShort')}
+                  <i className="ti ti-device-tv" aria-hidden="true" /> {t('poll.projectShort')}
                 </button>
               </span>
             </div>
 
-            {serverError && <div className="flashline danger" role="alert"><i className="ti ti-alert-triangle" /> {serverError}</div>}
-            {notice && <div className="flashline success" role="status"><i className="ti ti-circle-check" /> {notice}</div>}
+            {serverError && <div className="flashline danger" role="alert"><i className="ti ti-alert-triangle" aria-hidden="true" /> {serverError}</div>}
+            {notice && <div className="flashline success" role="status"><i className="ti ti-circle-check" aria-hidden="true" /> {notice}</div>}
 
             <input
               className="ftitle poll-question-input"
@@ -439,11 +477,11 @@ export default function SondagesScreen({ stage, livePayload }: { stage: Stage; l
                 <div className="poll-qr-frame">
                   {qrDataUrl
                     ? <img src={qrDataUrl} alt={t('poll.qrAlt')} />
-                    : <i className="ti ti-loader-2 spin" aria-label={t('poll.qrLoading')} />}
+                    : <><i className="ti ti-loader-2 spin" aria-hidden="true" /><span className="sr-only" role="status">{t('poll.qrLoading')}</span></>}
                 </div>
                 <div className="poll-share-copy">
                   <span className={`poll-server-status ${serverState.open ? 'open' : 'closed'}`}>
-                    <i className={serverState.open ? 'ti ti-broadcast' : 'ti ti-lock'} />
+                    <i className={serverState.open ? 'ti ti-broadcast' : 'ti ti-lock'} aria-hidden="true" />
                     {serverState.open ? t('poll.collecting') : t('poll.collectionClosed')}
                   </span>
                   <h3>{t('poll.scanTitle')}</h3>
@@ -451,37 +489,37 @@ export default function SondagesScreen({ stage, livePayload }: { stage: Stage; l
                   <div className="poll-url-row">
                     <code>{serverState.url}</code>
                     <button type="button" className="btn icon-only" aria-label={t('poll.copyLink')} title={t('poll.copyLink')} onClick={() => void copyLink()}>
-                      <i className="ti ti-copy" />
+                      <i className="ti ti-copy" aria-hidden="true" />
                     </button>
                   </div>
-                  {serverState.localOnly && <div className="flashline warn"><i className="ti ti-wifi-off" /> {t('poll.localOnly')}</div>}
+                  {serverState.localOnly && <div className="flashline warn"><i className="ti ti-wifi-off" aria-hidden="true" /> {t('poll.localOnly')}</div>}
                   <div className="poll-share-actions">
-                    <button type="button" className="btn" onClick={() => void exportPoll('csv')}><i className="ti ti-file-type-csv" /> CSV</button>
-                    <button type="button" className="btn" onClick={() => void exportPoll('json')}><i className="ti ti-code" /> JSON</button>
+                    <button type="button" className="btn" onClick={() => void exportPoll('csv')}><i className="ti ti-file-type-csv" aria-hidden="true" /> CSV</button>
+                    <button type="button" className="btn" onClick={() => void exportPoll('json')}><i className="ti ti-code" aria-hidden="true" /> JSON</button>
                     {serverState.archivePath && (
                       <button type="button" className="btn danger quiet" disabled={serverBusy} onClick={() => void deleteArchive()}>
-                        <i className="ti ti-file-x" /> {t('poll.deleteArchive')}
+                        <i className="ti ti-file-x" aria-hidden="true" /> {t('poll.deleteArchive')}
                       </button>
                     )}
-                    <button type="button" className="btn danger quiet" disabled={serverBusy} onClick={() => void stopSharing()}><i className="ti ti-link-off" /> {t('poll.stopSharing')}</button>
+                    <button type="button" className="btn danger quiet" disabled={serverBusy} onClick={() => void stopSharing()}><i className="ti ti-link-off" aria-hidden="true" /> {t('poll.stopSharing')}</button>
                   </div>
                 </div>
               </section>
             )}
 
             <section className="poll-display-modes">
-              <div className="poll-section-label"><i className="ti ti-device-tv" /> {t('poll.displayMode')}</div>
+              <div className="poll-section-label"><i className="ti ti-device-tv" aria-hidden="true" /> {t('poll.displayMode')}</div>
               <div className="seg poll-mode-seg" role="group" aria-label={t('poll.displayMode')}>
                 {MODES.map((mode) => (
                   <button
                     key={mode.id}
                     type="button"
-                    className={displayMode === mode.id ? 'on' : ''}
-                    aria-pressed={displayMode === mode.id}
+                    className={effectiveMode === mode.id ? 'on' : ''}
+                    aria-pressed={effectiveMode === mode.id}
                     disabled={(mode.id === 'qr' || mode.id === 'counter') && !activeSelected}
                     onClick={() => setDisplayMode(mode.id)}
                   >
-                    <i className={`ti ${mode.icon}`} /> {t(mode.key)}
+                    <i className={`ti ${mode.icon}`} aria-hidden="true" /> {t(mode.key)}
                   </button>
                 ))}
               </div>
@@ -490,24 +528,29 @@ export default function SondagesScreen({ stage, livePayload }: { stage: Stage; l
             <div className="poll-options">
               {displayOptions.map((option, index) => {
                 const tallied = tally.options[index]
+                // Les boutons gardent un nom court (« +1 ») et se rattachent à leur réponse par aria-describedby.
+                const inputId = `poll-opt-${sel.id}-${option.id}`
                 return (
                   <div className="res polrow" key={option.id}>
                     <input
+                      id={inputId}
                       className="finput"
+                      aria-label={t('poll.optionLabel', { n: index + 1 })}
                       value={option.label}
                       disabled={activeSelected}
                       onChange={(event) => updOpt(sel.id, option.id, { label: event.target.value })}
                     />
-                    <button className="iconbtn" disabled={serverBusy} onClick={() => void vote(sel.id, option.id, -1)} aria-label="-1"><i className="ti ti-minus" /></button>
+                    <button className="iconbtn" disabled={serverBusy} onClick={() => void vote(sel.id, option.id, -1)} aria-label="-1" aria-describedby={inputId}><i className="ti ti-minus" aria-hidden="true" /></button>
                     <span className="pvotes">{option.votes}</span>
-                    <button className="iconbtn" disabled={serverBusy} onClick={() => void vote(sel.id, option.id, 1)} aria-label="+1"><i className="ti ti-plus" /></button>
+                    <button className="iconbtn" disabled={serverBusy} onClick={() => void vote(sel.id, option.id, 1)} aria-label="+1" aria-describedby={inputId}><i className="ti ti-plus" aria-hidden="true" /></button>
                     <button
                       className="iconbtn"
                       disabled={activeSelected || displayOptions.length <= 2}
                       onClick={() => removeOption(sel, option.id)}
                       aria-label={t('poll.removeOption')}
+                      aria-describedby={inputId}
                     >
-                      <i className="ti ti-trash" />
+                      <i className="ti ti-trash" aria-hidden="true" />
                     </button>
                     <div className="pbar"><span style={{ width: `${tallied?.pct ?? 0}%` }} /></div>
                     <span className="ppct">{tallied?.pct ?? 0}%</span>
@@ -519,16 +562,16 @@ export default function SondagesScreen({ stage, livePayload }: { stage: Stage; l
             <div className="poll-editor-footer">
               <span>
                 <button className="btn" disabled={activeSelected || sel.options.length >= 8} onClick={() => addOption(sel)}>
-                  <i className="ti ti-plus" /> {t('poll.addOption')}
+                  <i className="ti ti-plus" aria-hidden="true" /> {t('poll.addOption')}
                 </button>
                 <button className="btn" disabled={serverBusy} onClick={() => void resetVotes(sel)}>
-                  <i className="ti ti-refresh" /> {t('poll.resetVotes')}
+                  <i className="ti ti-refresh" aria-hidden="true" /> {t('poll.resetVotes')}
                 </button>
               </span>
               <span>
-                <span className="poll-total"><i className="ti ti-users" /> {t('poll.total')} <b>{tally.total}</b></span>
+                <span className="poll-total"><i className="ti ti-users" aria-hidden="true" /> {t('poll.total')} <b>{tally.total}</b></span>
                 <button className="btn danger quiet" disabled={serverBusy} onClick={() => void remove(sel.id)}>
-                  <i className="ti ti-trash" /> {t('poll.delete')}
+                  <i className="ti ti-trash" aria-hidden="true" /> {t('poll.delete')}
                 </button>
               </span>
             </div>

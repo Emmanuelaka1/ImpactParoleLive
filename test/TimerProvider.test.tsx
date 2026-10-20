@@ -9,7 +9,8 @@ const { setTimer, publishReturnTimer } = vi.hoisted(() => ({
 vi.mock('@/lib/api', () => ({ api: { returnScreen: { setTimer } } }))
 vi.mock('@/lib/returnbus', () => ({ publishReturnTimer }))
 
-import { TimerProvider, useTimer, type TimerState } from '@/lib/timer'
+import { TimerProvider, targetSecondsUntil, useTimer, type TimerState } from '@/lib/timer'
+import { LangContext } from '@/lib/i18n'
 
 let monotonicMs: number
 let timer: TimerState
@@ -216,5 +217,90 @@ describe('TimerProvider — temps écoulé et reprise', () => {
     expect(setTimer).toHaveBeenLastCalledWith({
       text: '09:30', label: 'Prédication', alert: undefined
     })
+  })
+})
+
+describe('targetSecondsUntil — heure cible', () => {
+  const at = (hours: number, minutes: number, seconds = 0): Date => new Date(2026, 9, 20, hours, minutes, seconds)
+
+  it('compte les secondes restantes avant l’heure cible', () => {
+    expect(targetSecondsUntil('11:00', at(10, 59, 30))).toBe(30)
+  })
+
+  it('continue en négatif une fois l’heure passée, comme le décompte', () => {
+    expect(targetSecondsUntil('11:00', at(11, 0, 5))).toBe(-5)
+  })
+
+  it('vise le lendemain pour une cible après minuit et la veille pour une cible tout juste passée', () => {
+    expect(targetSecondsUntil('00:15', at(23, 50))).toBe(25 * 60)
+    expect(targetSecondsUntil('23:50', at(0, 10))).toBe(-20 * 60)
+  })
+
+  it.each(['', '25:00', '12:75', 'midi'])('ignore une heure invalide (« %s »)', (value) => {
+    expect(targetSecondsUntil(value, at(10, 0))).toBeNull()
+  })
+})
+
+describe('TimerProvider — heure cible et langue', () => {
+  it('affiche le dépassement de l’heure cible et retire l’alerte quand l’heure est vidée', () => {
+    vi.setSystemTime(new Date(2026, 9, 20, 10, 59, 30))
+    renderTimer()
+    act(() => {
+      timer.setType('target')
+      timer.setTargetHM('11:00')
+      timer.setOnReturn(true)
+    })
+    expect(timer.display).toBe('00:30')
+    expect(timer.alert).toBe('warn')
+    expect(setTimer).toHaveBeenLastCalledWith({ text: '00:30', label: 'Compte à rebours', alert: 'warn' })
+
+    act(() => {
+      vi.setSystemTime(new Date(2026, 9, 20, 11, 0, 5))
+      vi.advanceTimersByTime(250)
+    })
+    expect(timer.display).toBe('-00:05')
+    expect(setTimer).toHaveBeenLastCalledWith({ text: '-00:05', label: 'Compte à rebours', alert: 'over' })
+
+    act(() => { timer.setTargetHM('') })
+    expect(timer.display).toBe('--:--')
+    expect(timer.alert).toBeUndefined()
+  })
+
+  it('publie vers l’écran pasteur des libellés dans la langue de l’interface', () => {
+    render(<LangContext.Provider value="en"><TimerProvider><Consumer /></TimerProvider></LangContext.Provider>)
+    act(() => { timer.setOnReturn(true) })
+    expect(setTimer).toHaveBeenLastCalledWith({ text: '10:00', label: 'Sermon', alert: undefined })
+
+    act(() => { timer.setType('clock') })
+    expect(timer.label).toBe('Clock')
+    expect(timer.display).toBe(timer.now.toLocaleTimeString('en-GB'))
+    act(() => { timer.setType('stopwatch') })
+    expect(setTimer).toHaveBeenLastCalledWith({ text: '00:00', label: 'Stopwatch', alert: undefined })
+  })
+
+  // En production, App monte le moteur en français puis bascule la langue après lecture des réglages :
+  // l'intervention par défaut doit suivre, mais jamais une intervention saisie par la régie.
+  it('traduit l’intervention par défaut quand la langue arrive après le montage, sans retraduire une saisie', () => {
+    const view = render(<LangContext.Provider value="fr"><TimerProvider><Consumer /></TimerProvider></LangContext.Provider>)
+    act(() => { timer.setOnReturn(true) })
+    expect(setTimer).toHaveBeenLastCalledWith({ text: '10:00', label: 'Prédication', alert: undefined })
+
+    view.rerender(<LangContext.Provider value="en"><TimerProvider><Consumer /></TimerProvider></LangContext.Provider>)
+    expect(timer.speaker).toBe('Sermon')
+    expect(setTimer).toHaveBeenLastCalledWith({ text: '10:00', label: 'Sermon', alert: undefined })
+
+    act(() => { timer.setSpeaker((current) => `${current} 2`) })
+    view.rerender(<LangContext.Provider value="fr"><TimerProvider><Consumer /></TimerProvider></LangContext.Provider>)
+    expect(timer.speaker).toBe('Sermon 2')
+    act(() => { timer.setSpeaker('') })
+    expect(timer.speaker).toBe('')
+  })
+
+  it('conserve le préréglage chargé tant que le moteur reste monté', () => {
+    const view = renderTimer()
+    act(() => { timer.setActivePresetId(7) })
+    view.rerender(<TimerProvider><div>Autre écran</div></TimerProvider>)
+    view.rerender(<TimerProvider><Consumer /></TimerProvider>)
+    expect(timer.activePresetId).toBe(7)
   })
 })

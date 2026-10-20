@@ -5,6 +5,7 @@ import { useState } from 'react'
 import type { PollServerStartRequest, PollServerState, ProjectionPayload } from '@shared/types'
 import type { Stage } from '@/operator/stage'
 import { useLivePollProjection } from '@/lib/useLivePollProjection'
+import { LangContext } from '@/lib/i18n'
 
 const mocks = vi.hoisted(() => ({
   status: vi.fn(),
@@ -39,7 +40,7 @@ vi.mock('@/lib/api', () => ({
   }
 }))
 
-import SondagesScreen from '@/operator/screens/SondagesScreen'
+import SondagesScreen, { resetPollSessionForTests } from '@/operator/screens/SondagesScreen'
 
 const INACTIVE: PollServerState = {
   active: false,
@@ -95,6 +96,7 @@ describe('SondagesScreen', () => {
   afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
   beforeEach(() => {
     vi.clearAllMocks()
+    resetPollSessionForTests()
     mocks.status.mockResolvedValue(INACTIVE)
     mocks.start.mockImplementation(async (request: PollServerStartRequest) => {
       const next = activeState({
@@ -321,5 +323,106 @@ describe('SondagesScreen', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Action indisponible')
     expect(screen.getByText('Collecte en cours')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: action, exact: true })).toBeEnabled()
+  })
+
+  it('projette la question, pas un « Scannez pour voter » sans QR, une fois le partage arrêté', async () => {
+    const fakeStage = stage()
+    render(<SondagesScreen stage={fakeStage} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Ouvrir' }))
+    await screen.findByAltText('QR code du lien de vote')
+    expect(screen.getByRole('button', { name: 'QR code' })).toHaveAttribute('aria-pressed', 'true')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Arrêter le partage' }))
+    await waitFor(() => expect(screen.queryByAltText('QR code du lien de vote')).not.toBeInTheDocument())
+    expect(screen.getByRole('button', { name: 'QR code' })).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.getByRole('button', { name: 'QR code' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Question', exact: true })).toHaveAttribute('aria-pressed', 'true')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Projeter les résultats' }))
+    expect(fakeStage.go).toHaveBeenLastCalledWith(
+      expect.objectContaining({ kind: 'poll', mode: 'question', joinUrl: undefined, qrDataUrl: undefined }),
+      expect.anything()
+    )
+  })
+
+  it('projette la question d’un autre sondage sélectionné pendant qu’un vote est diffusé', async () => {
+    const fakeStage = stage()
+    render(<SondagesScreen stage={fakeStage} />)
+    fireEvent.click(screen.getByRole('button', { name: /Nouveau sondage/ }))
+    fireEvent.change(screen.getByPlaceholderText(/Question/), { target: { value: 'Question suivante' } })
+    fireEvent.click(screen.getAllByRole('button', { name: /Nouvelle question/ })[0])
+    fireEvent.click(screen.getByRole('button', { name: 'Ouvrir' }))
+    await screen.findByAltText('QR code du lien de vote')
+
+    fireEvent.click(screen.getByRole('button', { name: /Question suivante/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Projeter les résultats' }))
+    expect(fakeStage.go).toHaveBeenLastCalledWith(
+      expect.objectContaining({ question: 'Question suivante', mode: 'question', joinUrl: undefined }),
+      expect.anything()
+    )
+  })
+
+  it('retrouve brouillons, sélection et mode projeté au retour sur l’onglet', async () => {
+    const view = render(<SondagesScreen stage={stage()} />)
+    fireEvent.change(screen.getByPlaceholderText(/Question/), { target: { value: 'Premier brouillon' } })
+    fireEvent.click(screen.getByRole('button', { name: /Nouveau sondage/ }))
+    fireEvent.change(screen.getByPlaceholderText(/Question/), { target: { value: 'Second brouillon' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Résultats live' }))
+    await waitFor(() => expect(mocks.status).toHaveBeenCalled())
+    view.unmount()
+
+    render(<SondagesScreen stage={stage()} />)
+    await act(async () => { await Promise.resolve() })
+    expect(screen.getByText('Premier brouillon')).toBeInTheDocument()
+    expect(screen.getByPlaceholderText(/Question/)).toHaveValue('Second brouillon')
+    expect(screen.getByRole('button', { name: 'Résultats live' })).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('fusionne le sondage diffusé au retour sans effacer les autres brouillons ni le mode projeté', async () => {
+    const view = render(<SondagesScreen stage={stage()} />)
+    fireEvent.click(screen.getByRole('button', { name: /Nouveau sondage/ }))
+    fireEvent.change(screen.getByPlaceholderText(/Question/), { target: { value: 'Brouillon suivant' } })
+    fireEvent.click(screen.getAllByRole('button', { name: /Nouvelle question/ })[0])
+    fireEvent.click(screen.getByRole('button', { name: 'Ouvrir' }))
+    await screen.findByAltText('QR code du lien de vote')
+    fireEvent.click(screen.getByRole('button', { name: 'Résultats live' }))
+    view.unmount()
+
+    mocks.status.mockResolvedValue(activeState({
+      options: [
+        { id: 1, label: 'Option A', votes: 3 },
+        { id: 2, label: 'Option B', votes: 1 }
+      ],
+      total: 4
+    }))
+    render(<SondagesScreen stage={stage()} />)
+    await waitFor(() => expect(screen.getByText(/Total votes/).textContent).toContain('4'))
+    expect(screen.getByText('Brouillon suivant')).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: /Nouvelle question/ })).toHaveLength(1)
+    expect(screen.getByText('Collecte en cours')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Résultats live' })).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('nomme chaque réponse et rattache ses boutons de vote à la réponse concernée', () => {
+    render(<SondagesScreen stage={stage()} />)
+    const answers = [screen.getByRole('textbox', { name: 'Réponse 1' }), screen.getByRole('textbox', { name: 'Réponse 2' })]
+    const plus = screen.getAllByRole('button', { name: '+1' })
+    const minus = screen.getAllByRole('button', { name: '-1' })
+    const remove = screen.getAllByRole('button', { name: 'Supprimer l’option' })
+    answers.forEach((answer, index) => {
+      expect(answer.id).toBeTruthy()
+      expect(plus[index]).toHaveAttribute('aria-describedby', answer.id)
+      expect(minus[index]).toHaveAttribute('aria-describedby', answer.id)
+      expect(remove[index]).toHaveAttribute('aria-describedby', answer.id)
+    })
+    expect(document.querySelectorAll('.poll-editor-card .poll-options i.ti:not([aria-hidden="true"])')).toHaveLength(0)
+  })
+
+  it('crée les sondages par défaut dans la langue de l’interface', () => {
+    render(<LangContext.Provider value="en"><SondagesScreen stage={stage()} /></LangContext.Provider>)
+    expect(screen.getByPlaceholderText(/Question/)).toHaveValue('New question?')
+    expect(screen.getByRole('textbox', { name: 'Answer 1' })).toHaveValue('Option A')
+    fireEvent.click(screen.getByRole('button', { name: /Add an option/ }))
+    expect(screen.getByRole('textbox', { name: 'Answer 3' })).toHaveValue('Option 3')
   })
 })

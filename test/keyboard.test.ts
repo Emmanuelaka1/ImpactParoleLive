@@ -168,6 +168,8 @@ describe('actions rapides de la régie', () => {
     fireEvent.click(await screen.findByRole('button', { name: /^Accueil$/ }, { timeout: 5000 }))
     fireEvent.click(await screen.findByRole('button', { name: 'Accueil vidéo' }, { timeout: 5000 }))
     fireEvent.change(screen.getByRole('slider'), { target: { value: '20' } })
+    // Le voile n'est enregistré qu'à la fin du geste (relâchement), pas à chaque cran.
+    fireEvent.pointerUp(screen.getByRole('slider'))
 
     expect(save).toHaveBeenLastCalledWith({ defaultHomeBackgroundId: 3, defaultHomeScrim: 0.2 })
     fireEvent.click(screen.getByText('Accueil assemblée · sans texte'))

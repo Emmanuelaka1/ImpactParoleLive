@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { api } from '@/lib/api'
 import { formatDuration as fmt } from '@/lib/format'
 import { publishReturnTimer } from '@/lib/returnbus'
+import { LangContext, useT } from '@/lib/i18n'
 
 export type TimerType = 'clock' | 'countdown' | 'target' | 'stopwatch' | 'speaker'
 
@@ -23,6 +24,9 @@ export interface TimerState {
   setSpeaker: Dispatch<SetStateAction<string>>
   onReturn: boolean
   setOnReturn: Dispatch<SetStateAction<boolean>>
+  /** Préréglage chargé dans la console (badge « Chargé »), conservé hors de l'onglet Minuteurs. */
+  activePresetId: number | null
+  setActivePresetId: Dispatch<SetStateAction<number | null>>
   display: string
   label: string
   /** Niveau d'alerte : 'warn' = seuil atteint (jaune), 'over' = temps écoulé/dépassement (rouge), sinon undefined. */
@@ -53,6 +57,27 @@ function counterView(counter: Counter) {
   }
 }
 
+/**
+ * Secondes signées jusqu'à l'heure cible « HH:MM » (négatif = dépassement), sur l'occurrence la plus
+ * proche de `now` : 00:15 réglé à 23:50 vise le lendemain, 23:50 vu à 00:10 vient de passer.
+ * `null` si l'heure est invalide (champ vidé) : rien à décompter, pas d'alerte.
+ */
+export function targetSecondsUntil(targetHM: string, now: Date): number | null {
+  const match = /^(\d{1,2}):(\d{2})/.exec(targetHM)
+  if (!match) return null
+  const hours = Number(match[1])
+  const minutes = Number(match[2])
+  if (hours > 23 || minutes > 59) return null
+  const target = new Date(now)
+  target.setHours(hours, minutes, 0, 0)
+  const halfDay = 12 * 3600 * 1000
+  const gap = target.getTime() - now.getTime()
+  if (gap < -halfDay) target.setDate(target.getDate() + 1)
+  else if (gap > halfDay) target.setDate(target.getDate() - 1)
+  // Arrondi comme le décompte (secondes entamées) ; `|| 0` évite un -0 pile à l'heure cible.
+  return Math.ceil((target.getTime() - now.getTime()) / 1000) || 0
+}
+
 /** Hook d'accès à l'état du minuteur partagé. Doit être appelé sous un `<TimerProvider>`. */
 export function useTimer(): TimerState {
   const v = useContext(TimerContext)
@@ -65,6 +90,9 @@ export function useTimer(): TimerState {
  * continue de tourner et de pousser vers l'écran pasteur même quand on quitte l'onglet Minuteurs.
  */
 export function TimerProvider({ children }: { children: ReactNode }): JSX.Element {
+  // Monté sous LangContext : les libellés poussés vers l'écran pasteur suivent la langue de l'interface.
+  const t = useT()
+  const lang = useContext(LangContext)
   const counter = useRef<Counter | null>(null)
   if (!counter.current) counter.current = {
     type: 'countdown', total: 600, remainingMs: 600_000, elapsedMs: 0,
@@ -75,8 +103,17 @@ export function TimerProvider({ children }: { children: ReactNode }): JSX.Elemen
   const [now, setNow] = useState(() => new Date())
   const [targetHM, setTargetHM] = useState('11:00')
   const [threshold, setThreshold] = useState(120)
-  const [speaker, setSpeaker] = useState('Prédication')
+  // Intervention saisie par la régie (null = jamais saisie). Tant qu'elle ne l'est pas, l'intervention par
+  // défaut suit la langue de l'interface : App ne la connaît qu'après avoir lu les réglages, bien après le
+  // montage de ce moteur. Une saisie (ou un préréglage chargé) n'est jamais retraduite.
+  const [customSpeaker, setCustomSpeaker] = useState<string | null>(null)
+  const defaultSpeaker = t('timer.defaultSpeaker')
+  const speaker = customSpeaker ?? defaultSpeaker
+  const setSpeaker = useCallback<Dispatch<SetStateAction<string>>>((next) => {
+    setCustomSpeaker((current) => typeof next === 'function' ? next(current ?? defaultSpeaker) : next)
+  }, [defaultSpeaker])
   const [onReturn, setOnReturn] = useState(false)
+  const [activePresetId, setActivePresetId] = useState<number | null>(null)
 
   // Timers are wake-up signals, not the clock. Settle elapsed time before every
   // tick AND command, retaining fractions across pause/resume and +1/+5 minutes.
@@ -150,26 +187,22 @@ export function TimerProvider({ children }: { children: ReactNode }): JSX.Elemen
     }
   }, [type, running, updateCounter])
 
-  const targetRemaining = useMemo(() => {
-    const [h, m] = targetHM.split(':').map(Number)
-    const t = new Date(now)
-    t.setHours(h || 0, m || 0, 0, 0)
-    return Math.max(0, Math.floor((t.getTime() - now.getTime()) / 1000))
-  }, [targetHM, now])
+  // Comme le décompte : passé l'heure cible, l'écart continue en négatif (dépassement).
+  const targetRemaining = useMemo(() => targetSecondsUntil(targetHM, now), [targetHM, now])
 
   const display =
-    type === 'clock' ? now.toLocaleTimeString('fr-FR')
+    type === 'clock' ? now.toLocaleTimeString(lang === 'en' ? 'en-GB' : 'fr-FR')
     : type === 'stopwatch' ? fmt(elapsed)
-    : type === 'target' ? fmt(targetRemaining)
+    : type === 'target' ? (targetRemaining == null ? '--:--' : fmt(targetRemaining))
     : fmt(remaining)
 
   const isCountdown = type === 'countdown' || type === 'speaker'
 
   const label =
     isCountdown ? speaker // décompte (durée) et décompteur de parole : libellé = intervention
-    : type === 'clock' ? 'Horloge'
-    : type === 'stopwatch' ? 'Chronomètre'
-    : 'Compte à rebours' // heure cible
+    : type === 'clock' ? t('timer.clock')
+    : type === 'stopwatch' ? t('timer.stopwatch')
+    : t('timer.targetLabel') // heure cible
 
   // Secondes restantes pertinentes pour l'alerte (décompte/parole → remaining ; heure cible → targetRemaining).
   const alertSeconds = isCountdown ? remaining : type === 'target' ? targetRemaining : null
@@ -193,7 +226,7 @@ export function TimerProvider({ children }: { children: ReactNode }): JSX.Elemen
   const value: TimerState = {
     type, setType, total, remaining, setRemaining, elapsed, running, setRunning, now,
     targetHM, setTargetHM, threshold, setThreshold, speaker, setSpeaker, onReturn, setOnReturn,
-    display, label, alert, reset, setDuration, isCountdown
+    activePresetId, setActivePresetId, display, label, alert, reset, setDuration, isCountdown
   }
   return <TimerContext.Provider value={value}>{children}</TimerContext.Provider>
 }
