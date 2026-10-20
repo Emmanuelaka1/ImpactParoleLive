@@ -38,6 +38,3 @@ export const BIBLE_VERSION_CATALOG: BibleVersionCatalogEntry[] = [
 export const BUNDLED_BIBLE_CODES = BIBLE_VERSION_CATALOG.filter((v) => v.bundled).map((v) => v.code)
 
 export const BIBLE_VERSION_ORDER = new Map(BIBLE_VERSION_CATALOG.map((v, i) => [v.code, i] as const))
-
-export const bibleVersionByCode = (code: string): BibleVersionCatalogEntry | undefined =>
-  BIBLE_VERSION_CATALOG.find((v) => v.code === code)

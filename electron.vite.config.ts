@@ -63,6 +63,9 @@ export default defineConfig({
       }
     },
     build: {
+      // public/ (fonds par défaut, 28 Mo) ne sert qu'au serveur dev et au mock navigateur :
+      // l'app packagée lit ces fonds dans resources/default-backgrounds (extraResources).
+      copyPublicDir: false,
       rollupOptions: {
         input: {
           operator: resolve('src/renderer/index.html'),

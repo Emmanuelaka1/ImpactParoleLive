@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
+import { BIBLE_CATALOG_PATH, bundledBibleCodes } from './bundled-bibles.mjs'
 
 const root = process.cwd()
 let failures = 0
@@ -57,9 +58,11 @@ console.log('ImpactParoleLive preflight')
 console.log(`Racine: ${root}`)
 console.log(`Node: ${process.version}`)
 
-const nodeMajor = Number(process.versions.node.split('.')[0])
+// Contrat « engines » de package.json : ^22.13.0 || >=24 (node:sqlite sans drapeau, jsdom 29).
+const [nodeMajor, nodeMinor] = process.versions.node.split('.').map(Number)
 if (nodeMajor >= 24) pass('Node compatible avec Electron 41 / node:sqlite')
-else warn('Node local < 24: le build peut fonctionner, mais Electron 41 embarque Node 24')
+else if (nodeMajor === 22 && nodeMinor >= 13) warn('Node 22.13+ accepte pour les outils, mais Electron 41 embarque Node 24 (voir .nvmrc)')
+else fail(`Node ${process.version} hors contrat (package.json engines: ^22.13.0 || >=24)`)
 
 try {
   await import('node:sqlite')
@@ -81,10 +84,12 @@ if (pkg) {
 
 for (const rel of [
   'electron-builder.yml',
+  'build/icon.ico',
+  'build/icon.png',
   'electron.vite.config.ts',
   'tsconfig.node.json',
   'tsconfig.web.json',
-  'vitest.config.ts',
+  'vitest.config.mts',
   'db/schema_v1.sql',
   'db/seed_v1.sql',
   'src/main/index.ts',
@@ -110,7 +115,12 @@ for (const rel of [
   file(rel)
 }
 
-const bibleCodes = ['LSG', 'DRB', 'OST', 'FMAR', 'KJV', 'WEB', 'ASV']
+// Liste dérivée du catalogue : toute version `bundled: true`, domaine public ou sous
+// licence, doit avoir sa ressource bibles/<code>.json.gz.
+const catalogPath = file(BIBLE_CATALOG_PATH)
+const bibleCodes = catalogPath ? bundledBibleCodes(readFileSync(catalogPath, 'utf8')) : []
+if (bibleCodes.length > 0) pass(`${bibleCodes.length} Bibles embarquees au catalogue: ${bibleCodes.join(', ')}`)
+else fail(`aucune Bible embarquee trouvee dans ${BIBLE_CATALOG_PATH}`)
 for (const code of bibleCodes) {
   file(`bibles/${code}.json.gz`)
 }

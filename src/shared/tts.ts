@@ -44,10 +44,6 @@ export const DEFAULT_TTS_SETTINGS: TtsVoiceSettings = {
   speakerBoost: true
 }
 
-export function isTtsModelId(value: string): value is TtsModelId {
-  return TTS_MODELS.some((model) => model.id === value)
-}
-
 export function isTtsModelForProvider(value: string, provider: TtsProvider): value is TtsModelId {
   return TTS_MODELS.some((model) => model.id === value && model.provider === provider)
 }

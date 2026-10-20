@@ -232,10 +232,6 @@ export async function enhanceTtsText(req: AiTtsEnhanceRequest): Promise<AiTtsEnh
   }
 }
 
-export async function generateOpenAIImage(req: AiImageRequest): Promise<OpenAIImageData> {
-  return (await generateOpenAIImages({ ...req, count: 1 }))[0]
-}
-
 export interface OpenAIImageInput { bytes: Uint8Array; mimeType: string; name: string; role: 'style' | 'color' | 'base' }
 
 export async function generateOpenAIImages(request: AiImageRequest, inputs: OpenAIImageInput[] = []): Promise<OpenAIImageData[]> {
