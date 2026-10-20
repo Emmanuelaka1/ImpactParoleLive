@@ -48,6 +48,7 @@ describe('Projection — rendu', () => {
     send({ kind: 'verse', text: 'Car Dieu a tant aimé le monde', reference: 'Jean 3:16' })
     expect(screen.getByText(/Car Dieu a tant aimé/)).toBeInTheDocument()
     expect(screen.getByText('Jean 3:16')).toBeInTheDocument()
+    expect(screen.queryByLabelText(/^Version /)).not.toBeInTheDocument()
   })
 
   it('rend un passage groupé avec badges numérotés', () => {
@@ -57,7 +58,8 @@ describe('Projection — rendu', () => {
     expect(screen.getByText('16')).toBeInTheDocument()
     expect(screen.getByText('17')).toBeInTheDocument()
     expect(screen.getByText('Jean 3:16-17')).toBeInTheDocument()
-    expect(screen.queryByText(/LSG/)).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Version LSG')).toHaveTextContent('LSG')
+    expect(screen.queryByText('1/2')).not.toBeInTheDocument()
   })
 
   it('active le retour à la ligne des versets quand le payload le demande', () => {

@@ -5,7 +5,7 @@ import { returnContentOf } from '@/lib/returncontent'
 import { renderEmphasis } from '@/lib/emphasis'
 import { useOutputSettings } from '@/lib/useOutputSettings'
 import { useOutputTextFit } from '@/lib/useOutputTextFit'
-import { stageReference } from '@/lib/format'
+import { VerseReference } from '@/components/VerseReference'
 
 /**
  * Écran de retour pasteur (§4.3) — fenêtre dédiée sur le moniteur de retour : horloge,
@@ -53,15 +53,18 @@ export default function ReturnView(): JSX.Element {
           : <img className="rbg" src={effectiveBg.src} alt="" />
       ) : null}
       {effectiveBg.src && <div className="rscrim" style={{ opacity: effectiveBg.scrim }} />}
-      {/* En haut à droite : le décompteur s'il est actif, sinon l'horloge (§4.3). */}
-      {timer && timer.text ? (
-        <div className={`rclock rclock-timer${timer.alert ? ` ${timer.alert}` : ''}`}>
-          {timer.label && <span className="rtimer-l">{timer.label}</span>}
-          <span className="rtimer-v">{timer.text}</span>
-        </div>
-      ) : (
-        <div className="rclock">{clock}</div>
-      )}
+      <div className="rheader">
+        {isVerse && content?.ref && <VerseReference className="rref" reference={content.ref} />}
+        {/* Le décompteur remplace l'horloge lorsqu'un minuteur est actif (§4.3). */}
+        {timer && timer.text ? (
+          <div className={`rclock rclock-timer${timer.alert ? ` ${timer.alert}` : ''}`}>
+            {timer.label && <span className="rtimer-l">{timer.label}</span>}
+            <span className="rtimer-v">{timer.text}</span>
+          </div>
+        ) : (
+          <div className="rclock">{clock}</div>
+        )}
+      </div>
       <div className="rmain" ref={frameRef}>
         {content ? (
           <>
@@ -76,7 +79,7 @@ export default function ReturnView(): JSX.Element {
                   )
                 : renderEmphasis(content.text, 0, emph)}
             </div>
-            {content.ref && <div className={`rref${isVerse ? ' verse-ref' : ''}`} ref={titleRef}>{isVerse ? stageReference(content.ref) : content.ref}</div>}
+            {!isVerse && content.ref && <div className="rref" ref={titleRef}>{content.ref}</div>}
           </>
         ) : null}
       </div>

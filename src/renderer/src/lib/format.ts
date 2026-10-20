@@ -14,3 +14,12 @@ export function formatDuration(seconds: number): string {
 export function stageReference(reference: string): string {
   return reference.split(/\s*(?:·|Â·)\s*/)[0]?.trim() ?? reference.trim()
 }
+
+/** Sépare la référence biblique et sa version, sans inclure l'indicateur de pagination. */
+export function stageReferenceDetails(reference: string): { reference: string; version: string | null } {
+  const [verseReference, version] = reference.split(/\s*(?:·|Â·)\s*/).map((part) => part.trim())
+  return {
+    reference: verseReference ?? reference.trim(),
+    version: version && !/^\d+\s*\/\s*\d+$/.test(version) ? version : null
+  }
+}

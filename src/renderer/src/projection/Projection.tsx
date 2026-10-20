@@ -4,7 +4,7 @@ import { api } from '@/lib/api'
 import { renderEmphasis as renderVerse } from '@/lib/emphasis'
 import { useOutputSettings } from '@/lib/useOutputSettings'
 import { useOutputTextFit } from '@/lib/useOutputTextFit'
-import { stageReference } from '@/lib/format'
+import { VerseReference } from '@/components/VerseReference'
 
 export default function Projection(): JSX.Element {
   const [payload, setPayload] = useState<ProjectionPayload | null>(null)
@@ -100,7 +100,8 @@ export default function Projection(): JSX.Element {
       )}
 
       {payload?.kind === 'verse' && (
-        <div className="pc text-fit" ref={pcRef} style={{ '--emph': payload.emphasisColor ?? '#f1c875' } as React.CSSProperties}>
+        <div className="pc text-fit verse-content" ref={pcRef} style={{ '--emph': payload.emphasisColor ?? '#f1c875' } as React.CSSProperties}>
+          <VerseReference className="pref" ref={titleRef} reference={payload.reference} />
           {payload.verses ? (
             <div className="pverse vlines" ref={txtRef}>
               {payload.verses.map((v) => (
@@ -110,7 +111,6 @@ export default function Projection(): JSX.Element {
           ) : (
             <div className="pverse" ref={txtRef}>{renderVerse(payload.text, 0, payload.emphasis ? new Set(payload.emphasis) : undefined)}</div>
           )}
-          <div className="pref verse-ref" ref={titleRef}>{stageReference(payload.reference)}</div>
         </div>
       )}
 
