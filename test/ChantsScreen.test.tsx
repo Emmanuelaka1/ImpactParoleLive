@@ -14,10 +14,11 @@ vi.mock('@/lib/api', () => ({
     }
   }
 }))
-vi.mock('@/lib/deroule', () => ({ addToDeroule: vi.fn() }))
+vi.mock('@/lib/deroule', async (importOriginal) => ({ ...await importOriginal<typeof import('@/lib/deroule')>(), addToDeroule: vi.fn() }))
 
 import { LangContext } from '@/lib/i18n'
 import { api } from '@/lib/api'
+import { addToDeroule } from '@/lib/deroule'
 import ChantsScreen from '@/operator/screens/ChantsScreen'
 import { clearSongDraftSession } from '@/lib/songDraftSession'
 import type { Stage } from '@/operator/stage'
@@ -235,6 +236,28 @@ describe('ChantsScreen — édition', () => {
       { type: 'Strophe 2', order: 2, lyrics: 'Pour l’éternité' }
     ] }))
     expect(screen.getByText('Pour l’éternité')).toBeInTheDocument()
+  })
+
+  it('garde les noms de section libres quand on modifie le texte complet', async () => {
+    vi.mocked(api.songs.get).mockResolvedValue({
+      ...first,
+      sections: [
+        { type: 'Solo', order: 1, lyrics: 'Amen\nAlléluia' },
+        { type: 'Refrain final', order: 2, lyrics: 'Gloire' }
+      ]
+    })
+    await open()
+    fireEvent.click(screen.getByRole('button', { name: 'Modifier' }))
+    const text = screen.getByRole('textbox', { name: 'Paroles du chant' })
+    expect(text).toHaveValue('Solo\nAmen\nAlléluia\n\nRefrain final\nGloire')
+    fireEvent.change(text, { target: { value: 'Solo\nAmen\nAlléluia\n\nRefrain final\nGloire à Dieu' } })
+    expect(within(screen.getByLabelText('Sections détectées')).getByText('Refrain final')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    await flush()
+    expect(api.songs.save).toHaveBeenCalledWith(expect.objectContaining({ sections: [
+      { type: 'Solo', order: 1, lyrics: 'Amen\nAlléluia' },
+      { type: 'Refrain final', order: 2, lyrics: 'Gloire à Dieu' }
+    ] }))
   })
 
   it('protège le brouillon avant de sélectionner un autre chant', async () => {
@@ -542,6 +565,44 @@ describe('ChantsScreen — recueils', () => {
     await act(async () => pending.resolve([second]))
     expect(within(collection.parentElement!.parentElement!).getByRole('button', { name: second.title })).toBeInTheDocument()
   })
+
+  it('réordonne un recueil jusqu’en dernière position, à la souris comme au clavier', async () => {
+    vi.mocked(api.collections.list).mockResolvedValue([{ id: 4, name: 'Dimanche', count: 3 }])
+    vi.mocked(api.collections.songs).mockResolvedValue([first, second, third])
+    vi.mocked(api.collections.reorder).mockResolvedValue(undefined)
+    const { container } = render(<ChantsScreen stage={stage()} />)
+    await act(async () => { await vi.advanceTimersByTimeAsync(150) })
+    fireEvent.click(screen.getByRole('button', { name: 'Parcourir' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Dimanche', expanded: false }))
+    await flush()
+    const order = (): string[] => [...container.querySelectorAll('.row.sub')].map((row) => row.getAttribute('aria-label') ?? '')
+    const dragOf = (songId: number): object => ({ dataTransfer: { getData: () => JSON.stringify({ songId, fromColl: 4 }) } })
+
+    // Glissé sur le dernier chant en descendant : il passe après lui.
+    fireEvent.drop(screen.getByRole('button', { name: third.title }), dragOf(first.id))
+    await flush()
+    expect(api.collections.reorder).toHaveBeenLastCalledWith(4, [second.id, third.id, first.id])
+    expect(order()).toEqual([second.title, third.title, first.title])
+
+    // Déposé sur l'en-tête de son propre recueil : il passe en fin de liste.
+    fireEvent.drop(screen.getByRole('button', { name: 'Dimanche', expanded: true }).parentElement!, dragOf(second.id))
+    await flush()
+    expect(api.collections.reorder).toHaveBeenLastCalledWith(4, [third.id, first.id, second.id])
+
+    // Alt+↓ descend d'un cran et rend le focus au chant déplacé une fois l'enregistrement terminé.
+    const moved = screen.getByRole('button', { name: third.title })
+    act(() => moved.focus())
+    fireEvent.keyDown(moved, { key: 'ArrowDown', altKey: true })
+    await flush()
+    expect(api.collections.reorder).toHaveBeenLastCalledWith(4, [first.id, third.id, second.id])
+    expect(order()).toEqual([first.title, third.title, second.title])
+    expect(screen.getByRole('button', { name: third.title })).toHaveFocus()
+    // Sans Alt, ni en bout de liste, rien n'est enregistré.
+    fireEvent.keyDown(screen.getByRole('button', { name: second.title }), { key: 'ArrowDown' })
+    fireEvent.keyDown(screen.getByRole('button', { name: second.title }), { key: 'ArrowDown', altKey: true })
+    await flush()
+    expect(api.collections.reorder).toHaveBeenCalledTimes(3)
+  })
 })
 
 
@@ -582,5 +643,15 @@ describe('ChantsScreen — interface anglaise', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Search songs' }), { target: { value: 'missing' } })
     await act(async () => { await vi.advanceTimersByTimeAsync(150) })
     expect(screen.getByText('No songs found for “missing”.')).toBeInTheDocument()
+  })
+
+  it('traduit le changement de déroulé survenu pendant un ajout au lieu d’afficher le code brut', async () => {
+    vi.mocked(addToDeroule).mockRejectedValueOnce(new Error('service-changed'))
+    render(<LangContext.Provider value="en"><ChantsScreen stage={stage()} /></LangContext.Provider>)
+    await act(async () => { await vi.advanceTimersByTimeAsync(150) })
+    fireEvent.click(screen.getByRole('button', { name: 'Add to service plan' }))
+    await flush()
+    expect(screen.getByRole('alert')).toHaveTextContent('The current service plan has changed.')
+    expect(screen.getByRole('alert')).not.toHaveTextContent('service-changed')
   })
 })

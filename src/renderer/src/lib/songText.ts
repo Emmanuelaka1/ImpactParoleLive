@@ -50,11 +50,19 @@ export function splitSongSections(sections: SongSection[]): SongSection[] {
   return result
 }
 
-export function parseStructuredSongText(text: string): SongSection[] {
+const headingKey = (line: string): string => line.trim().replace(/\s+/g, ' ')
+
+/**
+ * `knownHeadings` : noms de section libres déjà présents dans le chant (« Solo », « Refrain final »…).
+ * Ils ne sont reconnus comme titres qu'en tête de paragraphe, là où `sectionsToStructuredSongText` les écrit.
+ */
+export function parseStructuredSongText(text: string, knownHeadings: Iterable<string> = []): SongSection[] {
   const lines = text.replace(/\r\n?/g, '\n').split('\n')
+  const known = new Set([...knownHeadings].map(headingKey).filter(Boolean))
   const sections: SongSection[] = []
   let type = ''
   let lyrics: string[] = []
+  let paragraphStart = true
 
   const pushCurrent = (): void => {
     if (lyrics.length === 0) return
@@ -72,9 +80,12 @@ export function parseStructuredSongText(text: string): SongSection[] {
     if (!rawLine.trim()) {
       // Un blanc termine les paroles, mais laisse un titre seul attaché au bloc à venir.
       pushCurrent()
+      paragraphStart = true
       continue
     }
-    const heading = sectionHeadingOf(rawLine)
+    const atParagraphStart = paragraphStart
+    paragraphStart = false
+    const heading = sectionHeadingOf(rawLine) ?? (atParagraphStart && known.has(headingKey(rawLine)) ? headingKey(rawLine) : null)
     if (heading) {
       pushCurrent()
       type = heading

@@ -90,6 +90,29 @@ Relève mon courage.`)
     ])
   })
 
+  it('reconnaît à l’aller-retour les noms de section libres connus du chant', () => {
+    const sections = [
+      { type: 'Solo', order: 1, lyrics: 'Amen\nAlléluia' },
+      { type: 'Refrain final', order: 2, lyrics: 'Gloire' }
+    ]
+    const text = sectionsToStructuredSongText(sections)
+    expect(text).toBe('Solo\nAmen\nAlléluia\n\nRefrain final\nGloire')
+    // Sans noms connus, le comportement historique est inchangé.
+    expect(parseStructuredSongText(text)).toEqual([
+      { type: 'Strophe 1', order: 1, lyrics: 'Solo\nAmen\nAlléluia' },
+      { type: 'Strophe 2', order: 2, lyrics: 'Refrain final\nGloire' }
+    ])
+    expect(parseStructuredSongText(text, [' Solo ', 'Refrain  final', ''])).toEqual(sections)
+  })
+
+  it('ne prend un nom libre pour un titre qu’en tête de paragraphe', () => {
+    expect(parseStructuredSongText('Solo\nSolo\nAmen\n\nRefrain\nSolo\n\nSolo\n\nChœur\nPaix', ['Solo', 'Chœur'])).toEqual([
+      { type: 'Solo', order: 1, lyrics: 'Solo\nAmen' },
+      { type: 'Refrain', order: 2, lyrics: 'Solo' },
+      { type: 'Chœur', order: 3, lyrics: 'Paix' }
+    ])
+  })
+
   it('recompose un texte structure depuis les sections', () => {
     expect(
       sectionsToStructuredSongText([

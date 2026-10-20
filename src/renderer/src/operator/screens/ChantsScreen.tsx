@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Song, SongDetail, SongSection, SongCollection } from '@shared/types'
 import { api } from '@/lib/api'
-import { addToDeroule } from '@/lib/deroule'
+import { addToDeroule, derouleErrorKey } from '@/lib/deroule'
 import { useT } from '@/lib/i18n'
 import { parseStructuredSongText, sectionsToStructuredSongText, splitSongSections } from '@/lib/songText'
 import { sameSongContent, updateSongDraftSession, useSongDraftSession } from '@/lib/songDraftSession'
@@ -55,6 +55,8 @@ export default function ChantsScreen({ stage }: { stage: Stage }): JSX.Element {
   const [songCols, setSongCols] = useState<number[]>([])
   const [songColsReady, setSongColsReady] = useState(false)
   const [dzColl, setDzColl] = useState<number | null>(null) // recueil survolé en glisser-déposer
+  const [refocusRow, setRefocusRow] = useState<string | null>(null) // ligne « recueil:chant » à refocaliser après Alt+↑/↓
+  const collectionsRef = useRef<HTMLDivElement>(null)
 
   const notify = (m: string): void => {
     clearTimeout(flashTimer.current)
@@ -78,7 +80,7 @@ export default function ChantsScreen({ stage }: { stage: Stage }): JSX.Element {
   const addDer = (title: string, lyrics: string): void => {
     void addToDeroule(title, 'song', { kind: 'song', text: lyrics, title })
       .then(() => notify(t('core.addedToPlan', { label: title })))
-      .catch(() => setError(t('songs.addSectionError')))
+      .catch((reason: unknown) => setError(t(derouleErrorKey(reason, 'songs.addSectionError'))))
   }
   const sectionTitle = (source: SongDetail, section: SongSection, index: number): string =>
     `${source.title} — ${section.type || t('songs.verseNumber', { count: index + 1 })}`
@@ -260,7 +262,9 @@ export default function ChantsScreen({ stage }: { stage: Stage }): JSX.Element {
   }
   const updStructuredText = (value: string): void => {
     setStructuredText(value)
-    if (draft) setDraft({ ...draft, sections: parseStructuredSongText(value) })
+    // Les noms libres du chant (« Solo », « Refrain final »…) restent des titres au re-parse du texte complet.
+    const knownHeadings = [...(song?.sections ?? []), ...(draft?.sections ?? [])].map((section) => section.type)
+    if (draft) setDraft({ ...draft, sections: parseStructuredSongText(value, knownHeadings) })
   }
   const switchEditMode = (nextMode: 'structured' | 'sections'): void => {
     setEditMode(nextMode)
@@ -337,12 +341,15 @@ export default function ChantsScreen({ stage }: { stage: Stage }): JSX.Element {
       if (song?.id === songId) setSongCols(await api.songs.collections(songId))
     })
   }
-  const reorderInColl = async (cid: number, draggedId: number, targetId: number): Promise<void> => {
-    if (draggedId === targetId) return
+  /** Place le chant à la position de la cible : après elle en descendant, avant elle en montant (`null` = fin du recueil). */
+  const reorderInColl = async (cid: number, draggedId: number, targetId: number | null): Promise<void> => {
     const list = colSongs[cid] ?? []
-    const ids = list.map((s) => s.id).filter((id) => id !== draggedId)
-    const ti = ids.indexOf(targetId)
-    ids.splice(ti < 0 ? ids.length : ti, 0, draggedId)
+    const from = list.findIndex((s) => s.id === draggedId)
+    const to = targetId === null ? list.length - 1 : list.findIndex((s) => s.id === targetId)
+    if (from < 0 || to < 0 || from === to) return
+    const ids = list.map((s) => s.id)
+    ids.splice(from, 1)
+    ids.splice(to, 0, draggedId)
     await run(t('songs.reorderError'), async () => {
       await api.collections.reorder(cid, ids)
       setColSongs((m) => ({ ...m, [cid]: ids.map((id) => list.find((s) => s.id === id)).filter((s): s is Song => !!s) }))
@@ -351,7 +358,10 @@ export default function ChantsScreen({ stage }: { stage: Stage }): JSX.Element {
   const dropOnColl = (e: React.DragEvent, cid: number): void => {
     e.preventDefault(); setDzColl(null)
     const d = readDrag(e)
-    if (d && d.fromColl !== cid) void addToColl(cid, d.songId)
+    if (!d) return
+    // Déposé sur l'en-tête de son propre recueil : le chant passe en dernière position.
+    if (d.fromColl === cid) void reorderInColl(cid, d.songId, null)
+    else void addToColl(cid, d.songId)
   }
   const dropOnRow = (e: React.DragEvent, cid: number, targetSongId: number): void => {
     e.preventDefault(); e.stopPropagation(); setDzColl(null)
@@ -360,6 +370,23 @@ export default function ChantsScreen({ stage }: { stage: Stage }): JSX.Element {
     if (d.fromColl === cid) void reorderInColl(cid, d.songId, targetSongId)
     else void addToColl(cid, d.songId)
   }
+  // Alternative clavier au glisser-déposer : Alt+↑/↓, comme dans le déroulé.
+  const onRowKeyDown = (cid: number, index: number) => (e: React.KeyboardEvent<HTMLButtonElement>): void => {
+    if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return
+    e.preventDefault()
+    const list = colSongs[cid] ?? []
+    const moved = list[index]
+    const target = list[index + (e.key === 'ArrowUp' ? -1 : 1)]
+    if (!moved || !target || busyRef.current) return
+    setRefocusRow(`${cid}:${moved.id}`)
+    void reorderInColl(cid, moved.id, target.id)
+  }
+  // Les lignes sont désactivées pendant l'enregistrement : le focus revient au chant déplacé ensuite.
+  useEffect(() => {
+    if (!refocusRow || busy) return
+    collectionsRef.current?.querySelector<HTMLButtonElement>(`[data-row="${refocusRow}"]`)?.focus()
+    setRefocusRow(null)
+  }, [refocusRow, busy])
 
   return (
     <div className="grid2 songs-screen">
@@ -390,7 +417,7 @@ export default function ChantsScreen({ stage }: { stage: Stage }): JSX.Element {
               ) : songs.length === 0 ? (
                 <div className="empty">{query.trim() ? t('songs.noMatches', { query: query.trim() }) : t('songs.emptyLibrary')}</div>
               ) : <>
-                <div className="hintline" role="status" style={{ padding: '4px 11px 8px' }}>{t(query.trim() ? (songs.length > 1 ? 'songs.matches' : 'songs.match') : (songs.length > 1 ? 'songs.countMany' : 'songs.countOne'), { count: songs.length })}</div>
+                <div className="hintline" role="status">{t(query.trim() ? (songs.length > 1 ? 'songs.matches' : 'songs.match') : (songs.length > 1 ? 'songs.countMany' : 'songs.countOne'), { count: songs.length })}</div>
                 {songs.map((s) => (
                   <button key={s.id} className={`row clk${song?.id === s.id ? ' on' : ''}`} aria-label={s.title} aria-pressed={song?.id === s.id} disabled={busy} onClick={() => void select(s.id)}>
                     <i aria-hidden="true" className="ti ti-music" /> <span className="song-row-title">{s.title}</span> <span className="meta">{s.language?.toUpperCase()}</span>
@@ -406,7 +433,7 @@ export default function ChantsScreen({ stage }: { stage: Stage }): JSX.Element {
               <input value={newRecueil} aria-label={t('songs.collectionName')} disabled={busy} placeholder={t('songs.collectionPlaceholder')} onChange={(e) => setNewRecueil(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void createRecueil()} />
               <button className="btn" disabled={busy || !newRecueil.trim()} onClick={() => void createRecueil()}><i className="ti ti-plus" /> {t('core.create')}</button>
             </div>
-            <div style={{ marginTop: 10 }}>
+            <div className="song-collections" ref={collectionsRef}>
               {collections.length === 0 ? (
                 <div className="empty">{t('songs.noCollections')}</div>
               ) : (
@@ -418,25 +445,29 @@ export default function ChantsScreen({ stage }: { stage: Stage }): JSX.Element {
                       onDragLeave={() => setDzColl((x) => (x === c.id ? null : x))}
                       onDrop={(e) => dropOnColl(e, c.id)}
                     >
-                      <button aria-label={c.name} aria-expanded={expanded.has(c.id)} onClick={() => toggleExpand(c.id)} style={{ display: 'flex', alignItems: 'center', gap: 9, flex: 1, minWidth: 0, textAlign: 'left', border: 0, background: 'transparent', font: 'inherit' }}>
+                      <button className="crow-toggle" aria-label={c.name} aria-expanded={expanded.has(c.id)} onClick={() => toggleExpand(c.id)}>
                         <i className={`ti ti-chevron-${expanded.has(c.id) ? 'down' : 'right'}`} />
                         <i className="ti ti-books" /> <span className="cname">{c.name}</span>
                         <span className="meta">{t(c.count > 1 ? 'songs.countMany' : 'songs.countOne', { count: c.count })}</span>
                       </button>
-                      <button className="iconbtn" disabled={busy} style={{ opacity: 1 }} onClick={(e) => { e.stopPropagation(); void removeRecueil(c.id) }} aria-label={t('songs.deleteCollectionLabel', { name: c.name })}><i className="ti ti-trash" /></button>
+                      <button className="iconbtn" disabled={busy} onClick={(e) => { e.stopPropagation(); void removeRecueil(c.id) }} aria-label={t('songs.deleteCollectionLabel', { name: c.name })}><i className="ti ti-trash" /></button>
                     </div>
                     {expanded.has(c.id) && (
                       colSongs[c.id] === undefined ? <div className="csub-empty" role="status">{t('songs.collectionLoading')}</div> : colSongs[c.id].length === 0 ? (
                         <div className="csub-empty">{t('songs.collectionEmpty')}</div>
                       ) : (
-                        (colSongs[c.id] ?? []).map((s) => (
+                        (colSongs[c.id] ?? []).map((s, index) => (
                           <button
                             key={s.id}
                             className={`row sub${song?.id === s.id ? ' on' : ''}`}
+                            data-row={`${c.id}:${s.id}`}
                             aria-label={s.title}
                             aria-pressed={song?.id === s.id}
+                            aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+                            title={t('songs.reorderHint')}
                             disabled={busy}
                             onClick={() => void select(s.id)}
+                            onKeyDown={onRowKeyDown(c.id, index)}
                             draggable
                             onDragStart={(e) => dragData(e, s.id, c.id)}
                             onDragOver={(e) => e.preventDefault()}
@@ -464,7 +495,7 @@ export default function ChantsScreen({ stage }: { stage: Stage }): JSX.Element {
         {loadingSong ? <div className="empty" role="status">{t('songs.songLoading')}</div> : !song ? (
           <div className="empty">{t('songs.empty')}</div>
         ) : draft ? (
-          <fieldset disabled={busy} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+          <fieldset className="song-edit-fieldset" disabled={busy}>
             <div className="ch"><i className="ti ti-edit" /> {t('songs.editTitle')}
               <span className="ch-r">
                 <button className="btn" onClick={cancel}>{t('core.cancel')}</button>
@@ -475,19 +506,19 @@ export default function ChantsScreen({ stage }: { stage: Stage }): JSX.Element {
             {!draft.title.trim() && <div className="flashline warn">{t('songs.titleRequired')}</div>}
             {dirty && <div className="hint">{t('songs.draftKept')}</div>}
             <div className="song-metadata-fields">
-              <input className="finput" aria-label={t('songs.author')} style={{ maxWidth: 220, fontFamily: 'var(--font)' }} value={draft.author ?? ''} placeholder={t('songs.author')} onChange={(e) => upd({ author: e.target.value || null })} />
-              <input className="finput" aria-label="CCLI" style={{ maxWidth: 120 }} value={draft.ccli ?? ''} placeholder="CCLI" onChange={(e) => upd({ ccli: e.target.value || null })} />
+              <input className="finput song-author-input" aria-label={t('songs.author')} value={draft.author ?? ''} placeholder={t('songs.author')} onChange={(e) => upd({ author: e.target.value || null })} />
+              <input className="finput song-ccli-input" aria-label="CCLI" value={draft.ccli ?? ''} placeholder="CCLI" onChange={(e) => upd({ ccli: e.target.value || null })} />
             </div>
             <div className="song-editbar">
               <div className="seg">
                 <button className={editMode === 'structured' ? 'on' : ''} aria-pressed={editMode === 'structured'} onClick={() => switchEditMode('structured')}><i className="ti ti-file-text" /> {t('songs.fullText')}</button>
                 <button className={editMode === 'sections' ? 'on' : ''} aria-pressed={editMode === 'sections'} onClick={() => switchEditMode('sections')}><i className="ti ti-list-details" /> {t('songs.sections')}</button>
               </div>
-              <span className="song-section-count">{draft.sections.length} section{draft.sections.length > 1 ? 's' : ''}</span>
+              <span className="song-section-count">{t(draft.sections.length > 1 ? 'songs.sectionCountMany' : 'songs.sectionCountOne', { count: draft.sections.length })}</span>
             </div>
             {editMode === 'structured' ? (
               <>
-              <p id="song-text-help" className="hintline" style={{ marginBottom: 10 }}>
+              <p id="song-text-help" className="hintline song-text-help">
                 {t('songs.paragraphHelp')}
               </p>
               <div className="song-structured-grid">
@@ -517,9 +548,9 @@ export default function ChantsScreen({ stage }: { stage: Stage }): JSX.Element {
             ) : (
               draft.sections.map((sec, i) => (
               <div className="res" key={i}>
-                <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
-                  <input className="finput" aria-label={t('songs.sectionName', { count: i + 1 })} style={{ maxWidth: 160, fontFamily: 'var(--font)' }} value={sec.type} onChange={(e) => updSec(i, { type: e.target.value })} />
-                  <button className="iconbtn" style={{ marginLeft: 'auto' }} onClick={() => rmSec(i)} aria-label={t('songs.removeSection')}><i className="ti ti-trash" /></button>
+                <div className="song-section-head">
+                  <input className="finput song-section-name" aria-label={t('songs.sectionName', { count: i + 1 })} value={sec.type} onChange={(e) => updSec(i, { type: e.target.value })} />
+                  <button className="iconbtn" onClick={() => rmSec(i)} aria-label={t('songs.removeSection')}><i className="ti ti-trash" /></button>
                 </div>
                 <textarea className="ftext" aria-label={t('songs.sectionLyrics', { count: i + 1 })} value={sec.lyrics} placeholder={t('songs.sectionPlaceholder')} onChange={(e) => updSec(i, { lyrics: e.target.value })} />
               </div>
@@ -527,13 +558,13 @@ export default function ChantsScreen({ stage }: { stage: Stage }): JSX.Element {
             )}
             <div className="song-edit-footer">
               <button className="btn" onClick={addSec}><i className="ti ti-plus" /> {t('songs.addSection')}</button>
-              <button className="btn" onClick={() => void del()} style={{ color: 'var(--danger, #e24b4a)' }}><i className="ti ti-trash" /> {t('songs.deleteSong')}</button>
+              <button className="btn danger" onClick={() => void del()}><i className="ti ti-trash" /> {t('songs.deleteSong')}</button>
             </div>
           </fieldset>
         ) : (
           <>
             <div className="ch song-detail-head">
-              <i className="ti ti-grip-vertical" draggable onDragStart={(e) => dragData(e, song.id, null)} title={t('songs.dragCollection')} style={{ cursor: 'grab', color: 'var(--muted)', fontSize: 16 }} />
+              <i className="ti ti-grip-vertical song-drag-handle" draggable onDragStart={(e) => dragData(e, song.id, null)} title={t('songs.dragCollection')} />
               <span className="song-detail-title">{song.title}</span>
               <span className="ch-r">
                 <button className="btn" disabled={busy} onClick={() => void exportFile()}><i className="ti ti-file-export" /> {t('btn.export')}</button>

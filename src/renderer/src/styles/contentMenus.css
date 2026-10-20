@@ -851,6 +851,88 @@
 .content-bible .refpick-head .flash.danger { color: var(--danger); }
 /* Curseur clavier de la liste multi-versets (aria-activedescendant), visible quand la liste a le focus. */
 .content-bible .ref-results .chapterread:focus .vline.cur {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus-ring, var(--accent));
   outline-offset: -2px;
+}
+
+/* v2 · content */
+/* Chants : anciens styles en ligne, désormais soumis aux thèmes. */
+.content-chants .song-library-list > .hintline {
+  padding: 4px 11px 8px;
+}
+
+.content-chants .song-collections {
+  margin-top: 10px;
+}
+
+.content-chants .crow-toggle {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  font: inherit;
+}
+
+/* La suppression d'un recueil reste visible hors survol (focus clavier) ; l'état occupé se distingue. */
+.content-chants .crow .iconbtn {
+  opacity: 1;
+}
+
+.content-chants .crow .iconbtn:disabled {
+  opacity: .35;
+  cursor: not-allowed;
+}
+
+.op .content-chants .song-detail-head > .song-drag-handle {
+  cursor: grab;
+  color: var(--muted);
+  font-size: 16px;
+}
+
+.content-chants .song-edit-fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.content-chants .song-author-input {
+  max-width: 220px;
+  font-family: var(--font);
+}
+
+.content-chants .song-ccli-input {
+  max-width: 120px;
+}
+
+.content-chants .song-text-help {
+  margin-bottom: 10px;
+}
+
+.content-chants .song-section-head {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.content-chants .song-section-head > .iconbtn {
+  margin-left: auto;
+}
+
+.content-chants .song-section-name {
+  max-width: 160px;
+  font-family: var(--font);
+}
+
+/* Déroulé : vignette de fond d'une vidéo sans poster (aucun lecteur n'est monté). */
+.content-deroule .bgmini > i {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
 }
