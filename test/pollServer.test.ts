@@ -2,6 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs
 import { request, type ClientRequest } from 'http'
 import { tmpdir } from 'os'
 import { join } from 'path'
+import { JSDOM } from 'jsdom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   adjustPollVote,
@@ -329,5 +330,79 @@ describe('serveur local de sondage', () => {
     expect(getPollServerState()).toMatchObject({ question: 'Second ?', url: second.url })
     await expect(fetch(apiUrl(first.url!, 'poll'))).rejects.toThrow()
     expect((await fetch(apiUrl(second.url!, 'poll'))).status).toBe(200)
+  })
+})
+
+describe('page participant (script embarqué)', () => {
+  /** Flux SSE simulé : le test pousse lui-même les états reçus par la page. */
+  class FakeEventSource {
+    static last: FakeEventSource | null = null
+    onmessage: ((event: { data: string }) => void) | null = null
+    closed = false
+    constructor() { FakeEventSource.last = this }
+    close(): void { this.closed = true }
+    push(state: object): void { this.onmessage?.({ data: JSON.stringify(state) }) }
+  }
+
+  it('réactive les choix après une coupure, suit fermeture et réouverture, puis affiche la fin du sondage', async () => {
+    const state = await startPollServer(twoOptions(), archiveDir)
+    const pageUrl = loopback(state.url!)
+    const html = await (await fetch(pageUrl.toString())).text()
+    let networkDown = false
+    const dom = new JSDOM(html, {
+      url: pageUrl.toString(),
+      runScripts: 'dangerously',
+      beforeParse(window) {
+        // Requêtes relatives de la page envoyées au vrai serveur, sauf pendant la « coupure Wi-Fi ».
+        Object.assign(window, {
+          fetch: (input: string, init?: RequestInit) => networkDown
+            ? Promise.reject(new TypeError('Failed to fetch'))
+            : fetch(new URL(input, pageUrl.origin), init),
+          EventSource: FakeEventSource
+        })
+      }
+    })
+    const document = dom.window.document
+    const buttons = () => [...document.querySelectorAll('button')]
+    const status = () => document.querySelector('#status')!.textContent
+    const open = { active: true, open: true, question: 'Votre choix ?', options: [{ id: 1, label: 'A' }, { id: 2, label: 'B' }] }
+    try {
+      await vi.waitFor(() => expect(buttons().map((button) => button.disabled)).toEqual([false, false]))
+      const events = FakeEventSource.last!
+
+      // Fermeture puis réouverture par la régie : un participant qui n'a pas voté peut de nouveau choisir.
+      events.push({ ...open, open: false })
+      expect(buttons().every((button) => button.disabled)).toBe(true)
+      expect(status()).toBe('Ce sondage est fermé.')
+      events.push(open)
+      expect(buttons().every((button) => !button.disabled)).toBe(true)
+      expect(status()).toBe('Choisissez une réponse.')
+
+      // Coupure réseau pendant l'envoi : message explicite et tous les choix de nouveau actifs.
+      networkDown = true
+      buttons()[0].click()
+      await vi.waitFor(() => expect(status()).toContain('Connexion perdue'))
+      expect(buttons().every((button) => !button.disabled)).toBe(true)
+      expect(getPollServerState().total).toBe(0)
+
+      networkDown = false
+      buttons()[1].click()
+      await vi.waitFor(() => expect(status()).toBe('Votre vote est enregistré. Merci !'))
+      expect(getPollServerState().options.map((option) => option.votes)).toEqual([0, 1])
+      // Après un vote, une réouverture ne réactive pas les choix.
+      events.push({ ...open, open: false })
+      events.push(open)
+      expect(buttons().every((button) => button.disabled)).toBe(true)
+      expect(status()).toBe('Votre vote est enregistré. Merci !')
+
+      // État final envoyé à l'arrêt : la page ne reste pas figée sur l'ancienne question.
+      events.push({ active: false, open: false })
+      expect(document.querySelector('#question')!.textContent).toBe('Sondage terminé')
+      expect(buttons()).toHaveLength(0)
+      expect(status()).toContain('Scannez le nouveau QR code')
+      expect(events.closed).toBe(true)
+    } finally {
+      dom.window.close()
+    }
   })
 })

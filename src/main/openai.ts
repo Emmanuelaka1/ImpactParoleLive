@@ -159,8 +159,9 @@ export async function enhanceTtsText(req: AiTtsEnhanceRequest): Promise<AiTtsEnh
     model: TEXT_MODEL,
     store: false,
     reasoning: { effort: 'low' },
-    // Le budget couvre raisonnement, JSON et texte réécrit : il suit la longueur de la source.
-    max_output_tokens: Math.min(16_000, 1_500 + Math.ceil(sourceText.length / 2)),
+    // Le budget couvre raisonnement, JSON et texte réécrit : il suit la longueur de la source,
+    // sans descendre sous l'ancien budget fixe de 3 000 (un texte court garde sa marge de raisonnement).
+    max_output_tokens: Math.min(16_000, Math.max(3_000, 1_500 + Math.ceil(sourceText.length / 2))),
     instructions: [
       'Role: speech script editor for church announcements and narration.',
       'Goal: make the supplied text clearer, warmer, and easier for a text-to-speech voice to perform.',

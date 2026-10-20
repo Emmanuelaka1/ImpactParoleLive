@@ -52,6 +52,18 @@ function unique(values: string[]): string[] {
   return [...new Set(values.filter(Boolean))]
 }
 
+/**
+ * Supprime une sortie inexploitable. Après une annulation, execFile rend la main avant la fin
+ * du processus : un WAV encore verrouillé (Windows) ne doit pas masquer l'erreur d'origine.
+ */
+function discardOutput(path: string): void {
+  try {
+    rmSync(path, { force: true })
+  } catch (error) {
+    console.warn('[tts] sortie locale non supprimée :', path, error)
+  }
+}
+
 /** Environnement des processus Python : celui de l'application, sans les clés API cloud. */
 export function workerEnv(base: NodeJS.ProcessEnv, extra: Record<string, string> = {}): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {}
@@ -239,7 +251,7 @@ async function runLocalWorker(
     })
   } catch (caught) {
     // Un fichier partiel ne doit pas rester dans generated-speech sans entrée en base.
-    rmSync(input.outputPath, { force: true })
+    discardOutput(input.outputPath)
     const error = caught as Error & { stderr?: string; killed?: boolean; code?: unknown }
     // Annulation et dépassement de maxBuffer mettent aussi `killed` à vrai : on les teste avant.
     if (error.name === 'AbortError') throw new Error('Génération locale annulée.')
@@ -256,7 +268,7 @@ async function runLocalWorker(
   }
 
   if (!existsSync(input.outputPath) || statSync(input.outputPath).size <= 44) {
-    rmSync(input.outputPath, { force: true })
+    discardOutput(input.outputPath)
     throw new Error("Chatterbox n'a produit aucun fichier audio exploitable.")
   }
   return {

@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
@@ -252,5 +252,19 @@ describe('Text to Speech local — processus Python', () => {
     })
     await expect(generateLocalTtsSpeech(job)).rejects.toThrow('aucun fichier audio exploitable')
     expect(existsSync(job.outputPath)).toBe(false)
+  })
+
+  it('garde l\'erreur du worker quand la sortie ne peut pas être supprimée', async () => {
+    const job = input()
+    // Un dossier à la place du WAV fait échouer rmSync, comme un fichier encore verrouillé sous Windows.
+    mkdirSync(job.outputPath)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    execFileMock.mockImplementation((_file: string, _args: string[], _options: ExecOptions, callback: ExecCallback) => {
+      callback(Object.assign(new Error('Command failed'), { stderr: 'RuntimeError: CUDA out of memory' }))
+    })
+    await expect(generateLocalTtsSpeech(job)).rejects.toThrow('Chatterbox local : RuntimeError: CUDA out of memory')
+    expect(warn).toHaveBeenCalled()
+    expect(existsSync(job.requestPath)).toBe(false)
+    warn.mockRestore()
   })
 })

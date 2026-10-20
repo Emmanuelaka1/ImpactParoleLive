@@ -184,7 +184,8 @@ describe('transcription OpenAI', () => {
 
     await enhance('Court.')
     await enhance('x'.repeat(8_000))
-    expect(budgets[0]).toBeGreaterThanOrEqual(1_500)
+    // Un texte court garde au moins l'ancien budget fixe : pas de réponse tronquée nouvelle.
+    expect(budgets[0]).toBe(3_000)
     // 8 000 caractères (≈ 2 700 tokens réécrits) + JSON + raisonnement : au-delà des 3 000 d'origine.
     expect(budgets[1]).toBeGreaterThan(5_000)
     expect(budgets[1]).toBeLessThanOrEqual(16_000)
@@ -196,7 +197,7 @@ describe('transcription OpenAI', () => {
       .mockResolvedValueOnce(new Response(JSON.stringify({
         status: 'incomplete',
         incomplete_details: { reason: 'max_output_tokens' },
-        output: [{ type: 'message', content: [{ type: 'output_text', text: '{"enhancedText":"Bienvenue à tous, le cul' }] }]
+        output: [{ type: 'message', content: [{ type: 'output_text', text: '{"enhancedText":"Bienvenue à tous, nous comm' }] }]
       }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
       .mockResolvedValueOnce(new Response(JSON.stringify({
         status: 'incomplete',
