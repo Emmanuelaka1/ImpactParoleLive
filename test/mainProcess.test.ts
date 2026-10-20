@@ -238,6 +238,25 @@ describe('processus principal : écrans débranchés', () => {
     expect(projection.isVisible()).toBe(true)
   })
 
+  it('never falls back onto the pastor display, even when it comes back first', async () => {
+    await boot({ returnScreen: '3' })
+    const projection = only('projection')
+    const pastor = only('return')
+    expect(projection.bounds).toEqual(PROJECTOR.bounds)
+
+    removeDisplay(PROJECTOR)
+    removeDisplay(PASTOR)
+    addDisplay(PASTOR)
+    expect(pastor.bounds).toEqual(PASTOR.bounds)
+    expect(pastor.isVisible()).toBe(true)
+    // Sans écran de projection enregistré, l'écran pasteur n'est pas un repli : la projection attend.
+    expect(projection.isVisible()).toBe(false)
+
+    addDisplay(PROJECTOR)
+    expect(projection.bounds).toEqual(PROJECTOR.bounds)
+    expect(projection.isVisible()).toBe(true)
+  })
+
   it('shows a hidden projection again when the operator picks another screen', async () => {
     await boot({ projectionScreen: '2' })
     const projection = only('projection')
@@ -375,10 +394,12 @@ describe('processus principal : sauvegarde et restauration', () => {
     expect(db.stageBackup).toHaveBeenCalledWith('C:/Sauvegardes/culte.db')
     expect(fake.dialog.showMessageBox).toHaveBeenCalledWith(expect.objectContaining({ buttons: ['Annuler', 'Remplacer et redémarrer'], cancelId: 0 }))
     expect(db.installStagedBackup).toHaveBeenCalledWith('profil/impactparolelive.db.restauration')
+    const polls = await import('../src/main/pollServer')
     const order = [
       vi.mocked(db.stageBackup).mock.invocationCallOrder[0],
       fake.dialog.showMessageBox.mock.invocationCallOrder[0],
       vi.mocked(db.createSafetyBackup).mock.invocationCallOrder[0],
+      vi.mocked(polls.stopPollServer).mock.invocationCallOrder[0],
       vi.mocked(db.installStagedBackup).mock.invocationCallOrder[0],
       fake.app.relaunch.mock.invocationCallOrder[0],
       fake.app.exit.mock.invocationCallOrder[0]
@@ -406,5 +427,70 @@ describe('processus principal : sauvegarde et restauration', () => {
     for (const fn of [db.createSafetyBackup, db.installStagedBackup, fake.app.relaunch, fake.app.exit]) {
       expect(fn).not.toHaveBeenCalled()
     }
+  })
+
+  it('refuses a second restore while the first one is still choosing or confirming', async () => {
+    const db = await boot()
+    let choose: (value: { canceled: boolean; filePaths: string[] }) => void = () => {}
+    fake.dialog.showOpenDialog.mockReturnValueOnce(new Promise((resolve) => { choose = resolve }))
+    vi.mocked(db.stageBackup).mockReturnValue('profil/impactparolelive.db.restauration')
+    fake.dialog.showMessageBox.mockResolvedValue({ response: 0, checkboxChecked: false })
+
+    const first = invoke('backup:restore') as Promise<unknown>
+    // Double clic : la seconde demande ne doit ni ouvrir une autre boîte ni écraser le fichier préparé.
+    await expect(invoke('backup:restore')).resolves.toEqual({ ok: false, message: 'Une restauration est déjà en cours.' })
+    expect(fake.dialog.showOpenDialog).toHaveBeenCalledTimes(1)
+    choose({ canceled: false, filePaths: ['C:/Sauvegardes/culte.db'] })
+    await expect(first).resolves.toEqual({ ok: false, message: 'Restauration annulée.' })
+    expect(db.stageBackup).toHaveBeenCalledTimes(1)
+
+    // Une fois la première terminée (ici annulée), une nouvelle restauration est possible.
+    fake.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: true, filePaths: [] })
+    await expect(invoke('backup:restore')).resolves.toEqual({ ok: false, message: 'Restauration annulée.' })
+    expect(fake.dialog.showOpenDialog).toHaveBeenCalledTimes(2)
+  })
+
+  it('cancels before closing the base when the safety copy fails', async () => {
+    const db = await boot()
+    fake.dialog.showOpenDialog.mockResolvedValue({ canceled: false, filePaths: ['C:/Sauvegardes/culte.db'] })
+    vi.mocked(db.stageBackup).mockReturnValue('profil/impactparolelive.db.restauration')
+    fake.dialog.showMessageBox.mockResolvedValue({ response: 1, checkboxChecked: false })
+    vi.mocked(db.createSafetyBackup).mockImplementation(() => { throw new Error('disque plein') })
+
+    await expect(invoke('backup:restore')).resolves.toEqual({
+      ok: false,
+      message: 'Copie de sécurité impossible, restauration annulée : disque plein'
+    })
+    expect(db.discardStagedBackup).toHaveBeenCalledWith('profil/impactparolelive.db.restauration')
+    for (const fn of [db.installStagedBackup, fake.app.relaunch, fake.app.exit]) {
+      expect(fn).not.toHaveBeenCalled()
+    }
+  })
+
+  it('still restarts on the previous base when the replacement itself fails', async () => {
+    const db = await boot()
+    fake.dialog.showOpenDialog.mockResolvedValue({ canceled: false, filePaths: ['C:/Sauvegardes/culte.db'] })
+    vi.mocked(db.stageBackup).mockReturnValue('profil/impactparolelive.db.restauration')
+    fake.dialog.showMessageBox.mockResolvedValue({ response: 1, checkboxChecked: false })
+    // La connexion est déjà fermée : l'application ne peut plus continuer sans redémarrer.
+    vi.mocked(db.installStagedBackup).mockImplementation(() => { throw new Error('EPERM: operation not permitted, rename') })
+
+    await invoke('backup:restore')
+    expect(fake.dialog.showErrorBox).toHaveBeenCalledWith('Restauration impossible', expect.stringContaining('La base précédente est conservée.'))
+    expect(fake.app.relaunch).toHaveBeenCalled()
+    expect(fake.app.exit).toHaveBeenCalledWith(0)
+  })
+
+  it('does not relaunch in development, where the Vite server stops with Electron', async () => {
+    vi.stubEnv('ELECTRON_RENDERER_URL', 'http://localhost:5173')
+    const db = await boot()
+    fake.dialog.showOpenDialog.mockResolvedValue({ canceled: false, filePaths: ['C:/Sauvegardes/culte.db'] })
+    vi.mocked(db.stageBackup).mockReturnValue('profil/impactparolelive.db.restauration')
+    fake.dialog.showMessageBox.mockResolvedValue({ response: 1, checkboxChecked: false })
+
+    await invoke('backup:restore')
+    expect(db.installStagedBackup).toHaveBeenCalled()
+    expect(fake.app.relaunch).not.toHaveBeenCalled()
+    expect(fake.app.exit).toHaveBeenCalledWith(0)
   })
 })

@@ -328,6 +328,7 @@ function restoreConfiguredOutputWindows(): void {
   const primaryId = screen.getPrimaryDisplay().id
   const savedProjectionId = storedDisplayId(settings.projectionScreen)
   const savedProjection = displays.find((display) => display.id === savedProjectionId)
+  const savedReturnId = storedDisplayId(settings.returnScreen)
 
   if (!projectionWin || projectionWin.isDestroyed()) {
     createProjectionWindow(savedProjectionId)
@@ -336,15 +337,16 @@ function restoreConfiguredOutputWindows(): void {
     projectionDisplayId = savedProjection.id
   } else if (!savedProjection && projectionDisplayId === null) {
     // Projection masquée après le retrait de son écran, sans écran enregistré joignable :
-    // même repli qu'à la création, le premier écran secondaire s'il y en a un.
-    const fallback = displays.find((display) => display.id !== primaryId)
+    // premier écran secondaire, sauf celui du retour pasteur (sinon la projection le
+    // recouvrirait et, faute d'écran enregistré, n'en repartirait plus).
+    const fallback = displays.find((display) =>
+      display.id !== primaryId && display.id !== savedReturnId && display.id !== returnDisplayId)
     if (fallback) {
       moveOutputWindow(projectionWin, fallback, true)
       projectionDisplayId = fallback.id
     }
   }
 
-  const savedReturnId = storedDisplayId(settings.returnScreen)
   const savedReturn = displays.find((display) => display.id === savedReturnId)
   if (!savedReturn) return
   if (!returnWin || returnWin.isDestroyed()) {
@@ -684,7 +686,7 @@ function registerIpc(database: ReturnType<typeof initDb>): void {
     }
     return { ok: true, message: `Sauvegarde créée : ${res.filePath}` }
   })
-  ipcMain.handle('backup:restore', async (): Promise<ActionResult> => {
+  const restoreBackup = async (): Promise<ActionResult> => {
     const res = await dialog.showOpenDialog({ title: 'Restaurer une sauvegarde', properties: ['openFile'], filters: [{ name: 'Base', extensions: ['db'] }] })
     if (res.canceled || !res.filePaths[0]) return { ok: false, message: 'Restauration annulée.' }
     let staged: string
@@ -726,6 +728,18 @@ function registerIpc(database: ReturnType<typeof initDb>): void {
     if (!rendererUrl) app.relaunch()
     app.exit(0)
     return { ok: true, message: 'Sauvegarde restaurée, redémarrage…' }
+  }
+  // Une seule restauration à la fois : les boîtes de dialogue ne sont pas modales, et deux
+  // demandes (double clic) partageraient le même fichier préparé, au risque d'installer l'autre.
+  let restoring = false
+  ipcMain.handle('backup:restore', async (): Promise<ActionResult> => {
+    if (restoring) return { ok: false, message: 'Une restauration est déjà en cours.' }
+    restoring = true
+    try {
+      return await restoreBackup()
+    } finally {
+      restoring = false
+    }
   })
 
   ipcMain.handle('projection:show', (_e, payload: ProjectionPayload, options?: { preserveReturn?: boolean }) => {
