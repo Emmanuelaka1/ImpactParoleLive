@@ -24,6 +24,7 @@ import {
   deleteCurrentPollArchive,
   getPollServerState,
   pollExportContent,
+  reopenPollServerSession,
   resetPollVotes,
   startPollServer,
   stopPollServer
@@ -557,6 +558,7 @@ function registerIpc(database: ReturnType<typeof initDb>): void {
   )
   ipcMain.handle('polls:status', () => getPollServerState())
   ipcMain.handle('polls:close', () => closePollServerSession())
+  ipcMain.handle('polls:reopen', () => reopenPollServerSession())
   ipcMain.handle('polls:stop', async () => { await stopPollServer() })
   ipcMain.handle('polls:adjustVote', (_e, optionId: number, delta: number) => adjustPollVote(optionId, delta))
   ipcMain.handle('polls:reset', () => resetPollVotes())

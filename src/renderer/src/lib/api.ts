@@ -619,6 +619,13 @@ function createBrowserMock(): Api {
         MOCK_POLL_SERVER.open = false
         return structuredClone(MOCK_POLL_SERVER)
       },
+      reopen: async (): Promise<PollServerState> => {
+        if (MOCK_POLL_SERVER.active) {
+          MOCK_POLL_SERVER.open = true
+          MOCK_POLL_SERVER.archivePath = undefined
+        }
+        return structuredClone(MOCK_POLL_SERVER)
+      },
       stop: async (): Promise<void> => {
         MOCK_POLL_SERVER = {
           active: false,

@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   status: vi.fn(),
   start: vi.fn(),
   close: vi.fn(),
+  reopen: vi.fn(),
   stop: vi.fn(),
   adjustVote: vi.fn(),
   reset: vi.fn(),
@@ -28,6 +29,7 @@ vi.mock('@/lib/api', () => ({
       status: mocks.status,
       start: mocks.start,
       close: mocks.close,
+      reopen: mocks.reopen,
       stop: mocks.stop,
       adjustVote: mocks.adjustVote,
       reset: mocks.reset,
@@ -105,6 +107,11 @@ describe('SondagesScreen', () => {
     })
     mocks.close.mockImplementation(async () => {
       const next = activeState({ open: false, archivePath: 'C:\\archives\\sondage.json' })
+      mocks.status.mockResolvedValue(next)
+      return next
+    })
+    mocks.reopen.mockImplementation(async () => {
+      const next = activeState({ open: true, archivePath: undefined })
       mocks.status.mockResolvedValue(next)
       return next
     })
@@ -254,6 +261,21 @@ describe('SondagesScreen', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Supprimer l’archive' }))
     await waitFor(() => expect(mocks.deleteArchive).toHaveBeenCalled())
     expect(await screen.findByText('Archive supprimée.')).toBeInTheDocument()
+  })
+
+  it('rouvre la même session après une fermeture au lieu d\'en démarrer une nouvelle', async () => {
+    render(<SondagesScreen stage={stage()} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Ouvrir' }))
+    await screen.findByAltText('QR code du lien de vote')
+    fireEvent.click(screen.getByRole('button', { name: 'Fermer' }))
+    await waitFor(() => expect(mocks.close).toHaveBeenCalled())
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Rouvrir le vote' }))
+    await waitFor(() => expect(mocks.reopen).toHaveBeenCalledTimes(1))
+    expect(mocks.start).toHaveBeenCalledTimes(1)
+    expect(await screen.findByText(/Collecte rouverte/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Fermer' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Ouvrir' })).not.toBeInTheDocument()
   })
 
   it('ignore une restauration tardive quand un nouveau sondage a déjà été ouvert', async () => {

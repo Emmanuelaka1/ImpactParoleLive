@@ -159,6 +159,7 @@ const api = {
     start: (request: PollServerStartRequest): Promise<PollServerState> => ipcRenderer.invoke('polls:start', request),
     status: (): Promise<PollServerState> => ipcRenderer.invoke('polls:status'),
     close: (): Promise<PollServerState> => ipcRenderer.invoke('polls:close'),
+    reopen: (): Promise<PollServerState> => ipcRenderer.invoke('polls:reopen'),
     stop: (): Promise<void> => ipcRenderer.invoke('polls:stop'),
     adjustVote: (optionId: number, delta: number): Promise<PollServerState> =>
       ipcRenderer.invoke('polls:adjustVote', optionId, delta),
