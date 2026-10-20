@@ -42,7 +42,10 @@ describe('packaging', () => {
   it('réserve les dependencies au main et au preload : le renderer est déjà bundlé par Vite', () => {
     const runtime = packageImports(['src/main', 'src/preload', 'src/shared'].flatMap((dir) => sourcesOf(dir, /\.ts$/)))
     for (const name of Object.keys(pkg.dependencies ?? {})) expect(runtime, name).toContain(name)
-    for (const name of ['@tabler/icons-webfont', '@fontsource-variable/archivo', 'qrcode']) {
+    // Sens inverse : un paquet chargé par le main ou le preload (hors electron, fourni par le
+    // runtime) doit rester dans dependencies, seules externalisées et emballées dans app.asar.
+    for (const name of runtime) if (name !== 'electron') expect(pkg.dependencies ?? {}, name).toHaveProperty([name])
+    for (const name of ['@tabler/icons-webfont', '@fontsource-variable/archivo', '@fontsource-variable/jetbrains-mono', 'qrcode']) {
       expect(pkg.dependencies ?? {}).not.toHaveProperty(name)
     }
     // Les fonds par défaut sont livrés par extraResources, pas recopiés depuis public/ dans app.asar.
