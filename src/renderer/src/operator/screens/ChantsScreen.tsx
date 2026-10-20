@@ -127,6 +127,7 @@ export default function ChantsScreen({ stage }: { stage: Stage }): JSX.Element {
       return list
     } catch {
       if (request === listRequest.current) setListError(t('songs.listError'))
+      return undefined
     } finally {
       if (request === listRequest.current) setLoading(false)
     }

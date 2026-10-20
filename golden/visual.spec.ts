@@ -14,7 +14,7 @@ async function openStablePage(page: Page, path = '/'): Promise<void> {
           super(...((args.length ? args : [fixedNow]) as ConstructorParameters<typeof Date>))
         }
 
-        static now(): number {
+        static override now(): number {
           return fixedNow
         }
       }
