@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
 import { createRequire } from 'node:module'
@@ -18,7 +18,24 @@ vi.mock('node:sqlite', async () => {
   return createRequire(import.meta.url)('node:sqlite')
 })
 
-import { importBible, initDb, listBooks, searchReference, searchVerses } from '../src/main/db'
+import {
+  closeDb,
+  compareVerses,
+  createBackup,
+  createSafetyBackup,
+  discardStagedBackup,
+  getSettingsView,
+  importBible,
+  initDb,
+  installStagedBackup,
+  listBooks,
+  listSongs,
+  saveSettings,
+  searchReference,
+  searchVerses,
+  stageBackup,
+  validateBackup
+} from '../src/main/db'
 import { BUNDLED_BIBLE_CODES } from '../src/shared/bibleCatalog'
 const { DatabaseSync: NativeDatabase } = createRequire(import.meta.url)('node:sqlite') as typeof import('node:sqlite')
 
@@ -31,10 +48,12 @@ describe('database startup', () => {
   }))
 
   const reopen = (): DatabaseSync => {
-    database?.close()
+    // A restore closes the connection itself.
+    if (database?.isOpen) database.close()
     database = initDb()
     return database
   }
+  const livePath = (): string => join(paths.profile, 'impactparolelive.db')
 
   const matching = (db: DatabaseSync, text: string): number =>
     (db.prepare('SELECT COUNT(*) AS count FROM bible_verses_fts WHERE bible_verses_fts MATCH ?').get(text) as { count: number }).count
@@ -61,8 +80,9 @@ describe('database startup', () => {
   })
 
   afterEach(() => {
-    database?.close()
+    if (database?.isOpen) database.close()
     database = undefined
+    closeDb()
     vi.restoreAllMocks()
     vi.unstubAllEnvs()
     // Only the test's own mkdtemp directory is eligible for cleanup.
@@ -233,5 +253,145 @@ describe('database startup', () => {
     expect(matching(db, 'motutilisateurannule')).toBe(0)
     expect(matching(db, 'amour')).toBe(1000)
     expectHealthyIndex(db)
+  })
+
+  it('reports the original error when SQLite already rolled the transaction back by itself', () => {
+    const db = reopen()
+    const originalExec = NativeDatabase.prototype.exec
+    vi.spyOn(NativeDatabase.prototype, 'exec').mockImplementation(function (this: DatabaseSync, sql: string) {
+      // SQLITE_FULL / IOERR / BUSY: SQLite aborts the transaction before COMMIT reports it.
+      if (sql === 'COMMIT') { originalExec.call(this, 'ROLLBACK'); throw new Error('Disque plein simulé') }
+      return originalExec.call(this, sql)
+    })
+    expect(() => importBible('LSG', verses.slice(0, 3))).toThrow('Disque plein simulé')
+    vi.restoreAllMocks()
+    expect(db.prepare('SELECT COUNT(*) AS count FROM bible_verses').get()).toEqual({ count: 1000 })
+  })
+
+  it('installs schema and seed atomically, then repairs a missing settings row', () => {
+    const seed = readFileSync(resolve('db', 'seed_v1.sql'), 'utf8')
+    const originalExec = NativeDatabase.prototype.exec
+    vi.spyOn(NativeDatabase.prototype, 'exec').mockImplementation(function (this: DatabaseSync, sql: string) {
+      if (sql === seed) throw new Error('Premier lancement interrompu')
+      return originalExec.call(this, sql)
+    })
+    expect(() => reopen()).toThrow('Premier lancement interrompu')
+    closeDb()
+    vi.restoreAllMocks()
+
+    // The interrupted launch left no half-installed schema: the next one installs everything.
+    const db = reopen()
+    expect(db.prepare('SELECT COUNT(*) AS count FROM canonical_books').get()).toEqual({ count: 66 })
+    expect(db.prepare('SELECT COUNT(*) AS count FROM app_settings').get()).toEqual({ count: 1 })
+    expect(searchReference('Jean 3:16')).toHaveLength(1)
+
+    db.prepare('DELETE FROM app_settings').run()
+    reopen()
+    expect(saveSettings({ verseLineBreak: true }).verseLineBreak).toBe(true)
+    expect(getSettingsView().verseLineBreak).toBe(true)
+  })
+
+  it('finds songs whatever accents, case or punctuation the query and the lyrics contain', () => {
+    const db = reopen()
+    const insertSong = db.prepare('INSERT INTO songs (title) VALUES (?)')
+    const insertSection = db.prepare("INSERT INTO song_sections (song_id, section_type, section_order, lyrics) VALUES (?, 'couplet', ?, ?)")
+    const songs: [string, string[]][] = [
+      ['À toi la gloire', ['Ô Ressuscité, à toi la victoire']],
+      ['Éternel, tu es bon', ['Ta fidélité\nest grande']],
+      ['Dieu, tu es saint', ['Saint, saint, saint', 'Saint est le Seigneur']]
+    ]
+    for (const [title, sections] of songs) {
+      const id = Number(insertSong.run(title).lastInsertRowid)
+      sections.forEach((lyrics, order) => insertSection.run(id, order, lyrics))
+    }
+    const titles = (query: string): string[] => listSongs(query).map((song) => song.title)
+    expect(titles('à toi')).toEqual(['À toi la gloire'])
+    expect(titles('A TOI')).toEqual(['À toi la gloire'])
+    expect(titles('éternel')).toEqual(['Éternel, tu es bon'])
+    expect(titles('eternel')).toEqual(['Éternel, tu es bon'])
+    expect(titles('Dieu, tu')).toEqual(['Dieu, tu es saint'])
+    expect(titles('ressuscite')).toEqual(['À toi la gloire'])
+    // Lyrics are matched across line breaks, and a song matching twice is listed once.
+    expect(titles('fidelite est')).toEqual(['Éternel, tu es bon'])
+    expect(titles('saint')).toEqual(['Dieu, tu es saint'])
+    expect(titles('introuvable')).toEqual([])
+    expect(titles('  ')).toHaveLength(3)
+  })
+
+  it('compares a verse with the same reference grammar as the search, including "3v16"', () => {
+    reopen()
+    for (const query of ['Jean 3:16', 'Jean 3v16', 'Jean 3 v 16', 'jean 3V16']) {
+      expect(compareVerses(query).map((comparison) => comparison.reference), query).toEqual(['Jean 3:16'])
+      expect(searchReference(query).map((verse) => verse.reference), query).toEqual(['Jean 3:16'])
+    }
+    expect(compareVerses('Jean 3v16-17').map((comparison) => comparison.reference)).toEqual(['Jean 3:16', 'Jean 3:17'])
+    expect(compareVerses('Jean 3')[0]?.reference).toBe('Jean 3:1')
+    expect(compareVerses('Jean 3v16')[0]?.rows).toEqual([{ versionCode: 'LSG', language: 'fr', text: verses[65].text }])
+  })
+
+  it('backs up then restores through a closed connection, so no page of the old WAL reaches the restored base', () => {
+    const db = reopen()
+    db.prepare("INSERT INTO songs (title) VALUES ('Chant sauvegardé')").run()
+    const backup = join(root, 'sauvegarde.db')
+    writeFileSync(backup, 'ancien fichier confirmé pour écrasement')
+    createBackup(backup)
+    validateBackup(backup)
+    expect(() => createBackup(livePath())).toThrow('en cours d’utilisation')
+
+    // Writes after the backup live in the WAL of the open connection.
+    db.prepare("INSERT INTO songs (title) VALUES ('Chant postérieur')").run()
+    const chosen = readFileSync(backup)
+    const staged = stageBackup(backup)
+    expect(readFileSync(backup).equals(chosen)).toBe(true)
+    expect(readdirSync(root).filter((name) => name.startsWith('sauvegarde.db'))).toEqual(['sauvegarde.db'])
+    const safety = createSafetyBackup(new Date('2026-10-20T09:30:00.000Z'))
+    expect(safety).toBe(join(paths.profile, 'impactparolelive.avant-restauration-2026-10-20T09-30-00-000Z.db'))
+
+    installStagedBackup(staged)
+    expect(db.isOpen).toBe(false)
+    expect(existsSync(staged)).toBe(false)
+    const restored = reopen()
+    expect(restored.prepare('PRAGMA integrity_check').get()).toEqual({ integrity_check: 'ok' })
+    expect(listSongs('chant').map((song) => song.title)).toEqual(['Chant sauvegardé'])
+    expectHealthyIndex(restored)
+    expect(searchVerses('amour')).toHaveLength(24)
+
+    // The safety copy keeps everything written before the restore.
+    const previous = new NativeDatabase(safety, { readOnly: true })
+    try {
+      expect(previous.prepare("SELECT title FROM songs WHERE title LIKE 'Chant%' ORDER BY title").all())
+        .toEqual([{ title: 'Chant postérieur' }, { title: 'Chant sauvegardé' }])
+    } finally {
+      previous.close()
+    }
+  })
+
+  it('accepts an older WAL-format backup and rejects other files without touching the live base', () => {
+    const db = reopen()
+    db.exec('PRAGMA wal_checkpoint(TRUNCATE)')
+    const legacy = join(root, 'ancienne.db')
+    copyFileSync(livePath(), legacy)
+    discardStagedBackup(stageBackup(legacy))
+    expect(readdirSync(root).filter((name) => name.startsWith('ancienne.db'))).toEqual(['ancienne.db'])
+
+    const text = join(root, 'texte.db')
+    writeFileSync(text, 'ceci n’est pas une base de données SQLite')
+    expect(() => stageBackup(text)).toThrow('pas une base SQLite')
+    const foreign = join(root, 'etrangere.db')
+    const other = new NativeDatabase(foreign)
+    other.exec('CREATE TABLE notes (id INTEGER PRIMARY KEY)')
+    other.close()
+    expect(() => stageBackup(foreign)).toThrow('pas une sauvegarde ImpactParoleLive')
+    const damaged = join(root, 'endommagee.db')
+    createBackup(damaged)
+    const bytes = readFileSync(damaged)
+    bytes.fill(0xa5, 4096 * 2, 4096 * 4)
+    writeFileSync(damaged, bytes)
+    expect(() => stageBackup(damaged)).toThrow()
+    expect(() => stageBackup(livePath())).toThrow('en cours d’utilisation')
+
+    expect(readdirSync(paths.profile).filter((name) => name.includes('restauration'))).toEqual([])
+    expect(db.isOpen).toBe(true)
+    expect(searchReference('Jean 3:16')).toHaveLength(1)
   })
 })

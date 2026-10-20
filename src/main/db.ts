@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import { app } from 'electron'
-import { join } from 'path'
-import { existsSync, mkdirSync, readFileSync } from 'fs'
+import { dirname, join, resolve } from 'path'
+import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmSync } from 'fs'
 import { gunzipSync } from 'zlib'
 import { parseVerseSpec } from './refs'
 import { createDerouleRepository } from './derouleRepository'
@@ -77,7 +77,9 @@ function txn<T>(fn: () => T): T {
     db.exec('COMMIT')
     return r
   } catch (e) {
-    db.exec('ROLLBACK')
+    // SQLite annule déjà seul la transaction sur FULL/IOERR/BUSY : un second
+    // ROLLBACK lèverait « no transaction is active » et masquerait l'erreur d'origine.
+    if (db.isTransaction) db.exec('ROLLBACK')
     throw e
   }
 }
@@ -94,17 +96,27 @@ export function initDb(): DatabaseSync {
   db = new DatabaseSync(dbFile)
   db.exec('PRAGMA journal_mode = WAL')
   db.exec('PRAGMA foreign_keys = ON')
+  // Une seconde instance ou un outil externe peut tenir un verrou d'écriture
+  // pendant l'import initial : attendre plutôt qu'échouer aussitôt en SQLITE_BUSY.
+  db.exec('PRAGMA busy_timeout = 5000')
+  // Recherche insensible aux accents et à la ponctuation (lower() de SQLite ne traite que l'ASCII).
+  db.function('ipl_norm', { deterministic: true }, (value) => (typeof value === 'string' ? normalize(value) : ''))
 
   const installed = db
     .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='bible_versions'")
     .get()
   if (!installed) {
-    db.exec(readFileSync(resourcePath('db/schema_v1.sql'), 'utf8'))
-    db.exec(readFileSync(resourcePath('db/seed_v1.sql'), 'utf8'))
-    for (const dev of ['db/seed_dev_verses.sql', 'db/seed_dev_songs.sql']) {
-      const p = resourcePath(dev)
-      if (existsSync(p)) db.exec(readFileSync(p, 'utf8'))
-    }
+    // Installation atomique : un premier lancement interrompu ne laisse pas une
+    // base « installée » (table bible_versions présente) avec un seed incomplet.
+    // Le WAL est déjà actif : les PRAGMA des scripts sont alors sans effet ici.
+    txn(() => {
+      db.exec(readFileSync(resourcePath('db/schema_v1.sql'), 'utf8'))
+      db.exec(readFileSync(resourcePath('db/seed_v1.sql'), 'utf8'))
+      for (const dev of ['db/seed_dev_verses.sql', 'db/seed_dev_songs.sql']) {
+        const p = resourcePath(dev)
+        if (existsSync(p)) db.exec(readFileSync(p, 'utf8'))
+      }
+    })
   }
   migrate()
   posterStore = createPosterStore(db)
@@ -182,6 +194,8 @@ function migrate(): void {
   if (!ttsCols.some((c) => c.name === 'provider')) {
     db.exec("ALTER TABLE tts_generations ADD COLUMN provider TEXT NOT NULL DEFAULT 'elevenlabs' CHECK (provider IN ('local','elevenlabs'))")
   }
+  // saveSettings fait un UPDATE … WHERE id=1 : sans cette ligne, aucun paramètre ne serait conservé.
+  db.exec('INSERT OR IGNORE INTO app_settings (id) VALUES (1)')
 }
 
 /** Versions du domaine public livrées avec l'application (cf. dossier `bibles/`). */
@@ -575,17 +589,33 @@ function findReferenceBook(versionId: number, normalizedBookQuery: string): Refe
   return rows.find((row) => bibleBookMatchesReference(row, normalizedBookQuery))
 }
 
-/** Détecte une référence : "Jean 3:16", "Jean 3", "1 Jean 2:5", "Jean 3:17-19", "Jean 3:16;18;20". */
-function parseReference(query: string, versionId: number): VerseResult[] | null {
+interface ReferenceQuery {
+  /** Livre normalisé (minuscules, sans accents ni ponctuation). */
+  book: string
+  chapter: number
+  /** null = aucun verset précisé. */
+  verses: number[] | null
+}
+
+/**
+ * Grammaire unique des références, partagée par la recherche et la comparaison :
+ * "Jean 3:16", "Jean 3", "1 Jean 2:5", "Jean 3:17-19", "Jean 3:16;18;20", "Jean 3v16", "Psaume 23 v 1-3".
+ */
+function parseReferenceQuery(query: string): ReferenceQuery | null {
   const trimmed = query.trim()
   if (trimmed.length > 90) return null
   const m = trimmed.match(/^\s*((?:[1-3]\s?)?[\p{L}].*?)\s+(\d+)(?:\s*(?:[:.]|v)\s*([\d;,\s–-]+))?\s*$/iu)
   if (!m) return null
-  const bookTok = normalize(m[1])
-  const chapter = Number(m[2])
-  const verses = m[3] ? parseVerseSpec(m[3]) : null
+  return { book: normalize(m[1]), chapter: Number(m[2]), verses: m[3] ? parseVerseSpec(m[3]) : null }
+}
 
-  const book = findReferenceBook(versionId, bookTok)
+/** Détecte une référence : "Jean 3:16", "Jean 3", "1 Jean 2:5", "Jean 3:17-19", "Jean 3:16;18;20". */
+function parseReference(query: string, versionId: number): VerseResult[] | null {
+  const ref = parseReferenceQuery(query)
+  if (!ref) return null
+  const { chapter, verses } = ref
+
+  const book = findReferenceBook(versionId, ref.book)
   if (!book) return null
 
   let sql =
@@ -660,14 +690,12 @@ export function listChapterVerses(versionId: number, bookId: number, chapter: nu
  */
 export function compareVerses(query: string): VerseComparison[] {
   const vId = defaultVersionId()
-  const m = query.trim().match(/^\s*((?:[1-3]\s?)?[\p{L}].*?)\s+(\d+)(?:\s*[:.]\s*([\d;,\s–-]+))?\s*$/u)
-  if (!m) return []
-  const bookTok = normalize(m[1])
-  const chapter = Number(m[2])
-  const parsed = m[3] ? parseVerseSpec(m[3]) : []
-  const verses = parsed.length ? parsed : [1] // chapitre sans verset → 1er verset par défaut
+  const ref = parseReferenceQuery(query)
+  if (!ref) return []
+  const { chapter } = ref
+  const verses = ref.verses?.length ? ref.verses : [1] // chapitre sans verset → 1er verset par défaut
 
-  const book = findReferenceBook(vId, bookTok)
+  const book = findReferenceBook(vId, ref.book)
   if (!book) return []
 
   const rows = db
@@ -752,12 +780,14 @@ export function listSongs(query?: string): Song[] {
       .prepare('SELECT id, title, author, language, ccli_number AS ccli FROM songs ORDER BY title')
       .all() as unknown as Song[]
   }
+  // Requête et textes passent par la même normalisation (accents, casse, ponctuation).
   const like = `%${normalize(q)}%`
   return db
     .prepare(
-      `SELECT DISTINCT s.id, s.title, s.author, s.language, s.ccli_number AS ccli
-       FROM songs s LEFT JOIN song_sections ss ON ss.song_id = s.id
-       WHERE lower(s.title) LIKE ? OR lower(ss.lyrics) LIKE ?
+      `SELECT s.id, s.title, s.author, s.language, s.ccli_number AS ccli
+       FROM songs s
+       WHERE ipl_norm(s.title) LIKE ?
+          OR EXISTS (SELECT 1 FROM song_sections ss WHERE ss.song_id = s.id AND ipl_norm(ss.lyrics) LIKE ?)
        ORDER BY s.title`
     )
     .all(like, like) as unknown as Song[]
@@ -1365,9 +1395,96 @@ export function saveSettings(patch: Partial<AppSettingsView>): AppSettingsView {
   return getSettingsView()
 }
 
-/** Force l'écriture du WAL avant une copie de sauvegarde du fichier. */
-export function checkpoint(): void {
-  db.exec('PRAGMA wal_checkpoint(TRUNCATE)')
+const SQLITE_HEADER = 'SQLite format 3\0'
+
+/** Supprime un fichier SQLite et ses fichiers annexes du journal WAL. */
+function removeDbFiles(file: string): void {
+  for (const suffix of ['', '-wal', '-shm']) rmSync(`${file}${suffix}`, { force: true })
+}
+
+/** Sauvegarde cohérente et compacte de la base ouverte (VACUUM INTO : un seul fichier, sans WAL). */
+export function createBackup(dest: string): void {
+  if (resolve(dest).toLowerCase() === resolve(dbFile).toLowerCase()) {
+    throw new Error('Choisissez un autre fichier que la base en cours d’utilisation.')
+  }
+  // VACUUM INTO refuse une cible non vide ; la boîte d'enregistrement a déjà confirmé l'écrasement.
+  rmSync(dest, { force: true })
+  db.prepare('VACUUM INTO ?').run(dest)
+}
+
+/** Copie de sécurité de la base courante, conservée dans le dossier des données avant une restauration. */
+export function createSafetyBackup(now = new Date()): string {
+  const stamp = now.toISOString().replace(/[:.]/g, '-')
+  const file = join(dirname(dbFile), `impactparolelive.avant-restauration-${stamp}.db`)
+  createBackup(file)
+  return file
+}
+
+/** Vérifie, en lecture seule, qu'un fichier est une base ImpactParoleLive saine ; lève une erreur explicite sinon. */
+export function validateBackup(file: string): void {
+  const header = Buffer.alloc(SQLITE_HEADER.length)
+  const fd = openSync(file, 'r')
+  try {
+    readSync(fd, header, 0, header.length, 0)
+  } finally {
+    closeSync(fd)
+  }
+  if (header.toString('latin1') !== SQLITE_HEADER) throw new Error('Ce fichier n’est pas une base SQLite.')
+  const candidate = new DatabaseSync(file, { readOnly: true })
+  try {
+    const check = candidate.prepare('PRAGMA quick_check').all() as { quick_check: string }[]
+    if (check.length !== 1 || check[0].quick_check !== 'ok') throw new Error('La sauvegarde est endommagée.')
+    const tables = candidate
+      .prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN ('bible_versions', 'app_settings')")
+      .get() as { n: number }
+    if (tables.n !== 2) throw new Error('Ce fichier n’est pas une sauvegarde ImpactParoleLive.')
+  } finally {
+    candidate.close()
+  }
+}
+
+/**
+ * Prépare une restauration : copie la sauvegarde à côté de la base puis valide cette copie.
+ * Le fichier choisi par l'utilisateur n'est ni modifié ni accompagné de fichiers -wal/-shm.
+ */
+export function stageBackup(source: string): string {
+  if (resolve(source).toLowerCase() === resolve(dbFile).toLowerCase()) {
+    throw new Error('Ce fichier est la base en cours d’utilisation.')
+  }
+  const staged = `${dbFile}.restauration`
+  removeDbFiles(staged)
+  try {
+    copyFileSync(source, staged)
+    validateBackup(staged)
+  } catch (e) {
+    removeDbFiles(staged)
+    throw e
+  }
+  // Une sauvegarde au format WAL ouverte en lecture seule laisse des fichiers annexes vides.
+  for (const suffix of ['-wal', '-shm']) rmSync(`${staged}${suffix}`, { force: true })
+  return staged
+}
+
+/** Abandonne une restauration préparée (annulation par l'utilisateur). */
+export function discardStagedBackup(staged: string): void {
+  removeDbFiles(staged)
+}
+
+/** Ferme la connexion : la fermeture fait le checkpoint final et retire le fichier -wal. */
+export function closeDb(): void {
+  if (db?.isOpen) db.close()
+}
+
+/**
+ * Remplace la base par une sauvegarde préparée par `stageBackup`. La connexion est fermée
+ * AVANT la copie : aucune page du WAL de l'ancienne base ne peut être réinjectée dans la
+ * base restaurée. L'appelant doit ensuite relancer l'application (plus aucune requête possible).
+ */
+export function installStagedBackup(staged: string): void {
+  closeDb()
+  for (const suffix of ['-wal', '-shm']) rmSync(`${dbFile}${suffix}`, { force: true })
+  // Renommage sur le même volume : jamais de base à moitié copiée en cas d'échec.
+  renameSync(staged, dbFile)
 }
 
 export function getCurrentService(): CurrentService {

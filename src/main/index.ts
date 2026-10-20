@@ -86,8 +86,11 @@ import {
   removeCountdownPreset,
   getCurrentService,
   importBible,
-  checkpoint,
-  getDbPath,
+  createBackup,
+  createSafetyBackup,
+  stageBackup,
+  discardStagedBackup,
+  installStagedBackup,
   type ImportVerse
 } from './db'
 import type {
@@ -594,17 +597,57 @@ function registerIpc(database: ReturnType<typeof initDb>): void {
   ipcMain.handle('service:current', () => getCurrentService())
 
   ipcMain.handle('backup:create', async (): Promise<ActionResult> => {
-    const res = await dialog.showSaveDialog({ title: 'Sauvegarder les données', defaultPath: 'impactparolelive-backup.db' })
+    const res = await dialog.showSaveDialog({ title: 'Sauvegarder les données', defaultPath: 'impactparolelive-backup.db', filters: [{ name: 'Base', extensions: ['db'] }] })
     if (res.canceled || !res.filePath) return { ok: false, message: 'Sauvegarde annulée.' }
-    checkpoint()
-    copyFileSync(getDbPath(), res.filePath)
+    try {
+      createBackup(res.filePath)
+    } catch (e) {
+      return { ok: false, message: `Échec de la sauvegarde : ${(e as Error).message}` }
+    }
     return { ok: true, message: `Sauvegarde créée : ${res.filePath}` }
   })
   ipcMain.handle('backup:restore', async (): Promise<ActionResult> => {
     const res = await dialog.showOpenDialog({ title: 'Restaurer une sauvegarde', properties: ['openFile'], filters: [{ name: 'Base', extensions: ['db'] }] })
     if (res.canceled || !res.filePaths[0]) return { ok: false, message: 'Restauration annulée.' }
-    copyFileSync(res.filePaths[0], getDbPath())
-    return { ok: true, message: 'Sauvegarde restaurée. Redémarrez l\'application pour l\'appliquer.' }
+    let staged: string
+    try {
+      staged = stageBackup(res.filePaths[0])
+    } catch (e) {
+      return { ok: false, message: `Restauration impossible : ${(e as Error).message}` }
+    }
+    const confirm = await dialog.showMessageBox({
+      type: 'warning',
+      title: 'Restaurer une sauvegarde',
+      message: 'Remplacer toutes les données actuelles par cette sauvegarde ?',
+      detail: 'Une copie de sécurité de la base actuelle sera conservée dans le dossier des données. L’application redémarrera ensuite.',
+      buttons: ['Annuler', 'Remplacer et redémarrer'],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true
+    })
+    if (confirm.response !== 1) {
+      discardStagedBackup(staged)
+      return { ok: false, message: 'Restauration annulée.' }
+    }
+    try {
+      createSafetyBackup()
+    } catch (e) {
+      discardStagedBackup(staged)
+      return { ok: false, message: `Copie de sécurité impossible, restauration annulée : ${(e as Error).message}` }
+    }
+    // Tout ce qui suit est synchrone : aucun autre handler IPC ne peut toucher la base fermée.
+    // Les résultats du sondage en cours sont archivés comme à une fermeture normale.
+    void stopPollServer()
+    void stopBroadcastServer()
+    try {
+      installStagedBackup(staged)
+    } catch (e) {
+      dialog.showErrorBox('Restauration impossible', `${(e as Error).message}\nLa base précédente est conservée.`)
+    }
+    // En dev, le serveur Vite s'arrête avec Electron : une relance n'afficherait qu'une page vide.
+    if (!rendererUrl) app.relaunch()
+    app.exit(0)
+    return { ok: true, message: 'Sauvegarde restaurée, redémarrage…' }
   })
 
   ipcMain.handle('projection:show', (_e, payload: ProjectionPayload, options?: { preserveReturn?: boolean }) => {
