@@ -853,4 +853,27 @@ describe('BibleScreen — robustesse et clavier', () => {
     expect(screen.queryByRole('menu')).not.toBeInTheDocument()
     expect(main).toHaveFocus()
   })
+
+  it('n’applique « Parcourir le chapitre » qu’une fois : revenir ensuite en Parcourir ne rejoue pas la cible', async () => {
+    bibleSearch.mockResolvedValue([keywordVerse('Jean 3:16', 96, 'Résultat fort')])
+    render(<BibleScreen stage={fakeStage()} />)
+    await flush()
+    fireEvent.click(screen.getByRole('button', { name: /mots-clés/i }))
+    fireEvent.change(searchInput(), { target: { value: 'car Dieu tant' } })
+    await act(async () => { await vi.advanceTimersByTimeAsync(500) })
+
+    fireEvent.contextMenu(screen.getByRole('listitem', { name: 'Jean 3:16 · score 96%' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Parcourir le chapitre' }))
+    await settle()
+    expect(bibleChapterVerses).toHaveBeenCalledTimes(1)
+    expect(bibleChapterVerses).toHaveBeenLastCalledWith(1, 43, 3)
+    expect(screen.getByRole('option', { name: '16' })).toHaveAttribute('aria-selected', 'true')
+
+    // Le navigateur est démonté puis remonté : la cible consommée ne doit pas le ramener sur Jean 3.
+    fireEvent.click(screen.getByRole('button', { name: /^recherche$/i }))
+    fireEvent.click(screen.getByRole('button', { name: /^parcourir$/i }))
+    await settle()
+    expect(screen.getByRole('button', { name: 'Jean', exact: true })).toHaveAttribute('aria-pressed', 'false')
+    expect(bibleChapterVerses).toHaveBeenCalledTimes(1)
+  })
 })
