@@ -11,13 +11,15 @@ import { DEFAULT_EMPHASIS_COLOR, emphasisSet } from '@/lib/emphasis'
 import { TimerProvider } from '@/lib/timer'
 import { useLivePollProjection } from '@/lib/useLivePollProjection'
 import { backgroundFromSettings } from '@/lib/backgrounds'
-import type { AppSettingsView, ProjectionBackground, VerseLine, ProjectionPayload } from '@shared/types'
+import { projectionBackgroundBus, returnBackgroundBus, setProjectionBackground, setReturnBackground } from '@/lib/outputBackgrounds'
+import type { AppSettingsView, DerouleItem, MediaItem, ProjectionBackground, VerseLine, ProjectionPayload } from '@shared/types'
 import { slideFromPayload, type Slide, type Stage, type SongNavigator } from './stage'
 import BibleScreen from './screens/BibleScreen'
-import { deferredScreen } from './DeferredScreen'
+import { deferredScreen, ScreenBoundary } from './DeferredScreen'
 import OutputSelector from './OutputSelector'
 import { ProjectionMonitorFrame, ReturnPreview, SlideBox, slideContent } from './monitors'
 import { NAV_WIDTH_EXPANDED_MIN, NAV_WIDTH_MAX, useNavLayout } from './useNavLayout'
+import { useFlash } from './useFlash'
 
 const ChantsScreen = deferredScreen(() => import('./screens/ChantsScreen'))
 const MediasScreen = deferredScreen(() => import('./screens/MediasScreen'))
@@ -74,13 +76,44 @@ function slideForVersePage(p: Omit<VersePager, 'idx'>, idx: number): Slide {
   }
 }
 
-/** Indique si un raccourci global provient d'une zone où l'utilisateur saisit du texte. */
-export function isTextEntryEvent(event: KeyboardEvent): boolean {
+/** Champs sans saisie de texte : un raccourci lettre (H/B/M) y reste actif après un réglage. */
+const TOGGLE_INPUT_TYPES = new Set(['range', 'checkbox', 'radio'])
+
+/**
+ * Indique si un raccourci global provient d'une zone où l'utilisateur saisit du texte.
+ * `letterShortcut` : les curseurs, cases et boutons radio ne comptent pas comme saisie
+ * (Entrée et PageUp/PageDown, eux, gardent tout champ comme zone de saisie).
+ */
+export function isTextEntryEvent(event: KeyboardEvent, { letterShortcut = false }: { letterShortcut?: boolean } = {}): boolean {
   return event.composedPath().some((target) => {
     if (!(target instanceof HTMLElement)) return false
+    if (letterShortcut && target instanceof HTMLInputElement && TOGGLE_INPUT_TYPES.has(target.type)) return false
     const contentEditable = target.getAttribute('contenteditable')
     return /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) || target.isContentEditable || (contentEditable != null && contentEditable !== 'false')
   })
+}
+
+/** Type d'élément de déroulé d'un contenu projetable (icône et libellé corrects dans le déroulé). */
+export function derouleTypeOf(payload: ProjectionPayload): DerouleItem['type'] {
+  switch (payload.kind) {
+    case 'verse': return 'verse'
+    case 'song': return 'song'
+    case 'image': return payload.mediaType === 'video' ? 'video' : 'image'
+    case 'timer': return 'timer'
+    case 'black': return 'black'
+    default: return 'announcement'
+  }
+}
+
+/**
+ * Fond du moniteur « En direct » assemblée, selon les règles de la fenêtre de projection
+ * (Projection.tsx) : fond d'accueil pour H, aucun fond derrière un écran noir/vide, un média
+ * ou une fenêtre partagée, sinon le fond de projection courant.
+ */
+function liveAssemblyBackground(payload: ProjectionPayload | null, slide: Slide | null, projectionBg: ProjectionBackground): ProjectionBackground | undefined {
+  if (payload?.kind === 'home') return payload.background ?? projectionBg
+  if (payload && ['black', 'blank', 'image', 'liveCapture'].includes(payload.kind)) return undefined
+  return slide?.media ? undefined : projectionBg
 }
 
 export default function App(): JSX.Element {
@@ -88,13 +121,22 @@ export default function App(): JSX.Element {
   const [preview, setPreview] = useState<Slide | null>(null)
   const [live, setLive] = useState<Slide | null>(null)
   const [livePayload, setLivePayload] = useState<ProjectionPayload | null>(null)
+  const { flash, showFlash } = useFlash()
+  /** Échec d'envoi aux sorties : journalisé et signalé dans la régie, sans interrompre le direct. */
+  const reportOutputError = useCallback((error: unknown): void => {
+    console.error('[sorties]', error)
+    showFlash('error', 'app.outputError')
+  }, [showFlash])
+  const sendToProjection = (payload: ProjectionPayload, options?: { preserveReturn?: boolean }): void => {
+    void (options ? api.projection.show(payload, options) : api.projection.show(payload)).catch(reportOutputError)
+  }
   useLivePollProjection(livePayload, (payload) => {
     setLivePayload(payload)
     if (payload.kind === 'poll') setLive({
       title: payload.question,
       text: payload.options.map((option) => `${option.label} — ${option.pct}%`).join('\n')
     })
-    void api.projection.show(payload, { preserveReturn: true })
+    sendToProjection(payload, { preserveReturn: true })
   })
   const [paged, setPaged] = useState<VersePager | null>(null)
   const [songPager, setSongPager] = useState<SongPager | null>(null)
@@ -106,7 +148,6 @@ export default function App(): JSX.Element {
   const [emphColor, setEmphColor] = useState<string>(EMPH_COLORS[0])
   const [emphAnchor, setEmphAnchor] = useState<{ vid: number; t: number } | null>(null)
   const [emphMode, setEmphMode] = useState(false)
-  const [flash, setFlash] = useState('')
   const [editingDerouleId, setEditingDerouleId] = useState<number | null>(null)
   const [derouleRev, setDerouleRev] = useState(0) // bump → recharge l'écran Déroulé
   const [vidPlaying, setVidPlaying] = useState(true)
@@ -134,6 +175,8 @@ export default function App(): JSX.Element {
   const [theme, setTheme] = useState('Studio')
   const [verseLineBreak, setVerseLineBreak] = useState(false)
   const [monitorTarget, setMonitorTarget] = useState<'assembly' | 'pastor'>('assembly')
+  // Écran de retour assigné (null = aucun) : partagé par l'entête et le badge du moniteur pasteur.
+  const [returnScreenId, setReturnScreenId] = useState<number | null>(null)
   const { navCollapsed, navWidth, displayedNavWidth, toggleNavCollapsed, resetNavWidth, resizeNavFromKeyboard, startNavResize } = useNavLayout()
   const t: Translator = (key, params) => translate(uiLang, key, params)
   const lang = uiLang.toUpperCase()
@@ -141,14 +184,15 @@ export default function App(): JSX.Element {
     .flatMap((section): Array<{ id: string; icon: string }> => section.items.map((item) => item))
     .find((item) => item.id === tab) ?? NAV_SECTIONS[0].items[0]
   const applyDefaultBackgrounds = useCallback(async (settings: AppSettingsView): Promise<void> => {
-    const media = await api.media.list('Tous')
+    // Une médiathèque en erreur ne doit pas empêcher d'appliquer les fonds (même politique que les sorties).
+    const media = await api.media.list('Tous').catch((): MediaItem[] => [])
     const projectionBg = backgroundFromSettings(settings, media, 'projection')
     const pastorBg = backgroundFromSettings(settings, media, 'return')
     setProjectionBg(projectionBg)
     setHomeBg(backgroundFromSettings(settings, media, 'home'))
     setReturnBg(pastorBg)
-    await api.projection.setBackground(projectionBg)
-    await api.returnScreen.setBackground(pastorBg)
+    await setProjectionBackground(projectionBg)
+    await setReturnBackground(pastorBg)
   }, [])
 
   useEffect(() => {
@@ -157,12 +201,16 @@ export default function App(): JSX.Element {
       setUiLang(toLang(s.appLanguage))
       setTheme(s.theme)
       setVerseLineBreak(s.verseLineBreak)
-      void applyDefaultBackgrounds(s)
+      void applyDefaultBackgrounds(s).catch(reportOutputError)
+    }).catch((error: unknown) => {
+      // Réglages illisibles : la régie garde ses valeurs par défaut et reste utilisable.
+      console.error('[réglages]', error)
     })
-  }, [applyDefaultBackgrounds, refreshService])
-  useEffect(() => { applyTheme(theme); void api.projection.setTheme(theme) }, [theme])
-  useEffect(() => api.projection.onBackground(setProjectionBg), [])
-  useEffect(() => api.returnScreen.onBackground(setReturnBg), [])
+  }, [applyDefaultBackgrounds, refreshService, reportOutputError])
+  useEffect(() => { applyTheme(theme); void api.projection.setTheme(theme).catch(reportOutputError) }, [theme, reportOutputError])
+  // Fonds réellement envoyés aux sorties (déroulé, réglages…) : le main ne les renvoie pas à la régie.
+  useEffect(() => projectionBackgroundBus.subscribe((bg) => { if (bg) setProjectionBg(bg) }), [])
+  useEffect(() => returnBackgroundBus.subscribe((bg) => { if (bg) setReturnBg(bg) }), [])
 
   /** Projette la page `idx` d'un passage paginé (et reflète dans le moniteur live). */
   const withVerseLayout = useCallback((payload: ProjectionPayload): ProjectionPayload => (
@@ -173,7 +221,7 @@ export default function App(): JSX.Element {
     const slide = slideForVersePage(p, idx)
     const payload = withVerseLayout({ kind: 'verse', text: slide.text, reference: slide.title, verses: slide.verses ?? [], emphasis: p.emphasis, emphasisColor: p.emphasisColor })
     setLivePayload(payload)
-    api.projection.show(payload)
+    sendToProjection(payload)
     setLive(slide)
     setPastorContent(null) // la projection assemblée reprend la main sur l'écran pasteur
   }
@@ -193,7 +241,7 @@ export default function App(): JSX.Element {
     setEditingDerouleId(derouleId)
     setPaged(null)
     setSongPager({ ...p, idx })
-    void api.projection.show(payload)
+    sendToProjection(payload)
     setLivePayload(payload)
     setLive(slide)
     setPastorContent(null)
@@ -271,7 +319,7 @@ export default function App(): JSX.Element {
         setPaged(null)
         const nextPayload = withVerseLayout(payload)
         setLivePayload(nextPayload)
-        api.projection.show(nextPayload)
+        sendToProjection(nextPayload)
         setLive(slide)
         setPastorContent(null) // la projection assemblée reprend la main sur l'écran pasteur
       }
@@ -439,30 +487,28 @@ export default function App(): JSX.Element {
     const b = buildVisiblePreview()
     if (!b) return
     const payload = withVerseLayout(b.payload)
-    void api.returnScreen.setContent(payload)
     setPastorContent(payload)
-    setFlash(t('app.sentPastor'))
-    window.setTimeout(() => setFlash(''), 1600)
+    showFlash('ok', 'app.sentPastor', undefined, 1600)
+    void api.returnScreen.setContent(payload).catch(reportOutputError)
   }
 
   /** Ajoute l'aperçu courant au déroulé en conservant l'emphase choisie. */
   const addPreviewToDeroule = (): void => {
-    if (!preview) return
-    const { emph, color } = currentEmphasis()
-    const payload: ProjectionPayload | null = previewPayload
-      ? previewPayload.kind === 'verse' || previewPayload.kind === 'song'
-        ? { ...previewPayload, emphasis: emph, emphasisColor: color }
-        : previewPayload
-      : preview.verses
-        ? { kind: 'verse', text: preview.text, reference: preview.title, verses: preview.verses, emphasis: emph, emphasisColor: color }
-        : null
-    if (!payload) return
-    const label = preview.title.replace(/ · ([\p{Lu}0-9]+)$/u, ' ($1)')
-    void addToDeroule(label, payload.kind === 'song' ? 'song' : 'verse', payload).then(() => {
+    const built = buildPreview()
+    // Un texte libre sans contenu projetable mémorisé n'est pas ajouté.
+    if (!built || (!previewPayload && built.payload.kind === 'text')) return
+    const { payload, slide } = built
+    // Un média garde son titre ; un passage passe sa version entre parenthèses.
+    const label = payload.kind === 'image' && payload.label
+      ? payload.label
+      : slide.title.replace(/ · ([\p{Lu}0-9]+)$/u, ' ($1)')
+    void addToDeroule(label, derouleTypeOf(payload), payload).then(() => {
       setDerouleRev((r) => r + 1)
-      setFlash(t('core.addedToPlan', { label }))
-      window.setTimeout(() => setFlash(''), 1800)
-    }).catch((error: unknown) => setFlash(error instanceof Error ? error.message : t('core.addPlanError')))
+      showFlash('ok', 'core.addedToPlan', { label })
+    }).catch((error: unknown) => {
+      console.error('[déroulé]', error)
+      showFlash('error', 'core.addPlanError')
+    })
   }
 
   /** Enregistre l'emphase modifiée dans l'élément de déroulé en cours d'édition. */
@@ -471,28 +517,12 @@ export default function App(): JSX.Element {
     const { emph, color } = currentEmphasis()
     void updateDerouleItem(editingDerouleId, { payload: { ...previewPayload, emphasis: emph, emphasisColor: color } }).then(() => {
       setDerouleRev((r) => r + 1)
-      setFlash(t('app.planUpdated'))
-      window.setTimeout(() => setFlash(''), 1800)
-    }).catch((error: unknown) => setFlash(error instanceof Error ? error.message : t('app.updatePlanError')))
+      showFlash('ok', 'app.planUpdated')
+    }).catch((error: unknown) => {
+      console.error('[déroulé]', error)
+      showFlash('error', 'app.updatePlanError')
+    })
   }
-
-  // Défilement des pages au clavier (PageUp / PageDown), hors saisie de texte.
-  useEffect(() => {
-    if (!paged && !songPager) return
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.defaultPrevented || e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return
-      if (isTextEntryEvent(e)) return
-      if (e.key === 'PageDown') {
-        e.preventDefault()
-        songPager ? flipSong(1) : flipPage(1)
-      } else if (e.key === 'PageUp') {
-        e.preventDefault()
-        songPager ? flipSong(-1) : flipPage(-1)
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [paged, songPager, preview, editingDerouleId])
 
   const project = (payload: Parameters<typeof api.projection.show>[0], slide?: Slide | null): void => {
     setPaged(null)
@@ -500,7 +530,7 @@ export default function App(): JSX.Element {
     setPastorContent(null) // écran noir/vide/masquer : l'écran pasteur suit la projection
     const nextPayload = withVerseLayout(payload)
     setLivePayload(nextPayload)
-    void api.projection.show(nextPayload)
+    sendToProjection(nextPayload)
     if (slide !== undefined) setLive(slide)
   }
 
@@ -509,22 +539,48 @@ export default function App(): JSX.Element {
   }
 
   /** Change le thème de l'interface depuis l'entête (appliqué + persisté + envoyé à la projection). */
-  const changeTheme = (name: string): void => { setTheme(name); void api.settings.save({ theme: name }) }
+  const changeTheme = (name: string): void => {
+    setTheme(name)
+    api.settings.save({ theme: name }).catch((error: unknown) => {
+      console.error('[réglages]', error)
+      showFlash('error', 'app.themeSaveError')
+    })
+  }
 
-  // Raccourcis globaux hors saisie : B = Bible, M = Minuteurs, H = Accueil, ⏎ = Projeter.
-  const actionsRef = useRef({ projectPreview, showHome })
-  actionsRef.current = { projectPreview, showHome }
+  /** Page ou section précédente / suivante de la projection en cours (passage ou chant). */
+  const moveProjection = (dir: -1 | 1): void => {
+    if (songPager) flipSong(dir)
+    else flipPage(dir)
+  }
+
+  // Raccourcis globaux hors saisie : B = Bible, M = Minuteurs, H = Accueil, ⏎ = Projeter,
+  // PageUp/PageDown = pages en direct. Un seul écouteur lit les actions du dernier rendu
+  // (pas de closure périmée, ex. après un changement de « un verset par ligne »).
+  const actionsRef = useRef({ projectPreview, showHome, moveProjection, canPage: false })
+  actionsRef.current = { projectPreview, showHome, moveProjection, canPage: !!paged || !!songPager }
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       const el = e.target as HTMLElement | null
       if (e.defaultPrevented || e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return
-      if (isTextEntryEvent(e)) return
       const a = actionsRef.current
+      if (e.key === 'PageDown' || e.key === 'PageUp') {
+        // Sans pagination en direct, les listes gardent leur défilement natif.
+        if (!a.canPage || isTextEntryEvent(e)) return
+        e.preventDefault()
+        a.moveProjection(e.key === 'PageDown' ? 1 : -1)
+        return
+      }
+      if (e.key === 'Enter') {
+        if (e.repeat || isTextEntryEvent(e) || (el && /^(BUTTON|A)$/.test(el.tagName))) return
+        e.preventDefault()
+        a.projectPreview()
+        return
+      }
+      if (isTextEntryEvent(e, { letterShortcut: true })) return
       const k = e.key.toLowerCase()
       if (k === 'b') { e.preventDefault(); setTab('bible') }
       else if (k === 'm') { e.preventDefault(); setTab('minuteurs') }
-      else if (k === 'h') { e.preventDefault(); a.showHome() }
-      else if (e.key === 'Enter' && !(el && /^(BUTTON|A)$/.test(el.tagName))) { e.preventDefault(); a.projectPreview() }
+      else if (k === 'h') { e.preventDefault(); if (!e.repeat) a.showHome() }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -560,7 +616,16 @@ export default function App(): JSX.Element {
   const toggleVisibleToken = (vid: number, index: number, shift: boolean): void => {
     toggleToken(vid, previewSongPage?.tokenIndices[index] ?? index, shift)
   }
-  const pastorHasSignal = Boolean(pastorContent || live || hasReturnTimer)
+  // Moniteur « En direct » assemblée : le signal suit le payload réellement projeté (accueil, noir compris).
+  const liveKind = livePayload?.kind
+  const assemblyHasSignal = livePayload != null
+  // Moniteur « En direct » pasteur : même payload et mêmes règles que la fenêtre de retour (ReturnView).
+  const pastorPayload = pastorContent ?? livePayload
+  const pastorLiveContent = returnContentOf(pastorPayload)
+  const pastorBackground = pastorPayload?.kind === 'home' && pastorPayload.background ? pastorPayload.background : returnBg
+  const pastorHasSignal = Boolean(pastorLiveContent || pastorPayload?.kind === 'black' || hasReturnTimer)
+  // Signal pasteur sans écran de retour assigné : personne ne le voit, on le dit au lieu d'afficher « Live ».
+  const pastorUnassigned = pastorHasSignal && returnScreenId == null
   const verseLayoutClassFor = (slide: Slide | null | undefined): string =>
     slide?.verses?.length ? (verseLineBreak ? ' verse-lines' : ' verse-inline') : ''
   const hasSongPager = !!songPager && songPager.items.length > 1
@@ -572,11 +637,6 @@ export default function App(): JSX.Element {
     : paged
       ? `${paged.idx + 1}/${paged.pages.length}`
       : ''
-  const moveProjection = (dir: -1 | 1): void => {
-    if (songPager) flipSong(dir)
-    else flipPage(dir)
-  }
-
   const projectionPager = (
     <div className="headproj" role="group" aria-label={t('app.projectionPagination')}>
       <button type="button" className="tb" onClick={() => moveProjection(-1)} disabled={!canGoPrevious} title={songPager && !hasSongPages ? t('app.previousSectionKey') : t('app.previousPageKey')} aria-label={songPager && !hasSongPages ? t('app.previousSection') : t('app.previousPage')} aria-keyshortcuts="PageUp"><i className="ti ti-player-skip-back" /></button>
@@ -668,7 +728,7 @@ export default function App(): JSX.Element {
           </div>
 
           <div className="top-right">
-            <OutputSelector />
+            <OutputSelector returnId={returnScreenId} onReturnChange={setReturnScreenId} />
             <label className="themesel" title={t('app.interfaceTheme')}>
               <i className="ti ti-palette" />
               <select value={theme} onChange={(e) => changeTheme(e.target.value)} aria-label={t('app.theme')}>
@@ -680,7 +740,8 @@ export default function App(): JSX.Element {
         </header>
 
         <div className={`content content-${tab} content-preview-grid`}>
-          {tab === 'bible' && <BibleScreen stage={stage} perPage={perPage} onPerPageChange={changePerPage} />}
+          {/* Bible : chargée d'emblée (onglet par défaut) mais protégée comme les écrans différés. */}
+          {tab === 'bible' && <ScreenBoundary><BibleScreen stage={stage} perPage={perPage} onPerPageChange={changePerPage} /></ScreenBoundary>}
           {tab === 'chants' && <ChantsScreen stage={stage} />}
           {tab === 'medias' && (
             <MediasScreen
@@ -700,7 +761,14 @@ export default function App(): JSX.Element {
           {tab === 'captation' && <CaptationScreen />}
           {tab === 'sondages' && <SondagesScreen stage={stage} livePayload={livePayload} />}
           {tab === 'projection' && <ProjectionScreen stage={stage} live={live} livePayload={livePayload} onProjectionBackgroundChange={setProjectionBg} onHomeBackgroundChange={setHomeBg} onReturnBackgroundChange={setReturnBg} onReturnContentChange={setPastorContent} onOpenTimers={() => setTab('minuteurs')} />}
-          {tab === 'parametres' && <ParametresScreen onSaved={(st) => { setUiLang(toLang(st.appLanguage)); setTheme(st.theme); setVerseLineBreak(st.verseLineBreak); void applyDefaultBackgrounds(st) }} onThemeChange={setTheme} />}
+          {tab === 'parametres' && <ParametresScreen onSaved={(st) => {
+            setUiLang(toLang(st.appLanguage))
+            setTheme(st.theme)
+            setVerseLineBreak(st.verseLineBreak)
+            const savedReturn = st.returnScreen ? Number(st.returnScreen) : null
+            setReturnScreenId(savedReturn !== null && Number.isFinite(savedReturn) ? savedReturn : null)
+            void applyDefaultBackgrounds(st).catch(reportOutputError)
+          }} onThemeChange={setTheme} />}
 
           <section className={`monitor-dock monitor-dock-${monitorTarget}`} aria-labelledby="monitor-dock-title">
             <header className="monitor-dock-head">
@@ -756,17 +824,27 @@ export default function App(): JSX.Element {
                     <span className="sr-only">{t('app.clickWord')} {t('app.shiftClick')} {t('app.selectPhrase')}</span>
                   </div>
                 )}
-                {preview && (
-                  <div className="monitor-actions monitor-send">
-                    {flash && <span className="hlhint ok" role="status" aria-live="polite"><i className="ti ti-check" aria-hidden="true" /> {flash}</span>}
-                    <button className="hlbtn go" onClick={projectPreview} title={t('app.projectRoomHint')} aria-label={t('mon.pushScreen')}>
-                      <i className="ti ti-device-tv" aria-hidden="true" /> <span>{t('mon.pushScreen')}</span>
-                    </button>
-                    <button className="hlbtn go pastor" onClick={pushToPastor} title={t('app.projectPastorHint')} aria-label={t('mon.pushPastor')}>
-                      <i className="ti ti-broadcast" aria-hidden="true" /> <span>{t('mon.pushPastor')}</span>
-                    </button>
-                  </div>
-                )}
+                {/* Régions live toujours montées : seul leur contenu change, pour être annoncé. */}
+                <div className={`monitor-send${preview || flash ? ' monitor-actions' : ''}`}>
+                  <span className="monitor-flash">
+                    <span role="status" aria-live="polite">
+                      {flash?.tone === 'ok' && <span className="hlhint ok"><i className="ti ti-check" aria-hidden="true" /> {t(flash.key, flash.params)}</span>}
+                    </span>
+                    <span role="alert">
+                      {flash?.tone === 'error' && <span className="hlhint err"><i className="ti ti-alert-triangle" aria-hidden="true" /> {t(flash.key, flash.params)}</span>}
+                    </span>
+                  </span>
+                  {preview && (
+                    <>
+                      <button className="hlbtn go" onClick={projectPreview} title={t('app.projectRoomHint')} aria-label={t('mon.pushScreen')}>
+                        <i className="ti ti-device-tv" aria-hidden="true" /> <span>{t('mon.pushScreen')}</span>
+                      </button>
+                      <button className="hlbtn go pastor" onClick={pushToPastor} title={t('app.projectPastorHint')} aria-label={t('mon.pushPastor')}>
+                        <i className="ti ti-broadcast" aria-hidden="true" /> <span>{t('mon.pushPastor')}</span>
+                      </button>
+                    </>
+                  )}
+                </div>
               </div>
               <div className="monitor-tabs" role="tablist" aria-label={t('monitor.target')}>
                 <button
@@ -780,7 +858,7 @@ export default function App(): JSX.Element {
                 >
                   <i className="ti ti-device-tv" />
                   <span>{t('monitor.assembly')}</span>
-                  <span className={`monitor-signal${live ? ' on' : ''}`}>{live ? t('monitor.liveShort') : t('monitor.ready')}</span>
+                  <span className={`monitor-signal${assemblyHasSignal ? ' on' : ''}`}>{assemblyHasSignal ? t('monitor.liveShort') : t('monitor.ready')}</span>
                 </button>
                 <button
                   type="button"
@@ -793,7 +871,9 @@ export default function App(): JSX.Element {
                 >
                   <i className="ti ti-broadcast" />
                   <span>{t('monitor.pastor')}</span>
-                  <span className={`monitor-signal${pastorHasSignal ? ' on' : ''}`}>{pastorHasSignal ? t('monitor.liveShort') : t('monitor.ready')}</span>
+                  <span className={`monitor-signal${pastorHasSignal && !pastorUnassigned ? ' on' : ''}${pastorUnassigned ? ' unassigned' : ''}`} title={pastorUnassigned ? t('monitor.unassignedHint') : undefined}>
+                    {pastorUnassigned ? t('monitor.unassigned') : pastorHasSignal ? t('monitor.liveShort') : t('monitor.ready')}
+                  </span>
                 </button>
               </div>
             </header>
@@ -811,10 +891,17 @@ export default function App(): JSX.Element {
                 {previewDisplay ? <SlideBox slide={previewDisplay} emphasis={previewSongPage ? new Set(previewSongPage.emphasis ?? []) : emphasis} onToggle={emphMode ? toggleVisibleToken : undefined} /> : (<div className="sm">{t('mon.previewEmpty')}</div>)}
               </ProjectionMonitorFrame>
             </div>
-            <div className={`monitor-panel monitor-live${live ? ' has-signal' : ' is-idle'}`}>
+            <div className={`monitor-panel monitor-live${assemblyHasSignal ? ' has-signal' : ' is-idle'}`}>
               <div className="mh"><span className="dot" /> {t('mon.live')}</div>
-              <ProjectionMonitorFrame background={live?.media ? undefined : projectionBg} className={verseLayoutClassFor(live)} style={{ '--emph': live?.emphasisColor ?? EMPH_COLORS[0] } as React.CSSProperties}>
-                {live ? <SlideBox slide={live} emphasis={emphasisSet(live.emphasis)} /> : (<div className="sm">{t('mon.nothing')}</div>)}
+              {/* Mêmes règles que la salle : écran noir sans fond, accueil sur son fond sans texte. */}
+              <ProjectionMonitorFrame
+                background={liveAssemblyBackground(livePayload, live, projectionBg)}
+                className={`${verseLayoutClassFor(live)}${liveKind === 'black' ? ' black' : ''}`}
+                style={{ '--emph': live?.emphasisColor ?? EMPH_COLORS[0], ...(liveKind === 'black' ? { background: '#000' } : {}) } as React.CSSProperties}
+              >
+                {liveKind === 'black' || liveKind === 'home'
+                  ? null
+                  : live ? <SlideBox slide={live} emphasis={emphasisSet(live.emphasis)} /> : (<div className="sm">{t('mon.nothing')}</div>)}
               </ProjectionMonitorFrame>
             </div>
           </div>
@@ -837,9 +924,9 @@ export default function App(): JSX.Element {
             <div className={`monitor-panel monitor-live${pastorHasSignal ? ' has-signal' : ' is-idle'}`}>
               <div className="mh"><span className="dot" /> {t('mon.livePastor')}</div>
               <ReturnPreview
-                content={pastorContent ? returnContentOf(pastorContent) : slideContent(live)}
-                black={(pastorContent ?? livePayload)?.kind === 'black'}
-                background={pastorContent?.kind === 'home' ? pastorContent.background ?? returnBg : returnBg}
+                content={pastorLiveContent}
+                black={pastorPayload?.kind === 'black'}
+                background={pastorBackground}
                 verseLineBreak={verseLineBreak}
               />
             </div>

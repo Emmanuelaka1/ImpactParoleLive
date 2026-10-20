@@ -53,8 +53,9 @@ export default function Projection(): JSX.Element {
         const v = videoRef.current
         if (!v) return
         switch (cmd.action) {
-          case 'toggle': if (v.paused) void v.play(); else v.pause(); break
-          case 'play': void v.play(); break
+          // play() rejette si un pause/stop l'interrompt (enchaînement Lecture puis Stop) : sans conséquence.
+          case 'toggle': if (v.paused) v.play().catch(() => undefined); else v.pause(); break
+          case 'play': v.play().catch(() => undefined); break
           case 'pause': v.pause(); break
           case 'stop': v.pause(); v.currentTime = 0; break
           case 'mute': v.muted = cmd.value === 1; break

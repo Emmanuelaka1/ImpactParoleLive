@@ -1,5 +1,5 @@
 import type { ProjectionPayload, VerseLine, DerouleItem } from '@shared/types'
-import { api } from '@/lib/api'
+import { setProjectionBackground } from '@/lib/outputBackgrounds'
 
 /** Contenu affiché dans les moniteurs aperçu / en-direct de l'opérateur. */
 export interface Slide {
@@ -60,7 +60,10 @@ export function previewDerouleItem(d: DerouleItem, stage: Stage): void {
 /** Projette un élément du déroulé (rejoue son contenu exact si mémorisé). Partagé par tous les écrans. */
 export function projectDerouleItem(d: DerouleItem, stage: Stage): void {
   // Fond propre à l'élément (surcharge le fond global) ; sinon on laisse le fond courant.
-  if (d.background) void api.projection.setBackground(d.background)
+  // Le helper prévient aussi les moniteurs de la régie, que le main ne notifie pas.
+  if (d.background) {
+    void setProjectionBackground(d.background).catch((error: unknown) => console.error('[sorties]', error))
+  }
   const { payload, slide } = slideFromDerouleItem(d)
   stage.go(payload, slide)
 }

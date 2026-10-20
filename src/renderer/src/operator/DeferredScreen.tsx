@@ -1,5 +1,6 @@
-import { Component, Suspense, lazy, useState, type ComponentType, type ReactNode } from 'react'
+import { Suspense, lazy, useState, type ComponentType, type ReactNode } from 'react'
 import { useT } from '@/lib/i18n'
+import { ErrorBoundary } from '@/components/ErrorBoundary'
 
 function ScreenLoading(): JSX.Element {
   const t = useT()
@@ -16,16 +17,14 @@ function ScreenLoadError({ retry }: { retry: () => void }): JSX.Element {
   )
 }
 
-class ScreenLoadBoundary extends Component<{ children: ReactNode; retry: () => void }, { failed: boolean }> {
-  state = { failed: false }
-
-  static getDerivedStateFromError(): { failed: boolean } {
-    return { failed: true }
-  }
-
-  render(): ReactNode {
-    return this.state.failed ? <ScreenLoadError retry={this.props.retry} /> : this.props.children
-  }
+/** Protège un écran déjà chargé (ex. la Bible) : une erreur de rendu n'éteint que cet écran, avec réessai. */
+export function ScreenBoundary({ children }: { children: ReactNode }): JSX.Element {
+  const [attempt, setAttempt] = useState(0)
+  return (
+    <ErrorBoundary key={attempt} fallback={<ScreenLoadError retry={() => setAttempt((value) => value + 1)} />}>
+      {children}
+    </ErrorBoundary>
+  )
 }
 
 /** Load secondary screens only when selected. The surrounding controls remain mounted
@@ -43,9 +42,9 @@ export function deferredScreen<Props extends object>(load: () => Promise<{ defau
     }
 
     return (
-      <ScreenLoadBoundary key={attempt} retry={retry}>
+      <ErrorBoundary key={attempt} fallback={<ScreenLoadError retry={retry} />}>
         <Suspense fallback={<ScreenLoading />}><Screen {...props} /></Suspense>
-      </ScreenLoadBoundary>
+      </ErrorBoundary>
     )
   }
 }
