@@ -11,12 +11,15 @@ export interface DetectedRef {
   verse?: number
 }
 
-const REF_RE = /\b((?:[1-3]\s)?[A-Za-zÀ-ÿ]{3,})\s+(\d{1,3})(?:\s*[:.\s]\s*(\d{1,3}))?/g
+// `\b` ignore les lettres accentuées (sans drapeau u, « É » n'est pas un caractère de mot) :
+// « Ésaïe 53:5 » donnait « saïe 53:5 ». Le début de mot est donc une négation arrière Unicode.
+const WORD_START = '(?<![\\p{L}\\d])'
+const REF_RE = new RegExp(`${WORD_START}((?:[1-3]\\s)?[A-Za-zÀ-ÿ]{3,})\\s+(\\d{1,3})(?:\\s*[:.\\s]\\s*(\\d{1,3}))?`, 'gu')
 const WORD = '[A-Za-zÀ-ÿ]{2,}'
 const BOOK = `(?:(?:[1-3]|1er|1re|premier|première|premiere|second|seconde|deuxième|deuxieme|troisième|troisieme)\\s+)?${WORD}(?:\\s+(?:de|des|du|d'|${WORD})){0,3}`
 const NUMBER = `(?:\\d{1,3}|${WORD}(?:[-\\s]+${WORD}){0,5})`
-const SPOKEN_REF_RE = new RegExp(`\\b(${BOOK})\\s+(?:chapitre|chap\\.?|ch\\.?)\\s+(${NUMBER})(?:\\s+(?:versets?|v\\.?)\\s+(${NUMBER}))?`, 'gi')
-const BOOK_VERSET_RE = new RegExp(`\\b(${BOOK})\\s+(${NUMBER})\\s+(?:versets?|v\\.?)\\s+(${NUMBER})`, 'gi')
+const SPOKEN_REF_RE = new RegExp(`${WORD_START}(${BOOK})\\s+(?:chapitre|chap\\.?|ch\\.?)\\s+(${NUMBER})(?:\\s+(?:versets?|v\\.?)\\s+(${NUMBER}))?`, 'giu')
+const BOOK_VERSET_RE = new RegExp(`${WORD_START}(${BOOK})\\s+(${NUMBER})\\s+(?:versets?|v\\.?)\\s+(${NUMBER})`, 'giu')
 
 const WORD_NUMBERS = new Map<string, number>([
   ['zero', 0], ['un', 1], ['une', 1], ['deux', 2], ['trois', 3], ['quatre', 4],
@@ -118,32 +121,45 @@ function parseNumber(value: string): number | undefined {
   return parseUnderHundred(tokens)
 }
 
-function addRef(out: DetectedRef[], seen: Set<string>, bookRaw: string, chapterRaw: string, verseRaw?: string): void {
+/** Ajoute la référence (une seule fois) ; false si le passage ne forme pas une référence valide. */
+function addRef(out: DetectedRef[], seen: Set<string>, bookRaw: string, chapterRaw: string, verseRaw?: string): boolean {
   const book = normalizeBook(bookRaw)
-  if (!book) return
-  if (BAD_BOOKS.has(normalize(book))) return
+  if (!book) return false
+  if (BAD_BOOKS.has(normalize(book))) return false
   const chapter = parseNumber(chapterRaw)
   const verse = verseRaw ? parseNumber(verseRaw) : undefined
-  if (!chapter || chapter > 150 || (verseRaw && (!verse || verse > 176))) return
+  if (!chapter || chapter > 150 || (verseRaw && (!verse || verse > 176))) return false
   const reference = verse ? `${book} ${chapter}:${verse}` : `${book} ${chapter}`
   const key = reference.toLowerCase()
-  if (seen.has(key)) return
+  if (seen.has(key)) return true
   seen.add(key)
   out.push({ reference, book, chapter, verse })
+  return true
 }
 
 export function detectReferences(text: string): DetectedRef[] {
   const out: DetectedRef[] = []
   const seen = new Set<string>()
+  // Passages déjà lus par les formes parlées : « Romains 8 verset 28 » ne doit pas
+  // produire en plus « Romains 8 » (chapitre entier) via la forme courte. Seule une forme
+  // parlée valide masque son passage : un nombre en lettres avale les mots suivants
+  // (« vingt trois puis Jean ») et ne doit pas cacher la référence chiffrée qui suit.
+  const spoken: Array<[number, number]> = []
   let m: RegExpExecArray | null
   SPOKEN_REF_RE.lastIndex = 0
-  while ((m = SPOKEN_REF_RE.exec(text)) !== null) addRef(out, seen, m[1], m[2], m[3])
+  while ((m = SPOKEN_REF_RE.exec(text)) !== null) {
+    if (addRef(out, seen, m[1], m[2], m[3])) spoken.push([m.index, m.index + m[0].length])
+  }
 
   BOOK_VERSET_RE.lastIndex = 0
-  while ((m = BOOK_VERSET_RE.exec(text)) !== null) addRef(out, seen, m[1], m[2], m[3])
+  while ((m = BOOK_VERSET_RE.exec(text)) !== null) {
+    if (addRef(out, seen, m[1], m[2], m[3])) spoken.push([m.index, m.index + m[0].length])
+  }
 
   REF_RE.lastIndex = 0
   while ((m = REF_RE.exec(text)) !== null) {
+    const start = m.index
+    if (spoken.some(([from, to]) => start >= from && start < to)) continue
     addRef(out, seen, m[1], m[2], m[3])
   }
   return out

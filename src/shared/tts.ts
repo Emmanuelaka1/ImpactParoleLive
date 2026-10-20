@@ -1,5 +1,10 @@
 import type { TtsModelId, TtsModelOption, TtsProvider, TtsVoiceSettings } from './types'
 
+/**
+ * Catalogue des modèles de synthèse. `name` et `description` sont des libellés de repli
+ * non traduits (process principal, mocks) : l'interface affiche les clés i18n
+ * `tts.model.<id>.name` et `tts.model.<id>.description`.
+ */
 export const TTS_MODELS: TtsModelOption[] = [
   {
     id: 'chatterbox_multilingual_v3',

@@ -225,3 +225,13 @@
   .content-audio .microw:first-child .btn:last-child { grid-column: 1 / -1; }
   .content-audio .audio-capture-actions .btn { flex: 1 1 auto; justify-content: center; }
 }
+
+/* v2 · ai */
+/* Panneaux d'onglets ARIA : ils englobent les vues sans créer de boîte (mise en page inchangée). */
+.audio-result-panel,
+.tts-library-panel { display: contents; }
+/* Captation : l'actualisation des sources sort du tablist et reste à droite des onglets. */
+.content-captation .share-kind-row { display: flex; align-items: center; gap: 6px; }
+.content-captation .share-kind-row > .share-kind { flex: 1; min-width: 0; }
+.content-captation .capture-recordings-card audio { width: 100%; margin-top: 8px; }
+.content-captation .capture-recordings-card .acts { margin-top: 8px; }

@@ -271,4 +271,83 @@ describe('TTSScreen', () => {
     await waitFor(() => expect(h.generate).toHaveBeenCalledWith(expect.objectContaining({ text: 'Bonjour, contenu à conserver.', language: 'fr', modelId: 'chatterbox_multilingual_v3', sampleId: 1, settings: expect.objectContaining({ speed: 0.9 }) })))
   })
 
+  describe('bibliothèque et erreurs', () => {
+    const generation = {
+      id: 7,
+      provider: 'local' as const,
+      text: 'Annonce enregistrée',
+      voiceId: 'local:1',
+      voiceName: 'Audrey',
+      modelId: 'chatterbox_multilingual_v3' as const,
+      settings: { stability: 0.5, similarityBoost: 0.75, style: 0, speed: 0.8, speakerBoost: true },
+      createdAt: '2026-07-25T10:00:00Z',
+      src: 'data:audio/wav;base64,AAAA'
+    }
+
+    const openHistory = async (): Promise<void> => {
+      h.history.mockResolvedValue([generation])
+      render(<TTSScreen />)
+      await screen.findByRole('radio', { name: /Audrey/ })
+      fireEvent.click(screen.getByRole('tab', { name: /Historique/ }))
+      await screen.findByText('Annonce enregistrée')
+    }
+
+    it('présente un export échoué comme une erreur et non comme un succès', async () => {
+      h.export.mockResolvedValueOnce({ ok: false, message: 'Audio TTS introuvable.' })
+      await openHistory()
+      fireEvent.click(screen.getByRole('button', { name: 'Exporter l’audio' }))
+      expect(await screen.findByRole('alert')).toHaveTextContent('Audio TTS introuvable.')
+      expect(screen.getByRole('alert')).toHaveClass('flashline', 'danger')
+      expect(document.querySelector('.flashline.success')).toBeNull()
+    })
+
+    it('reste silencieux quand l’export est annulé et confirme un export réussi', async () => {
+      h.export
+        .mockResolvedValueOnce({ ok: false, canceled: true, message: 'Export annulé.' })
+        .mockResolvedValueOnce({ ok: true, message: 'Audio exporté.' })
+      await openHistory()
+      fireEvent.click(screen.getByRole('button', { name: 'Exporter l’audio' }))
+      await waitFor(() => expect(h.export).toHaveBeenCalledOnce())
+      expect(screen.queryByText('Export annulé.')).not.toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Exporter l’audio' }))
+      expect(await screen.findByText('Audio exporté.')).toBeInTheDocument()
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    })
+
+    it('signale une suppression impossible sans retirer le discours', async () => {
+      vi.spyOn(window, 'confirm').mockReturnValue(true)
+      h.remove.mockRejectedValueOnce(new Error('EBUSY: fichier utilisé'))
+      await openHistory()
+      fireEvent.click(screen.getByRole('button', { name: 'Supprimer le discours' }))
+      expect(await screen.findByRole('alert')).toHaveTextContent('EBUSY: fichier utilisé')
+      expect(screen.getByText('Annonce enregistrée')).toBeInTheDocument()
+    })
+
+    it('signale une suppression d’aperçu impossible', async () => {
+      vi.spyOn(window, 'confirm').mockReturnValue(true)
+      h.removeSample.mockRejectedValueOnce(new Error('EPERM'))
+      render(<TTSScreen />)
+      await screen.findByRole('radio', { name: /Audrey/ })
+      fireEvent.click(screen.getByRole('button', { name: 'Supprimer l’aperçu' }))
+      expect(await screen.findByRole('alert')).toHaveTextContent('EPERM')
+    })
+
+    it('relie les onglets à leur panneau et les parcourt au clavier', async () => {
+      render(<TTSScreen />)
+      await screen.findByRole('radio', { name: /Audrey/ })
+      const samples = screen.getByRole('tab', { name: /Aperçus/ })
+      expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', samples.id)
+      fireEvent.keyDown(samples, { key: 'End' })
+      const history = screen.getByRole('tab', { name: /Historique/ })
+      expect(history).toHaveAttribute('aria-selected', 'true')
+      expect(history).toHaveFocus()
+      expect(screen.getByRole('tabpanel')).toHaveAttribute('id', history.getAttribute('aria-controls'))
+    })
+
+    it('propose le texte par défaut dans la langue de l’interface', async () => {
+      render(<LangContext.Provider value="en"><TTSScreen /></LangContext.Provider>)
+      await screen.findByRole('radio', { name: /Audrey/ })
+      expect(screen.getByRole('textbox', { name: 'Text to perform' })).toHaveValue('Welcome to Impact Centre Chrétien. We are glad to welcome you to this time of celebration.')
+    })
+  })
 })

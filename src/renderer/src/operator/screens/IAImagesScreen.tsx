@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import type { AiImageComposition, AiImageInput, AiImageResult, MediaItem, VisualRatio } from '@shared/types'
 import { DEFAULT_COMPOSITION } from '@shared/imageStudio'
 import { api } from '@/lib/api'
-import { useT, type Translator } from '@/lib/i18n'
+import { LangContext, useT, type Translator } from '@/lib/i18n'
+import { formatDateTime } from '@/lib/dateTime'
 import { buildMockVisual, VISUAL_STYLES } from '@/lib/visuals'
 import { composeImage } from '@/lib/imageComposition'
 import { addToDeroule } from '@/lib/deroule'
@@ -46,6 +47,7 @@ function CompositionNumber({ name, value, min, max, step = 1, onChange, t }: {
 
 export default function IAImagesScreen({ stage }: { stage: Stage }): JSX.Element {
   const t = useT()
+  const lang = useContext(LangContext)
   const [prompt, setPrompt] = useState(() => t('visual.defaultPrompt'))
   const [style, setStyle] = useState<string>('Sobre')
   const [ratio, setRatio] = useState<VisualRatio>('16:9')
@@ -249,7 +251,7 @@ export default function IAImagesScreen({ stage }: { stage: Stage }): JSX.Element
 
   return <div className="visual-studio" aria-busy={busy}>
     {error && <div className="visual-error" role="alert"><div className="flashline danger"><i aria-hidden="true" className="ti ti-alert-triangle" /> {t(error)}{error === 'visual.loadError' && <button className="btn" onClick={() => void load()}>{t('core.retry')}</button>}</div>{errorDetails && <details><summary>{t('visual.errorDetails')}</summary><p>{errorDetails}</p></details>}</div>}
-    {notice && <div className="flashline" role="status"><i aria-hidden="true" className="ti ti-check" /> {t(notice)}</div>}
+    {notice && <div className="flashline success" role="status"><i aria-hidden="true" className="ti ti-check" /> {t(notice)}</div>}
     <div className="grid2">
       <div className="card visual-create-card">
         <div className="ch"><i aria-hidden="true" className="ti ti-sparkles" /> {t('visual.title')}<span className="ch-r badge">{configured ? 'OpenAI' : t('visual.local')}</span></div>
@@ -301,10 +303,10 @@ export default function IAImagesScreen({ stage }: { stage: Stage }): JSX.Element
         </fieldset>
         <p className="pcap">{configured ? `${t('visual.openaiReady')} ${imageModel}` : t('visual.localNote')}</p>
         <div className="visual-history-head"><h3>{t('visual.history')}</h3><span className="badge">{gallery.length}</span></div>
-        {loading ? <p role="status" className="empty">{t('visual.loading')}</p> : gallery.length === 0 ? <p className="empty">{t('visual.noHistory')}</p> : <div className="visual-history" aria-label={t('visual.history')}>
+        {loading ? <p role="status" className="empty">{t('visual.loading')}</p> : gallery.length === 0 ? <p className="empty">{t('visual.noHistory')}</p> : <div className="visual-history" role="group" aria-label={t('visual.history')}>
           {gallery.map((visual) => <button key={visual.id ?? visual.src} className={`visual-history-item${selected?.id === visual.id ? ' on' : ''}`} aria-pressed={selected?.id === visual.id} onClick={() => select(visual)} disabled={busy}>
             {visual.missing ? <i aria-hidden="true" className="ti ti-photo-off" /> : <img src={visual.src} alt="" />}
-            <span><strong>{visual.prompt}</strong><small>{t(styleKey(visual.style)) === styleKey(visual.style) ? visual.style : t(styleKey(visual.style))} · {visual.ratio} · {visual.model}</small><small>{visual.createdAt ? visual.createdAt.slice(0, 16).replace('T', ' ') : ''}{visual.missing ? ` · ${t('visual.missing')}` : ''}</small></span>
+            <span><strong>{visual.prompt}</strong><small>{t(styleKey(visual.style)) === styleKey(visual.style) ? visual.style : t(styleKey(visual.style))} · {visual.ratio} · {visual.model}</small><small>{visual.createdAt ? formatDateTime(visual.createdAt, lang) : ''}{visual.missing ? ` · ${t('visual.missing')}` : ''}</small></span>
           </button>)}
         </div>}
       </div>
@@ -317,7 +319,7 @@ export default function IAImagesScreen({ stage }: { stage: Stage }): JSX.Element
           </div>
           <p className="pcap visual-caption">{selected.prompt}</p>
           {!editing && <>
-            <p className="pcap">{selected.createdAt?.slice(0, 16).replace('T', ' ')} · {selected.model}{selected.parentId ? ` · ${t('visual.copy')}` : ''}</p>
+            <p className="pcap">{selected.createdAt ? formatDateTime(selected.createdAt, lang) : ''} · {selected.model}{selected.parentId ? ` · ${t('visual.copy')}` : ''}</p>
             {!!selected.inputs?.length && <div className="hintline visual-source-list"><strong>{t('visual.sources')}</strong>{selected.inputs.map((input, index) => <div key={`${input.mediaId}-${input.role}-${index}`}>{input.title} ({t(`visual.role.${input.role}`)}) · {input.usageRights || t('visual.unspecifiedRights')}</div>)}</div>}
             <div className="acts visual-actions">
               <button className="btn" disabled={busy || selected.missing} onClick={() => setEditing(true)}><i aria-hidden="true" className="ti ti-adjustments" />{t('visual.compose')}</button>
@@ -331,12 +333,85 @@ export default function IAImagesScreen({ stage }: { stage: Stage }): JSX.Element
           </>}
           {editing && <fieldset className="visual-fields visual-composer" disabled={busy}>
             <p className="hintline">{t('visual.composerHint')}</p><p className="hintline">{t('visual.flattenedHint')}</p>
-            <label className="visual-label" htmlFor="visual-overlay">{t('visual.overlayText')}</label><textarea id="visual-overlay" className="ftext" value={composition.text} maxLength={1000} onChange={(event) => setComposition((previous) => ({ ...previous, text: event.target.value }))} />
-            <div className="visual-numbers">{numberControl('fontSize', 12, 160)}<label className="visual-number"><span>{t('visual.textColor')}</span><input type="color" value={composition.color} onChange={(event) => setComposition((previous) => ({ ...previous, color: event.target.value }))} /></label>{numberControl('textX', 0, 90)}{numberControl('textY', 0, 90)}</div>
-            <details className="visual-details"><summary>{t('visual.crop')}</summary><div className="visual-numbers"><label className="visual-number"><span>{t('visual.outputRatio')}</span><select className="fselect" value={editRatio} onChange={(event) => setEditRatio(event.target.value as VisualRatio)}>{RATIOS.map((value) => <option key={value}>{value}</option>)}</select></label>{numberControl('zoom', 1, 3, .1)}{numberControl('cropX', 0, 100)}{numberControl('cropY', 0, 100)}</div></details>
-            <details className="visual-details"><summary>{t('visual.logo')}</summary><p className="hintline">{t('visual.logoHint')}</p><p className="hintline">{t('visual.referenceFormats')}</p><div className="visual-inline"><label className="visual-grow">{t('visual.logoImage')}<select className="fselect" value={composition.logoMediaId ?? ''} onChange={(event) => { setComposition((previous) => ({ ...previous, logoMediaId: event.target.value ? Number(event.target.value) : undefined })); setLogoRights(false) }}><option value="">{t('visual.noLogo')}</option>{media.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}</select></label><button className="btn" onClick={() => void importImages()}>{t('visual.importImages')}</button></div><div className="visual-numbers">{numberControl('logoX', 0, 90)}{numberControl('logoY', 0, 90)}{numberControl('logoWidth', 5, 50)}{numberControl('logoOpacity', 0, 1, .05)}</div>{composition.logoMediaId && <label className="visual-consent"><input type="checkbox" checked={logoRights} onChange={(event) => setLogoRights(event.target.checked)} />{t('visual.logoConsent')}</label>}</details>
+            <label className="visual-label" htmlFor="visual-overlay">{t('visual.overlayText')}</label><textarea
+              id="visual-overlay"
+              className="ftext"
+              value={composition.text}
+              maxLength={1000}
+              onChange={(event) => setComposition((previous) => ({ ...previous, text: event.target.value }))}
+            />
+            <div className="visual-numbers">
+              {numberControl('fontSize', 12, 160)}<label className="visual-number">
+                <span>{t('visual.textColor')}</span>
+                <input
+                  type="color"
+                  value={composition.color}
+                  onChange={(event) => setComposition((previous) => ({ ...previous, color: event.target.value }))}
+                />
+              </label>{numberControl('textX', 0, 90)}{numberControl('textY', 0, 90)}
+            </div>
+            <details className="visual-details">
+              <summary>{t('visual.crop')}</summary>
+              <div className="visual-numbers">
+                <label className="visual-number">
+                  <span>{t('visual.outputRatio')}</span>
+                  <select
+                    className="fselect"
+                    value={editRatio}
+                    onChange={(event) => setEditRatio(event.target.value as VisualRatio)}
+                  >
+                    {RATIOS.map((value) => <option key={value}>{value}</option>)}
+                  </select>
+                </label>{numberControl('zoom', 1, 3, .1)}{numberControl('cropX', 0, 100)}{numberControl('cropY', 0, 100)}
+              </div>
+            </details>
+            <details className="visual-details">
+              <summary>{t('visual.logo')}</summary>
+              <p className="hintline">{t('visual.logoHint')}</p>
+              <p className="hintline">{t('visual.referenceFormats')}</p>
+              <div className="visual-inline">
+                <label className="visual-grow">{t('visual.logoImage')}<select
+                  className="fselect"
+                  value={composition.logoMediaId ?? ''}
+                  onChange={(event) => {
+                    setComposition((previous) => ({ ...previous, logoMediaId: event.target.value ? Number(event.target.value) : undefined }))
+                    setLogoRights(false)
+                  }}
+                >
+                  <option value="">{t('visual.noLogo')}</option>
+                  {media.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
+                </select></label>
+                <button className="btn" onClick={() => void importImages()}>{t('visual.importImages')}</button>
+              </div>
+              <div className="visual-numbers">
+                {numberControl('logoX', 0, 90)}{numberControl('logoY', 0, 90)}{numberControl('logoWidth', 5, 50)}{numberControl('logoOpacity', 0, 1, .05)}
+              </div>
+              {composition.logoMediaId && (
+                <label className="visual-consent">
+                  <input type="checkbox" checked={logoRights} onChange={(event) => setLogoRights(event.target.checked)} />{t('visual.logoConsent')}
+                </label>
+              )}
+            </details>
             {compositionError && <p className="flashline danger" role="alert">{t(compositionError)}</p>}
-            <div className="acts"><button className="btn" onClick={() => { setEditing(false); setComposition({ ...DEFAULT_COMPOSITION }); setEditRatio(selected.ratio) }}>{t('core.cancel')}</button><button className="btn primary" disabled={!composed || composing || !!compositionError || (!!composition.logoMediaId && !logoRights)} onClick={() => void saveCopy()}><i aria-hidden="true" className="ti ti-device-floppy" />{operation === 'save' ? t('core.saving') : t('visual.saveCopy')}</button></div>
+            <div className="acts">
+              <button
+                className="btn"
+                onClick={() => {
+                  setEditing(false)
+                  setComposition({ ...DEFAULT_COMPOSITION })
+                  setEditRatio(selected.ratio)
+                }}
+              >
+                {t('core.cancel')}
+              </button>
+              <button
+                className="btn primary"
+                disabled={!composed || composing || !!compositionError || (!!composition.logoMediaId && !logoRights)}
+                onClick={() => void saveCopy()}
+              >
+                <i aria-hidden="true" className="ti ti-device-floppy" />{operation === 'save' ? t('core.saving') : t('visual.saveCopy')}
+              </button>
+            </div>
           </fieldset>}
         </>}
       </div>

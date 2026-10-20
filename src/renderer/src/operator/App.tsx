@@ -118,7 +118,13 @@ function liveAssemblyBackground(payload: ProjectionPayload | null, slide: Slide 
 }
 
 export default function App(): JSX.Element {
-  const [tab, setTab] = useState<string>('bible')
+  const [tab, setTabState] = useState<string>('bible')
+  // Quitter Captation démonte l'écran et coupe la prise/diffusion en cours : confirmation préalable.
+  const captationLeaveMessage = useRef('')
+  const setTab = useCallback((next: string): void => {
+    if (next !== 'captation' && captationLeaveMessage.current && !window.confirm(captationLeaveMessage.current)) return
+    setTabState(next)
+  }, [])
   const [preview, setPreview] = useState<Slide | null>(null)
   const [live, setLive] = useState<Slide | null>(null)
   const [livePayload, setLivePayload] = useState<ProjectionPayload | null>(null)
@@ -777,7 +783,7 @@ export default function App(): JSX.Element {
           {tab === 'audio' && <IAAudioScreen stage={stage} />}
           {tab === 'tts' && <TTSScreen />}
           {tab === 'visuels' && <IAImagesScreen stage={stage} />}
-          {tab === 'captation' && <CaptationScreen />}
+          {tab === 'captation' && <CaptationScreen onBusyChange={(busy) => { captationLeaveMessage.current = busy ? t('capture.leaveConfirm') : '' }} />}
           {tab === 'sondages' && <SondagesScreen stage={stage} livePayload={livePayload} />}
           {tab === 'projection' && <ProjectionScreen stage={stage} live={live} livePayload={livePayload} onProjectionBackgroundChange={setProjectionBg} onHomeBackgroundChange={setHomeBg} onReturnBackgroundChange={setReturnBg} onReturnContentChange={setPastorContent} onOpenTimers={() => setTab('minuteurs')} />}
           {tab === 'parametres' && <ParametresScreen onSaved={(st) => {

@@ -44,4 +44,21 @@ describe('detectReferences', () => {
   it('renvoie une liste vide sans référence', () => {
     expect(detectReferences('bonjour à tous')).toEqual([])
   })
+  it('garde la majuscule accentuée des livres (Ésaïe, Éphésiens, Ézéchiel)', () => {
+    expect(detectReferences('Ésaïe 53:5')[0]).toMatchObject({ reference: 'Ésaïe 53:5', book: 'Ésaïe', chapter: 53, verse: 5 })
+    expect(detectReferences('Lisons Éphésiens 2:8 ensemble')[0]).toMatchObject({ reference: 'Éphésiens 2:8' })
+    expect(detectReferences('Ézéchiel 37')[0]).toMatchObject({ reference: 'Ézéchiel 37', chapter: 37 })
+    expect(detectReferences('Ésaïe chapitre 53 verset 5')[0]).toMatchObject({ reference: 'Ésaïe 53:5' })
+  })
+  it('ne commence pas une référence au milieu d’un mot', () => {
+    expect(detectReferences('xJean 3:16').map((r) => r.reference)).not.toContain('Jean 3:16')
+  })
+  it('ne double pas « Romains 8 verset 28 » par le chapitre entier', () => {
+    expect(detectReferences('Romains 8 verset 28').map((r) => r.reference)).toEqual(['Romains 8:28'])
+    expect(detectReferences('Jean 3:16 puis Romains 8 verset 28').map((r) => r.reference)).toEqual(['Romains 8:28', 'Jean 3:16'])
+  })
+  it('garde une référence chiffrée qui suit une forme parlée non reconnue', () => {
+    // La forme parlée avale « vingt trois puis Jean » sans former de nombre : elle ne doit pas masquer Jean 3:16.
+    expect(detectReferences('Psaume chapitre vingt trois puis Jean 3:16').map((r) => r.reference)).toContain('Jean 3:16')
+  })
 })
