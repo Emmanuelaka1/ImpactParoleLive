@@ -245,13 +245,15 @@ describe('MinuteursScreen — écran de retour pasteur', () => {
       fireEvent.change(screen.getByLabelText('Durée personnalisée (minutes)'), { target: { value: '1' } })
       expect(bigTimer()).toHaveClass('warn')
       expect(bigTimer()).not.toHaveAttribute('style')
-      expect(screen.getByRole('status')).toHaveTextContent('Seuil d’alerte atteint')
+      expect(screen.getByRole('status')).toHaveTextContent('Seuil atteint')
+      // Badge dans l'en-tête de la console : son apparition ne décale pas les commandes sous le minuteur.
+      expect(screen.getByRole('status').closest('.ch')).not.toBeNull()
 
       fireEvent.click(screen.getByRole('button', { name: 'Démarrer', exact: true }))
       act(() => { vi.advanceTimersByTime(61_000) })
       expect(bigTimer()).toHaveClass('over')
       expect(bigTimer().textContent).toBe('-00:01')
-      expect(screen.getByRole('status')).toHaveTextContent('Temps écoulé')
+      expect(screen.getByRole('status')).toHaveTextContent('Temps dépassé')
     } finally {
       vi.useRealTimers()
     }

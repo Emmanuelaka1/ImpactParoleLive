@@ -250,22 +250,19 @@
 }
 
 /* v2 · live */
-/* Minuteurs : l'alerte du grand minuteur passe par des classes (plus de style en ligne) et un libellé. */
-.op .content-minuteurs .timer-console-card .big-timer.warn { color: var(--warn); }
-.op .content-minuteurs .timer-console-card .big-timer.over { color: var(--danger); }
+/* Minuteurs : seuil atteint / dépassement = couleur + badge texte (role="status") dans l'en-tête de la
+   console, pour ne pas décaler les commandes au moment de l'alerte. Mêmes règles que la feuille Minuteurs
+   de develop_v2 (lot design) : doublon à retirer lors de la fusion. */
+.op .content-minuteurs .timer-console-card .big-timer.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 55%, var(--line)); }
+.op .content-minuteurs .timer-console-card .big-timer.over { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 55%, var(--line)); }
+.op .content-minuteurs .timer-alert { margin-left: auto; display: inline-flex; }
 .op .content-minuteurs .timer-alert-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin: -4px 0 10px;
-  padding: 3px 10px;
-  border: 1px solid currentColor;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 600;
+  display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px;
+  border: 1px solid; border-radius: 999px; font-size: var(--fs-xs, 12px); font-weight: 650; line-height: 1.1;
 }
-.op .content-minuteurs .timer-alert-badge.warn { color: var(--warn); }
-.op .content-minuteurs .timer-alert-badge.over { color: var(--danger); }
+.op .content-minuteurs .timer-alert-badge i { font-size: 14px; }
+.op .content-minuteurs .timer-alert-badge.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); background: color-mix(in srgb, var(--warn) 10%, transparent); }
+.op .content-minuteurs .timer-alert-badge.over { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, var(--line)); background: color-mix(in srgb, var(--danger) 10%, transparent); }
 /* Durée : le select garde la largeur de ses libellés (« 120 min ») au lieu de se tasser à côté du champ. */
 .op .content-minuteurs .timer-duration-field { display: flex; gap: 8px; align-items: center; }
 .op .content-minuteurs .timer-console-card .timer-duration-select { flex: 0 0 auto; min-width: 104px; }

@@ -103,8 +103,15 @@ export function TimerProvider({ children }: { children: ReactNode }): JSX.Elemen
   const [now, setNow] = useState(() => new Date())
   const [targetHM, setTargetHM] = useState('11:00')
   const [threshold, setThreshold] = useState(120)
-  // Intervention par défaut dans la langue au montage ; jamais retraduite ensuite (saisie de la régie).
-  const [speaker, setSpeaker] = useState(() => t('timer.defaultSpeaker'))
+  // Intervention saisie par la régie (null = jamais saisie). Tant qu'elle ne l'est pas, l'intervention par
+  // défaut suit la langue de l'interface : App ne la connaît qu'après avoir lu les réglages, bien après le
+  // montage de ce moteur. Une saisie (ou un préréglage chargé) n'est jamais retraduite.
+  const [customSpeaker, setCustomSpeaker] = useState<string | null>(null)
+  const defaultSpeaker = t('timer.defaultSpeaker')
+  const speaker = customSpeaker ?? defaultSpeaker
+  const setSpeaker = useCallback<Dispatch<SetStateAction<string>>>((next) => {
+    setCustomSpeaker((current) => typeof next === 'function' ? next(current ?? defaultSpeaker) : next)
+  }, [defaultSpeaker])
   const [onReturn, setOnReturn] = useState(false)
   const [activePresetId, setActivePresetId] = useState<number | null>(null)
 

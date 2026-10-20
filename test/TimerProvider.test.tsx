@@ -278,6 +278,24 @@ describe('TimerProvider — heure cible et langue', () => {
     expect(setTimer).toHaveBeenLastCalledWith({ text: '00:00', label: 'Stopwatch', alert: undefined })
   })
 
+  // En production, App monte le moteur en français puis bascule la langue après lecture des réglages :
+  // l'intervention par défaut doit suivre, mais jamais une intervention saisie par la régie.
+  it('traduit l’intervention par défaut quand la langue arrive après le montage, sans retraduire une saisie', () => {
+    const view = render(<LangContext.Provider value="fr"><TimerProvider><Consumer /></TimerProvider></LangContext.Provider>)
+    act(() => { timer.setOnReturn(true) })
+    expect(setTimer).toHaveBeenLastCalledWith({ text: '10:00', label: 'Prédication', alert: undefined })
+
+    view.rerender(<LangContext.Provider value="en"><TimerProvider><Consumer /></TimerProvider></LangContext.Provider>)
+    expect(timer.speaker).toBe('Sermon')
+    expect(setTimer).toHaveBeenLastCalledWith({ text: '10:00', label: 'Sermon', alert: undefined })
+
+    act(() => { timer.setSpeaker((current) => `${current} 2`) })
+    view.rerender(<LangContext.Provider value="fr"><TimerProvider><Consumer /></TimerProvider></LangContext.Provider>)
+    expect(timer.speaker).toBe('Sermon 2')
+    act(() => { timer.setSpeaker('') })
+    expect(timer.speaker).toBe('')
+  })
+
   it('conserve le préréglage chargé tant que le moteur reste monté', () => {
     const view = renderTimer()
     act(() => { timer.setActivePresetId(7) })

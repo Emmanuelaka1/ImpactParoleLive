@@ -147,12 +147,14 @@ export default function MinuteursScreen(): JSX.Element {
         </div>
 
         <div className={`card timer-console-card${running ? ' running' : ''}`}>
-          <div className="ch"><i aria-hidden="true" className="ti ti-adjustments" /> {tr(`timer.${type}`)}</div>
-          <div className={`big-timer${alert ? ` ${alert}` : ''}`}>{display}</div>
-          {/* L'alerte ne passe pas que par la couleur : un libellé l'annonce aussi (hors .big-timer). */}
-          <div className="timer-alert-state" role="status">
-            {alert && <span className={`timer-alert-badge ${alert}`}><i aria-hidden="true" className={`ti ${alert === 'over' ? 'ti-alarm' : 'ti-alert-triangle'}`} /> {tr(alert === 'over' ? 'timer.alertOver' : 'timer.alertWarn')}</span>}
+          <div className="ch">
+            <i aria-hidden="true" className="ti ti-adjustments" /> {tr(`timer.${type}`)}
+            {/* L'alerte n'est pas portée par la seule couleur (WCAG 1.4.1) : badge texte annoncé, hors de .big-timer. */}
+            <span className="timer-alert" role="status">
+              {alert && <span className={`timer-alert-badge ${alert}`}><i aria-hidden="true" className={`ti ${alert === 'over' ? 'ti-alarm' : 'ti-alert-triangle'}`} /> {tr(alert === 'over' ? 'timer.alertOver' : 'timer.alertWarn')}</span>}
+            </span>
           </div>
+          <div className={`big-timer${alert ? ` ${alert}` : ''}`}>{display}</div>
 
           <div className="timer-ctrls">
             {type !== 'clock' && type !== 'target' && (
