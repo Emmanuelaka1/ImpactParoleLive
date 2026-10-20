@@ -44,10 +44,10 @@ describe('Projection — rendu', () => {
   })
 
   it('rend un verset avec sa référence', () => {
-    render(<Projection />)
+    const { container } = render(<Projection />)
     send({ kind: 'verse', text: 'Car Dieu a tant aimé le monde', reference: 'Jean 3:16' })
     expect(screen.getByText(/Car Dieu a tant aimé/)).toBeInTheDocument()
-    expect(screen.getByText('Jean 3:16')).toBeInTheDocument()
+    expect(container.querySelector('.verse-ref-label')).toHaveTextContent('Jean 3:16')
     expect(screen.queryByLabelText(/^Version /)).not.toBeInTheDocument()
   })
 
@@ -57,7 +57,7 @@ describe('Projection — rendu', () => {
     expect(container.querySelector('.pscreen.verse-inline')).not.toBeNull()
     expect(screen.getByText('16')).toBeInTheDocument()
     expect(screen.getByText('17')).toBeInTheDocument()
-    expect(screen.getByText('Jean 3:16-17')).toBeInTheDocument()
+    expect(container.querySelector('.verse-ref-label')).toHaveTextContent('Jean 3:16-17')
     expect(screen.getByLabelText('Version LSG')).toHaveTextContent('LSG')
     expect(screen.queryByText('1/2')).not.toBeInTheDocument()
   })

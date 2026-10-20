@@ -545,7 +545,7 @@ test('golden - écran de retour pasteur avec verset', async ({ page }) => {
 
   await expect(page.locator('.rscreen.verse-mode')).toBeVisible()
   await expect(page.getByText(/Car Dieu a tant aimé le monde/)).toBeVisible()
-  await expect(page.getByText('Jean 3:16', { exact: true })).toBeVisible()
+  await expect(page.locator('.verse-ref-label')).toHaveText('Jean 3:16')
 
   await expectGolden(page, 'return-verse.png', false)
 })
