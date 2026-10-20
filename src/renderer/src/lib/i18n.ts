@@ -875,6 +875,8 @@ export const DICT: Record<string, { fr: string; en: string }> = {
   'timer.createFirst': { fr: 'Créer le premier', en: 'Create the first one' },
   'timer.active': { fr: 'Chargé', en: 'Loaded' },
   'timer.alertAt': { fr: 'alerte à', en: 'warning at' },
+  'timer.alertWarn': { fr: 'Seuil atteint', en: 'Threshold reached' },
+  'timer.alertOver': { fr: 'Temps dépassé', en: 'Time exceeded' },
   'timer.loadPreset': { fr: 'Charger', en: 'Load' },
   'timer.startPreset': { fr: 'Démarrer', en: 'Start' },
   'timer.deletePreset': { fr: 'Supprimer', en: 'Delete' },
