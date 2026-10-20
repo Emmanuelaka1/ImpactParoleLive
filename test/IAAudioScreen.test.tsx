@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { Stage } from '@/operator/stage'
+import { addToDeroule } from '@/lib/deroule'
+import { LangContext } from '@/lib/i18n'
+import { RealtimeTranscriptionError, type RealtimeTranscriptionCallbacks } from '@/lib/realtimeTranscription'
 
 const h = vi.hoisted(() => ({
   status: vi.fn(),
@@ -40,15 +43,35 @@ vi.mock('@/lib/realtimeTranscription', async (importOriginal) => {
 vi.mock('@/lib/deroule', () => ({ addToDeroule: vi.fn() }))
 
 class NetworkSpeechRecognition {
+  // Code d'erreur Web Speech simulé (la classe est lue une seule fois à l'import de l'écran).
+  static error = 'network'
   onerror?: (event: { error: string }) => void
   onend?: () => void
   start(): void {
     setTimeout(() => {
-      this.onerror?.({ error: 'network' })
+      this.onerror?.({ error: NetworkSpeechRecognition.error })
       this.onend?.()
     }, 0)
   }
   stop(): void {}
+}
+
+const jean316 = {
+  reference: 'Jean 3:16',
+  versionCode: 'LSG',
+  text: 'Car Dieu a tant aimé le monde',
+  book: 'Jean',
+  chapter: 3,
+  verse: 16,
+  score: 100
+}
+
+const browserOnlyStatus = {
+  configured: false,
+  textModel: 'browser-only',
+  imageModel: 'mock-svg',
+  transcriptionModel: 'browser-only',
+  realtimeTranscriptionModel: 'browser-only'
 }
 
 class FakeMediaRecorder {
@@ -64,9 +87,18 @@ class FakeMediaRecorder {
 }
 
 describe('IAAudioScreen', () => {
+  // Le premier import (transformation de l'écran et de ses modules) peut dépasser le
+  // délai d'un test sur une machine chargée : il est fait une fois, hors des tests.
+  // Web Speech est lu à l'import de l'écran, il doit donc être simulé avant.
+  beforeAll(async () => {
+    Object.defineProperty(window, 'webkitSpeechRecognition', { configurable: true, value: NetworkSpeechRecognition })
+    await import('@/operator/screens/IAAudioScreen')
+  }, 60_000)
+
   beforeEach(() => {
     vi.clearAllMocks()
     FakeMediaRecorder.instances = []
+    NetworkSpeechRecognition.error = 'network'
     h.status.mockResolvedValue({
       configured: true,
       textModel: 'gpt-5.6-terra',
@@ -301,5 +333,149 @@ describe('IAAudioScreen', () => {
     expect(await screen.findByText('AudioContext indisponible')).toBeVisible()
     expect(stop).toHaveBeenCalledOnce()
     expect(h.transcribeAudio).not.toHaveBeenCalled()
+  })
+
+  it('n’historise qu’une fois une suggestion et garde son statut quand la transcription continue', async () => {
+    h.status.mockResolvedValue(browserOnlyStatus)
+    h.bibleSearch.mockResolvedValue([jean316])
+    const { default: IAAudioScreen } = await import('@/operator/screens/IAAudioScreen')
+    const stage: Stage = { preview: vi.fn(), go: vi.fn(), loadForEdit: vi.fn() }
+    render(<IAAudioScreen stage={stage} />)
+
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Jean 3:16' } })
+    expect(await screen.findByText('Référence explicite', {}, { timeout: 2500 })).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Projeter' }))
+    await waitFor(() => expect(h.historyUpdateStatus).toHaveBeenCalledWith(1, 'projected'))
+
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Jean 3:16 amen' } })
+    await waitFor(() => expect(h.bibleSearch).toHaveBeenCalledWith('Jean 3:16 amen'), { timeout: 2500 })
+    await act(async () => { await new Promise((done) => setTimeout(done, 50)) })
+
+    expect(h.historyRecord).toHaveBeenCalledOnce()
+    expect(screen.getByText('Projeté')).toBeVisible()
+    expect(screen.getByRole('tab', { name: /Suggestions/ })).toHaveTextContent('1')
+  })
+
+  it('cherche encore les références récentes d’une longue prédication', async () => {
+    h.status.mockResolvedValue(browserOnlyStatus)
+    const { default: IAAudioScreen } = await import('@/operator/screens/IAAudioScreen')
+    const stage: Stage = { preview: vi.fn(), go: vi.fn(), loadForEdit: vi.fn() }
+    render(<IAAudioScreen stage={stage} />)
+    const sermon = `${'Nous avançons ensemble dans la parole ce matin. '.repeat(30)}${Array.from({ length: 10 }, (_, i) => `Jean ${i + 1}:1`).join(' puis ')}`
+
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: sermon } })
+
+    await waitFor(() => expect(h.bibleSearch).toHaveBeenCalledWith('Jean 10:1'), { timeout: 2500 })
+    expect(h.bibleSearch).not.toHaveBeenCalledWith('Jean 1:1')
+  })
+
+  it('demande l’autorisation micro en anglais quand les libellés sont masqués', async () => {
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: {
+        getUserMedia: h.getUserMedia,
+        enumerateDevices: vi.fn().mockResolvedValue([{ kind: 'audioinput', deviceId: 'a', label: '' }]),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn()
+      }
+    })
+    const { default: IAAudioScreen } = await import('@/operator/screens/IAAudioScreen')
+    const stage: Stage = { preview: vi.fn(), go: vi.fn(), loadForEdit: vi.fn() }
+    render(<LangContext.Provider value="en"><IAAudioScreen stage={stage} /></LangContext.Provider>)
+
+    expect(await screen.findByText('Permission needed')).toBeVisible()
+    expect(screen.getByRole('option', { name: 'Mic 1' })).toBeInTheDocument()
+  })
+
+  it('signale un ajout au déroulé impossible sans marquer la suggestion', async () => {
+    h.status.mockResolvedValue(browserOnlyStatus)
+    h.bibleSearch.mockResolvedValue([jean316])
+    vi.mocked(addToDeroule).mockRejectedValueOnce(new Error('plan verrouillé'))
+    const { default: IAAudioScreen } = await import('@/operator/screens/IAAudioScreen')
+    const stage: Stage = { preview: vi.fn(), go: vi.fn(), loadForEdit: vi.fn() }
+    render(<IAAudioScreen stage={stage} />)
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Jean 3:16' } })
+    await screen.findByText('Référence explicite', {}, { timeout: 2500 })
+
+    fireEvent.click(screen.getByRole('button', { name: '+ Déroulé' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Impossible d’ajouter au déroulé.')
+    expect(h.historyUpdateStatus).not.toHaveBeenCalled()
+    expect(screen.getByText('Détecté')).toBeVisible()
+  })
+
+  it('explique un statut IA indisponible', async () => {
+    h.status.mockRejectedValue(new Error('Service IA indisponible.'))
+    const { default: IAAudioScreen } = await import('@/operator/screens/IAAudioScreen')
+    const stage: Stage = { preview: vi.fn(), go: vi.fn(), loadForEdit: vi.fn() }
+    render(<IAAudioScreen stage={stage} />)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Service IA indisponible.')
+  })
+
+  it('libère et signale une session Realtime fermée par le serveur', async () => {
+    let callbacks!: RealtimeTranscriptionCallbacks
+    const stop = vi.fn()
+    h.connectRealtime.mockImplementationOnce(async (_token, _stream, received: RealtimeTranscriptionCallbacks) => {
+      callbacks = received
+      received.onState?.('live')
+      return { stop }
+    })
+    const { default: IAAudioScreen } = await import('@/operator/screens/IAAudioScreen')
+    const stage: Stage = { preview: vi.fn(), go: vi.fn(), loadForEdit: vi.fn() }
+    render(<IAAudioScreen stage={stage} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Direct Realtime' }))
+    await screen.findByRole('button', { name: 'Arrêter le direct' })
+    const options = h.connectRealtime.mock.calls[0][3] as { signal: AbortSignal }
+
+    act(() => callbacks.onState?.('closed'))
+
+    expect(stop).toHaveBeenCalledOnce()
+    expect(options.signal.aborted).toBe(true)
+    expect(screen.getByRole('button', { name: 'Direct Realtime' })).toBeVisible()
+    expect(screen.getByRole('alert')).toHaveTextContent('Session Realtime terminée par le serveur')
+  })
+
+  it('ferme la connexion obtenue après une erreur survenue pendant la connexion', async () => {
+    const stop = vi.fn()
+    h.connectRealtime.mockImplementationOnce(async (_token, _stream, received: RealtimeTranscriptionCallbacks) => {
+      received.onState?.('live')
+      received.onError(new RealtimeTranscriptionError('connection_failed', 'failed'))
+      return { stop }
+    })
+    const { default: IAAudioScreen } = await import('@/operator/screens/IAAudioScreen')
+    const stage: Stage = { preview: vi.fn(), go: vi.fn(), loadForEdit: vi.fn() }
+    render(<IAAudioScreen stage={stage} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Direct Realtime' }))
+
+    await waitFor(() => expect(stop).toHaveBeenCalledOnce())
+    expect(screen.getByRole('alert')).toHaveTextContent('Connexion Realtime perdue. Le micro a été libéré.')
+    expect(screen.getByRole('button', { name: 'Direct Realtime' })).toBeVisible()
+  })
+
+  it('traduit le code d’erreur Web Speech au lieu de l’afficher brut', async () => {
+    NetworkSpeechRecognition.error = 'not-allowed'
+    h.status.mockResolvedValue(browserOnlyStatus)
+    const { default: IAAudioScreen } = await import('@/operator/screens/IAAudioScreen')
+    const stage: Stage = { preview: vi.fn(), go: vi.fn(), loadForEdit: vi.fn() }
+    render(<IAAudioScreen stage={stage} />)
+    fireEvent.click(await screen.findByRole('button', { name: "Démarrer l'écoute" }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Écoute navigateur indisponible : accès au micro refusé.')
+    expect(screen.queryByText(/not-allowed/)).not.toBeInTheDocument()
+  })
+
+  it('relie onglets et panneau et les parcourt au clavier', async () => {
+    const { default: IAAudioScreen } = await import('@/operator/screens/IAAudioScreen')
+    const stage: Stage = { preview: vi.fn(), go: vi.fn(), loadForEdit: vi.fn() }
+    render(<IAAudioScreen stage={stage} />)
+    const suggestions = screen.getByRole('tab', { name: /Suggestions/ })
+    expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', suggestions.id)
+
+    fireEvent.keyDown(suggestions, { key: 'ArrowRight' })
+
+    const history = screen.getByRole('tab', { name: /Historique/ })
+    expect(history).toHaveAttribute('aria-selected', 'true')
+    expect(history).toHaveFocus()
+    expect(screen.getByRole('tabpanel')).toHaveAttribute('id', history.getAttribute('aria-controls'))
   })
 })

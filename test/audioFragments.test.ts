@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { candidateAudioSearches } from '@/lib/audioFragments'
+import { candidateAudioSearches, recentTranscriptWindow } from '@/lib/audioFragments'
 
 describe('candidateAudioSearches', () => {
   it('accepte un fragment court de deux mots utiles', () => {
@@ -15,5 +15,18 @@ describe('candidateAudioSearches', () => {
       'maintenant car Dieu a tant aime le monde',
       'a tant aime le monde'
     ])
+  })
+})
+
+describe('recentTranscriptWindow', () => {
+  it('garde une transcription courte entière, premier mot compris', () => {
+    expect(recentTranscriptWindow('  Jean 3:16  ')).toBe('Jean 3:16')
+  })
+
+  it('ne relit que la fin d’une longue transcription sans mot coupé', () => {
+    const recent = recentTranscriptWindow(`${'parole '.repeat(200)}Ésaïe 53:5`, 40)
+    expect(recent.endsWith('Ésaïe 53:5')).toBe(true)
+    expect(recent.length).toBeLessThanOrEqual(40)
+    expect(recent.split(' ').every((word) => word === 'parole' || word === 'Ésaïe' || word === '53:5')).toBe(true)
   })
 })
