@@ -84,7 +84,7 @@ for (const rel of [
   'electron.vite.config.ts',
   'tsconfig.node.json',
   'tsconfig.web.json',
-  'vitest.config.ts',
+  'vitest.config.mts',
   'db/schema_v1.sql',
   'db/seed_v1.sql',
   'src/main/index.ts',
