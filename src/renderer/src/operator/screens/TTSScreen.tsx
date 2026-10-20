@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type {
+  ActionResult,
   AiStatus,
   AiTtsEnhanceResult,
   TtsGeneration,
@@ -17,10 +18,13 @@ import {
   MAX_AI_TTS_TEXT_CHARACTERS
 } from '@shared/tts'
 import { api } from '@/lib/api'
-import { useT } from '@/lib/i18n'
+import { LangContext, useT } from '@/lib/i18n'
+import { formatDateTime } from '@/lib/dateTime'
+import { tabListKeyDown } from '@/lib/ariaTabs'
 import EmptyState from '../EmptyState'
 
-type LibraryTab = 'samples' | 'history'
+const LIBRARY_TABS = ['samples', 'history'] as const
+type LibraryTab = typeof LIBRARY_TABS[number]
 
 const LOCAL_SPEED_PRESETS = [
   { value: 0.7, key: 'tts.speedSlow' },
@@ -117,6 +121,246 @@ function SpeechSpeedControl({
   )
 }
 
+/** Proposition d'amélioration IA, à appliquer ou écarter par l'opérateur. */
+function TtsEnhancementPreview({
+  enhancement,
+  onCancel,
+  onApply
+}: {
+  enhancement: AiTtsEnhanceResult
+  onCancel: () => void
+  onApply: () => void
+}): JSX.Element {
+  const t = useT()
+  return (
+    <section className="tts-enhancement-panel" aria-live="polite">
+      <div className="tts-enhancement-head">
+        <span>
+          <i aria-hidden="true" className="ti ti-sparkles" />
+          <span>
+            <strong>{t('tts.enhancementPreview')}</strong>
+            <small>{enhancement.summary}</small>
+          </span>
+        </span>
+        <span className={`tts-enhancement-mode ${enhancement.mode}`}>
+          {enhancement.mode === 'audio_tags' ? t('tts.audioTagsMode') : t('tts.localProsodyMode')}
+        </span>
+      </div>
+      {enhancement.tags.length > 0 && (
+        <div className="tts-enhancement-tags" role="group" aria-label={t('tts.addedTags')}>
+          {enhancement.tags.map((tag, index) => <code key={`${tag}-${index}`}>{tag}</code>)}
+        </div>
+      )}
+      <pre>{enhancement.text}</pre>
+      <p><i aria-hidden="true" className="ti ti-shield-lock" /> {t('tts.enhancePrivacy')}</p>
+      <div className="tts-enhancement-actions">
+        <button type="button" className="btn" onClick={onCancel}>
+          {t('tts.cancelEnhancement')}
+        </button>
+        <button type="button" className="btn primary" onClick={onApply}>
+          <i aria-hidden="true" className="ti ti-check" /> {t('tts.applyEnhancement')}
+        </button>
+      </div>
+    </section>
+  )
+}
+
+/** Réglages avancés : mêmes curseurs, libellés propres au moteur local ou à ElevenLabs. */
+function TtsAdvancedSettings({
+  provider,
+  settings,
+  onPatch
+}: {
+  provider: TtsProvider
+  settings: TtsVoiceSettings
+  onPatch: (patch: Partial<TtsVoiceSettings>) => void
+}): JSX.Element {
+  const t = useT()
+  return (
+    <details className="tts-settings">
+      <summary><i aria-hidden="true" className="ti ti-adjustments-horizontal" /> {t('tts.settings')}</summary>
+      <div className="tts-settings-grid">
+        <Slider
+          label={provider === 'local' ? t('tts.localTemperature') : t('tts.stability')}
+          value={settings.stability}
+          onChange={(value) => onPatch({ stability: value })}
+        />
+        <Slider
+          label={provider === 'local' ? t('tts.localFidelity') : t('tts.similarity')}
+          value={settings.similarityBoost}
+          onChange={(value) => onPatch({ similarityBoost: value })}
+        />
+        <Slider
+          label={provider === 'local' ? t('tts.localExpression') : t('tts.style')}
+          value={settings.style}
+          onChange={(value) => onPatch({ style: value })}
+        />
+        {provider === 'elevenlabs' && (
+          <Slider
+            label={t('tts.speed')}
+            value={settings.speed}
+            min={0.7}
+            max={1.2}
+            step={0.01}
+            display={`${settings.speed.toFixed(2)}×`}
+            onChange={(value) => onPatch({ speed: value })}
+          />
+        )}
+      </div>
+      {provider === 'elevenlabs' && (
+        <label className="tts-toggle">
+          <input
+            type="checkbox"
+            checked={settings.speakerBoost}
+            onChange={(event) => onPatch({ speakerBoost: event.target.checked })}
+          />
+          <span><strong>{t('tts.speakerBoost')}</strong><small>{t('tts.speakerBoostHint')}</small></span>
+        </label>
+      )}
+    </details>
+  )
+}
+
+/** Bibliothèque vocale : aperçus importés et discours générés, en onglets ARIA. */
+function TtsLibrary({
+  tab,
+  onTabChange,
+  samples,
+  history,
+  sampleId,
+  importing,
+  onImport,
+  onUseSample,
+  onRemoveSample,
+  onExport,
+  onRemoveGeneration
+}: {
+  tab: LibraryTab
+  onTabChange: (tab: LibraryTab) => void
+  samples: TtsVoiceSample[]
+  history: TtsGeneration[]
+  sampleId: number | null
+  importing: boolean
+  onImport: () => void
+  onUseSample: (sample: TtsVoiceSample) => void
+  onRemoveSample: (sample: TtsVoiceSample) => void
+  onExport: (generation: TtsGeneration) => void
+  onRemoveGeneration: (generation: TtsGeneration) => void
+}): JSX.Element {
+  const t = useT()
+  const lang = useContext(LangContext)
+  return (
+    <section className="card tts-library-card">
+      <div className="ch tts-library-head">
+        <span><i aria-hidden="true" className="ti ti-library" /> {t('tts.library')}</span>
+        <span
+          className="seg"
+          role="tablist"
+          aria-label={t('tts.library')}
+          onKeyDown={tabListKeyDown(LIBRARY_TABS, tab, onTabChange, (value) => `tts-tab-${value}`)}
+        >
+          {LIBRARY_TABS.map((value) => (
+            <button
+              key={value}
+              type="button"
+              role="tab"
+              id={`tts-tab-${value}`}
+              aria-controls={`tts-panel-${value}`}
+              aria-selected={tab === value}
+              tabIndex={tab === value ? 0 : -1}
+              className={tab === value ? 'on' : ''}
+              onClick={() => onTabChange(value)}
+            >
+              {t(`tts.${value}`)} <b>{value === 'samples' ? samples.length : history.length}</b>
+            </button>
+          ))}
+        </span>
+      </div>
+
+      <div className="tts-library-panel" role="tabpanel" id={`tts-panel-${tab}`} aria-labelledby={`tts-tab-${tab}`}>
+        {tab === 'samples' && (
+          <>
+            <div className="tts-sample-intro">
+              <span><i aria-hidden="true" className="ti ti-lock" /></span>
+              <div>
+                <strong>{t('tts.privateSamples')}</strong>
+                <p>{t('tts.sampleExplanation')}</p>
+              </div>
+              <button type="button" className="btn" disabled={importing} onClick={onImport}>
+                <i aria-hidden="true" className={`ti ${importing ? 'ti-loader-2' : 'ti-upload'}`} />
+                {t('tts.importSamples')}
+              </button>
+            </div>
+            {samples.length === 0 ? (
+              <EmptyState icon="ti-headphones-off" title={t('tts.noSampleTitle')} description={t('tts.noSample')} fill />
+            ) : (
+              <div className="tts-library-list">
+                {samples.map((sample) => (
+                  <article className={`tts-audio-item${sample.id === sampleId ? ' selected' : ''}`} key={sample.id}>
+                    <div className="tts-audio-meta">
+                      <span className="tts-voice-avatar">{sample.name.slice(0, 1).toUpperCase()}</span>
+                      <span>
+                        <strong>{sample.name}</strong>
+                        <small>{t('tts.localVoice')} · {sample.fileName}</small>
+                      </span>
+                      <button
+                        className="btn icon-only"
+                        type="button"
+                        aria-label={t('tts.useModel')}
+                        title={t('tts.useModel')}
+                        onClick={() => onUseSample(sample)}
+                      >
+                        <i aria-hidden="true" className="ti ti-sparkles" />
+                      </button>
+                      <button className="btn danger icon-only" type="button" aria-label={t('tts.removeSample')} title={t('tts.removeSample')} onClick={() => onRemoveSample(sample)}>
+                        <i aria-hidden="true" className="ti ti-trash" />
+                      </button>
+                    </div>
+                    <audio controls preload="metadata" src={sample.src} />
+                  </article>
+                ))}
+              </div>
+            )}
+          </>
+        )}
+
+        {tab === 'history' && (
+          history.length === 0 ? (
+            <EmptyState icon="ti-wave-sine" title={t('tts.noHistoryTitle')} description={t('tts.noHistory')} fill />
+          ) : (
+            <div className="tts-library-list">
+              {history.map((generation) => (
+                <article className="tts-audio-item" key={generation.id}>
+                  <div className="tts-audio-meta">
+                    <span className="tts-voice-avatar"><i aria-hidden="true" className="ti ti-volume" /></span>
+                    <span>
+                      <strong>{generation.voiceName}</strong>
+                      <small>
+                        {generation.provider === 'local' ? t('tts.providerLocal') : 'ElevenLabs'}
+                        {' · '}{t(`tts.model.${generation.modelId}.name`)}
+                        {' · '}{generation.settings.speed.toFixed(2)}×
+                        {' · '}<time dateTime={generation.createdAt}>{formatDateTime(generation.createdAt, lang)}</time>
+                      </small>
+                    </span>
+                    <button className="btn icon-only" type="button" aria-label={t('tts.export')} title={t('tts.export')} onClick={() => onExport(generation)}>
+                      <i aria-hidden="true" className="ti ti-download" />
+                    </button>
+                    <button className="btn danger icon-only" type="button" aria-label={t('tts.removeGeneration')} title={t('tts.removeGeneration')} onClick={() => onRemoveGeneration(generation)}>
+                      <i aria-hidden="true" className="ti ti-trash" />
+                    </button>
+                  </div>
+                  <p className="tts-generation-text">{generation.text}</p>
+                  <audio controls preload="metadata" src={generation.src} />
+                </article>
+              ))}
+            </div>
+          )
+        )}
+      </div>
+    </section>
+  )
+}
+
 export default function TTSScreen(): JSX.Element {
   const t = useT()
   const [status, setStatus] = useState<TtsStatus | null>(null)
@@ -134,9 +378,7 @@ export default function TTSScreen(): JSX.Element {
   })
   const [language, setLanguage] = useState<'fr' | 'en'>('fr')
   const [consentConfirmed, setConsentConfirmed] = useState(false)
-  const [text, setText] = useState(
-    "Bienvenue à Impact Centre Chrétien. Nous sommes heureux de vous accueillir pour ce temps de célébration."
-  )
+  const [text, setText] = useState(() => t('tts.defaultText'))
   const [voiceSearch, setVoiceSearch] = useState('')
   const [tab, setTab] = useState<LibraryTab>('samples')
   const [loading, setLoading] = useState(true)
@@ -341,22 +583,42 @@ export default function TTSScreen(): JSX.Element {
 
   const removeSample = async (sample: TtsVoiceSample): Promise<void> => {
     if (!window.confirm(t('tts.removeSampleConfirm'))) return
-    if (await api.tts.removeSample(sample.id)) {
-      setSamples((current) => current.filter((candidate) => candidate.id !== sample.id))
-      setSampleId((current) => current === sample.id ? null : current)
+    setError('')
+    setNotice('')
+    try {
+      if (await api.tts.removeSample(sample.id)) {
+        setSamples((current) => current.filter((candidate) => candidate.id !== sample.id))
+        setSampleId((current) => current === sample.id ? null : current)
+      }
+    } catch (caught) {
+      setError((caught as Error).message)
     }
   }
 
   const removeGeneration = async (generation: TtsGeneration): Promise<void> => {
     if (!window.confirm(t('tts.removeGenerationConfirm'))) return
-    if (await api.tts.remove(generation.id)) {
-      setHistory((current) => current.filter((candidate) => candidate.id !== generation.id))
+    setError('')
+    setNotice('')
+    try {
+      if (await api.tts.remove(generation.id)) {
+        setHistory((current) => current.filter((candidate) => candidate.id !== generation.id))
+      }
+    } catch (caught) {
+      setError((caught as Error).message)
     }
   }
 
   const exportGeneration = async (generation: TtsGeneration): Promise<void> => {
-    const result = await api.tts.export(generation.id)
-    setNotice(result.message)
+    setError('')
+    setNotice('')
+    try {
+      // Un échec n'est pas un succès ; une boîte de dialogue annulée (`canceled`) ne dit rien.
+      const result: ActionResult & { canceled?: boolean } = await api.tts.export(generation.id)
+      if (result.ok) setNotice(result.message)
+      else if (!result.canceled) setError(result.message)
+    } catch (caught) {
+      setError((caught as Error).message)
+    }
   }
 
   return (
@@ -374,7 +636,7 @@ export default function TTSScreen(): JSX.Element {
           )}
         </div>
 
-        <div className="seg tts-provider-switch" aria-label={t('tts.provider')}>
+        <div className="seg tts-provider-switch" role="group" aria-label={t('tts.provider')}>
           <button type="button" aria-pressed={provider === 'local'} className={provider === 'local' ? 'on' : ''} onClick={() => chooseProvider('local')}>
             <i aria-hidden="true" className="ti ti-cpu" /> {t('tts.providerLocal')}
           </button>
@@ -403,8 +665,8 @@ export default function TTSScreen(): JSX.Element {
             <span><strong>{t('tts.keyMissing')}</strong>{t('tts.keyHint')}</span>
           </div>
         )}
-        {error && <div className="flashline warn"><i aria-hidden="true" className="ti ti-alert-triangle" /> {error}</div>}
-        {notice && <div className="flashline success"><i aria-hidden="true" className="ti ti-check" /> {notice}</div>}
+        {error && <div className="flashline danger" role="alert"><i aria-hidden="true" className="ti ti-alert-triangle" /> {error}</div>}
+        {notice && <div className="flashline success" role="status"><i aria-hidden="true" className="ti ti-check" /> {notice}</div>}
 
         <div className="tts-field">
           <div className="tts-text-head">
@@ -451,35 +713,11 @@ export default function TTSScreen(): JSX.Element {
         </div>
 
         {enhancement && (
-          <section className="tts-enhancement-panel" aria-live="polite">
-            <div className="tts-enhancement-head">
-              <span>
-                <i aria-hidden="true" className="ti ti-sparkles" />
-                <span>
-                  <strong>{t('tts.enhancementPreview')}</strong>
-                  <small>{enhancement.summary}</small>
-                </span>
-              </span>
-              <span className={`tts-enhancement-mode ${enhancement.mode}`}>
-                {enhancement.mode === 'audio_tags' ? t('tts.audioTagsMode') : t('tts.localProsodyMode')}
-              </span>
-            </div>
-            {enhancement.tags.length > 0 && (
-              <div className="tts-enhancement-tags" aria-label={t('tts.addedTags')}>
-                {enhancement.tags.map((tag, index) => <code key={`${tag}-${index}`}>{tag}</code>)}
-              </div>
-            )}
-            <pre>{enhancement.text}</pre>
-            <p><i aria-hidden="true" className="ti ti-shield-lock" /> {t('tts.enhancePrivacy')}</p>
-            <div className="tts-enhancement-actions">
-              <button type="button" className="btn" onClick={() => setEnhancement(null)}>
-                {t('tts.cancelEnhancement')}
-              </button>
-              <button type="button" className="btn primary" onClick={applyEnhancement}>
-                <i aria-hidden="true" className="ti ti-check" /> {t('tts.applyEnhancement')}
-              </button>
-            </div>
-          </section>
+          <TtsEnhancementPreview
+            enhancement={enhancement}
+            onCancel={() => setEnhancement(null)}
+            onApply={applyEnhancement}
+          />
         )}
 
         {hasBracketDirections && !modelSupportsAudioTags && (
@@ -589,47 +827,7 @@ export default function TTSScreen(): JSX.Element {
           ))}
         </div>
 
-        <details className="tts-settings">
-          <summary><i aria-hidden="true" className="ti ti-adjustments-horizontal" /> {t('tts.settings')}</summary>
-          <div className="tts-settings-grid">
-            <Slider
-              label={provider === 'local' ? t('tts.localTemperature') : t('tts.stability')}
-              value={settings.stability}
-              onChange={(value) => patchSettings({ stability: value })}
-            />
-            <Slider
-              label={provider === 'local' ? t('tts.localFidelity') : t('tts.similarity')}
-              value={settings.similarityBoost}
-              onChange={(value) => patchSettings({ similarityBoost: value })}
-            />
-            <Slider
-              label={provider === 'local' ? t('tts.localExpression') : t('tts.style')}
-              value={settings.style}
-              onChange={(value) => patchSettings({ style: value })}
-            />
-            {provider === 'elevenlabs' && (
-              <Slider
-                label={t('tts.speed')}
-                value={settings.speed}
-                min={0.7}
-                max={1.2}
-                step={0.01}
-                display={`${settings.speed.toFixed(2)}×`}
-                onChange={(value) => patchSettings({ speed: value })}
-              />
-            )}
-          </div>
-          {provider === 'elevenlabs' && (
-            <label className="tts-toggle">
-              <input
-                type="checkbox"
-                checked={settings.speakerBoost}
-                onChange={(event) => patchSettings({ speakerBoost: event.target.checked })}
-              />
-              <span><strong>{t('tts.speakerBoost')}</strong><small>{t('tts.speakerBoostHint')}</small></span>
-            </label>
-          )}
-        </details>
+        <TtsAdvancedSettings provider={provider} settings={settings} onPatch={patchSettings} />
 
         {provider === 'local' && (
           <label className="tts-consent">
@@ -664,101 +862,22 @@ export default function TTSScreen(): JSX.Element {
         </div>
       </section>
 
-      <section className="card tts-library-card">
-        <div className="ch tts-library-head">
-          <span><i aria-hidden="true" className="ti ti-library" /> {t('tts.library')}</span>
-          <span className="seg" role="tablist" aria-label={t('tts.library')}>
-            <button type="button" role="tab" aria-selected={tab === 'samples'} className={tab === 'samples' ? 'on' : ''} onClick={() => setTab('samples')}>
-              {t('tts.samples')} <b>{samples.length}</b>
-            </button>
-            <button type="button" role="tab" aria-selected={tab === 'history'} className={tab === 'history' ? 'on' : ''} onClick={() => setTab('history')}>
-              {t('tts.history')} <b>{history.length}</b>
-            </button>
-          </span>
-        </div>
-
-        {tab === 'samples' && (
-          <>
-            <div className="tts-sample-intro">
-              <span><i aria-hidden="true" className="ti ti-lock" /></span>
-              <div>
-                <strong>{t('tts.privateSamples')}</strong>
-                <p>{t('tts.sampleExplanation')}</p>
-              </div>
-              <button type="button" className="btn" disabled={importing} onClick={() => void importSamples()}>
-                <i aria-hidden="true" className={`ti ${importing ? 'ti-loader-2' : 'ti-upload'}`} />
-                {t('tts.importSamples')}
-              </button>
-            </div>
-            {samples.length === 0 ? (
-              <EmptyState icon="ti-headphones-off" title={t('tts.noSampleTitle')} description={t('tts.noSample')} fill />
-            ) : (
-              <div className="tts-library-list">
-                {samples.map((sample) => (
-                  <article className={`tts-audio-item${sample.id === sampleId ? ' selected' : ''}`} key={sample.id}>
-                    <div className="tts-audio-meta">
-                      <span className="tts-voice-avatar">{sample.name.slice(0, 1).toUpperCase()}</span>
-                      <span>
-                        <strong>{sample.name}</strong>
-                        <small>{t('tts.localVoice')} · {sample.fileName}</small>
-                      </span>
-                      <button
-                        className="btn icon-only"
-                        type="button"
-                        aria-label={t('tts.useModel')}
-                        title={t('tts.useModel')}
-                        onClick={() => {
-                          chooseProvider('local')
-                          setSampleId(sample.id)
-                        }}
-                      >
-                        <i aria-hidden="true" className="ti ti-sparkles" />
-                      </button>
-                      <button className="btn danger icon-only" type="button" aria-label={t('tts.removeSample')} title={t('tts.removeSample')} onClick={() => void removeSample(sample)}>
-                        <i aria-hidden="true" className="ti ti-trash" />
-                      </button>
-                    </div>
-                    <audio controls preload="metadata" src={sample.src} />
-                  </article>
-                ))}
-              </div>
-            )}
-          </>
-        )}
-
-        {tab === 'history' && (
-          history.length === 0 ? (
-            <EmptyState icon="ti-wave-sine" title={t('tts.noHistoryTitle')} description={t('tts.noHistory')} fill />
-          ) : (
-            <div className="tts-library-list">
-              {history.map((generation) => (
-                <article className="tts-audio-item" key={generation.id}>
-                  <div className="tts-audio-meta">
-                    <span className="tts-voice-avatar"><i aria-hidden="true" className="ti ti-volume" /></span>
-                    <span>
-                      <strong>{generation.voiceName}</strong>
-                      <small>
-                        {generation.provider === 'local' ? t('tts.providerLocal') : 'ElevenLabs'}
-                        {' · '}{t(`tts.model.${generation.modelId}.name`)}
-                        {' · '}{generation.settings.speed.toFixed(2)}×
-                        {' · '}{new Date(generation.createdAt).toLocaleString()}
-                      </small>
-                    </span>
-                    <button className="btn icon-only" type="button" aria-label={t('tts.export')} title={t('tts.export')} onClick={() => void exportGeneration(generation)}>
-                      <i aria-hidden="true" className="ti ti-download" />
-                    </button>
-                    <button className="btn danger icon-only" type="button" aria-label={t('tts.removeGeneration')} title={t('tts.removeGeneration')} onClick={() => void removeGeneration(generation)}>
-                      <i aria-hidden="true" className="ti ti-trash" />
-                    </button>
-                  </div>
-                  <p className="tts-generation-text">{generation.text}</p>
-                  <audio controls preload="metadata" src={generation.src} />
-                </article>
-              ))}
-            </div>
-          )
-        )}
-      </section>
+      <TtsLibrary
+        tab={tab}
+        onTabChange={setTab}
+        samples={samples}
+        history={history}
+        sampleId={sampleId}
+        importing={importing}
+        onImport={() => void importSamples()}
+        onUseSample={(sample) => {
+          chooseProvider('local')
+          setSampleId(sample.id)
+        }}
+        onRemoveSample={(sample) => void removeSample(sample)}
+        onExport={(generation) => void exportGeneration(generation)}
+        onRemoveGeneration={(generation) => void removeGeneration(generation)}
+      />
     </div>
   )
 }

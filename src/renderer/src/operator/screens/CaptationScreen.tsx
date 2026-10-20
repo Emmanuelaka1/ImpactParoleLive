@@ -1,18 +1,27 @@
 import { useEffect, useRef, useState } from 'react'
 import { useT } from '@/lib/i18n'
 import { formatDuration as fmt } from '@/lib/format'
+import { preferredMicConstraints } from '@/lib/micPreferences'
+import { tabListKeyDown } from '@/lib/ariaTabs'
 import EmptyState from '../EmptyState'
 import { api } from '@/lib/api'
 import type { BrowserBroadcastOffer, DesktopCaptureSource } from '@shared/types'
 
 interface Recording { id: number; url: string; seconds: number; label: string }
 
+const SHARE_KINDS = ['screen', 'window'] as const
+type ShareKind = typeof SHARE_KINDS[number]
+/** Collecte ICE bloquée : au-delà, la réponse part avec les candidats déjà réunis. */
+const ICE_TIMEOUT_MS = 3000
+
 /**
  * Module Captation & enregistrement (§36, V2/V3) — volet audio fonctionnel via MediaRecorder
- * (enregistre l'entrée audio par défaut). La captation vidéo multi-caméra via clients mobiles
- * nécessite le serveur de session (V3) et est ici signalée comme telle.
+ * (enregistre le micro choisi dans IA Audio, sinon l'entrée par défaut). La captation vidéo
+ * multi-caméra via clients mobiles nécessite le serveur de session (V3) et est ici signalée comme telle.
+ * L'écran est démonté à chaque changement d'onglet : `onBusyChange` permet à la coque de
+ * demander confirmation tant qu'un enregistrement ou une diffusion est en cours.
  */
-export default function CaptationScreen(): JSX.Element {
+export default function CaptationScreen({ onBusyChange }: { onBusyChange?: (busy: boolean) => void }): JSX.Element {
   const t = useT()
   const [recording, setRecording] = useState(false)
   const [starting, setStarting] = useState(false)
@@ -25,7 +34,7 @@ export default function CaptationScreen(): JSX.Element {
   const audioPending = useRef(false)
   const mounted = useRef(false)
   const recordingUrls = useRef(new Set<string>())
-  const [shareKind, setShareKind] = useState<'screen' | 'window'>('screen')
+  const [shareKind, setShareKind] = useState<ShareKind>('screen')
   const [shareSources, setShareSources] = useState<DesktopCaptureSource[]>([])
   const [shareLoading, setShareLoading] = useState(false)
   const [selectedSource, setSelectedSource] = useState('')
@@ -39,6 +48,14 @@ export default function CaptationScreen(): JSX.Element {
   const sourceRequest = useRef(0)
   const broadcastRequest = useRef(0)
   const broadcastPending = useRef(false)
+  const pollError = useRef('')
+  const onBusyChangeRef = useRef(onBusyChange)
+  onBusyChangeRef.current = onBusyChange
+  // Ce qui serait perdu en quittant l'onglet : la prise en cours et la diffusion.
+  const busy = recording || !!broadcastUrl
+
+  useEffect(() => { onBusyChangeRef.current?.(busy) }, [busy])
+  useEffect(() => () => onBusyChangeRef.current?.(false), [])
 
   useEffect(() => {
     if (!recording) return
@@ -65,7 +82,7 @@ export default function CaptationScreen(): JSX.Element {
     }
   }, [])
 
-  const refreshShareSources = async (kind: 'screen' | 'window' = shareKind): Promise<void> => {
+  const refreshShareSources = async (kind: ShareKind = shareKind): Promise<void> => {
     const request = ++sourceRequest.current
     setShareLoading(true)
     setBroadcastError('')
@@ -86,11 +103,15 @@ export default function CaptationScreen(): JSX.Element {
   const waitForIce = (pc: RTCPeerConnection): Promise<void> => pc.iceGatheringState === 'complete'
     ? Promise.resolve()
     : new Promise((resolve) => {
-      const onChange = (): void => {
-        if (pc.iceGatheringState !== 'complete') return
+      const done = (): void => {
+        window.clearTimeout(timer)
         pc.removeEventListener('icegatheringstatechange', onChange)
         resolve()
       }
+      const onChange = (): void => {
+        if (pc.iceGatheringState === 'complete') done()
+      }
+      const timer = window.setTimeout(done, ICE_TIMEOUT_MS)
       pc.addEventListener('icegatheringstatechange', onChange)
     })
 
@@ -106,11 +127,26 @@ export default function CaptationScreen(): JSX.Element {
       updateViewerCount()
       if (['failed', 'closed'].includes(pc.connectionState)) { pc.close(); peers.current.delete(offer.id); updateViewerCount() }
     }
-    stream.getTracks().forEach((track) => pc.addTrack(track, stream))
-    await pc.setRemoteDescription({ type: offer.type, sdp: offer.sdp })
-    await pc.setLocalDescription(await pc.createAnswer())
-    await waitForIce(pc)
-    if (pc.localDescription) await api.broadcast.answer(offer.id, { type: 'answer', sdp: pc.localDescription.sdp })
+    try {
+      stream.getTracks().forEach((track) => pc.addTrack(track, stream))
+      await pc.setRemoteDescription({ type: offer.type, sdp: offer.sdp })
+      await pc.setLocalDescription(await pc.createAnswer())
+      await waitForIce(pc)
+      if (pc.localDescription) await api.broadcast.answer(offer.id, { type: 'answer', sdp: pc.localDescription.sdp })
+    } catch (e) {
+      // Offre invalide ou réponse refusée : seul ce spectateur est abandonné (nouvel essai au cycle suivant).
+      pc.close()
+      peers.current.delete(offer.id)
+      updateViewerCount()
+      throw e
+    }
+  }
+
+  /** Erreur du cycle de signalisation ; un cycle réussi n'efface que sa propre erreur. */
+  const reportPoll = (message: string): void => {
+    const previous = pollError.current
+    pollError.current = message
+    setBroadcastError((current) => message || (current === previous ? '' : current))
   }
 
   useEffect(() => {
@@ -122,9 +158,13 @@ export default function CaptationScreen(): JSX.Element {
         if (!active || !stream) return
         const offers = await api.broadcast.offers()
         if (!active || sharedStream.current !== stream) return
-        await Promise.all(offers.map((offer) => answerOffer(offer, stream)))
+        // Une offre en échec ne fait pas échouer les autres spectateurs du cycle.
+        const results = await Promise.allSettled(offers.map((offer) => answerOffer(offer, stream)))
+        if (!active) return
+        const failure = results.find((result): result is PromiseRejectedResult => result.status === 'rejected')
+        reportPoll(failure ? (failure.reason as Error | undefined)?.message || t('capture.viewerError') : '')
       } catch (e) {
-        if (active) setBroadcastError((e as Error).message || t('capture.viewerError'))
+        if (active) reportPoll((e as Error).message || t('capture.viewerError'))
       }
     }
     void poll()
@@ -199,7 +239,7 @@ export default function CaptationScreen(): JSX.Element {
     setError('')
     let stream: MediaStream | undefined
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      stream = await navigator.mediaDevices.getUserMedia({ audio: preferredMicConstraints() })
       if (!mounted.current || request !== audioRequest.current) {
         stream.getTracks().forEach((track) => track.stop())
         return
@@ -255,21 +295,76 @@ export default function CaptationScreen(): JSX.Element {
         </div>
         <div className="broadcast-layout">
           <div className="broadcast-setup">
-            <div className="share-kind" role="tablist" aria-label={t('capture.sourceType')}>
-              <button type="button" role="tab" aria-selected={shareKind === 'screen'} className={shareKind === 'screen' ? 'on' : ''} disabled={!!broadcastUrl || broadcastStarting} onClick={() => setShareKind('screen')}><i aria-hidden="true" className="ti ti-device-desktop" /> {t('capture.fullScreen')}</button>
-              <button type="button" role="tab" aria-selected={shareKind === 'window'} className={shareKind === 'window' ? 'on' : ''} disabled={!!broadcastUrl || broadcastStarting} onClick={() => setShareKind('window')}><i aria-hidden="true" className="ti ti-app-window" /> {t('capture.window')}</button>
-              <button type="button" className="iconbtn" title={t('capture.refresh')} disabled={shareLoading || !!broadcastUrl || broadcastStarting} onClick={() => void refreshShareSources()}><i aria-hidden="true" className="ti ti-refresh" /></button>
+            <div className="share-kind-row">
+              <div
+                className="share-kind"
+                role="tablist"
+                aria-label={t('capture.sourceType')}
+                onKeyDown={tabListKeyDown(SHARE_KINDS, shareKind, setShareKind, (kind) => `capture-kind-${kind}`)}
+              >
+                {SHARE_KINDS.map((kind) => (
+                  <button
+                    key={kind}
+                    type="button"
+                    role="tab"
+                    id={`capture-kind-${kind}`}
+                    aria-controls="capture-share-sources"
+                    aria-selected={shareKind === kind}
+                    tabIndex={shareKind === kind ? 0 : -1}
+                    className={shareKind === kind ? 'on' : ''}
+                    disabled={!!broadcastUrl || broadcastStarting}
+                    onClick={() => setShareKind(kind)}
+                  >
+                    <i aria-hidden="true" className={`ti ${kind === 'screen' ? 'ti-device-desktop' : 'ti-app-window'}`} /> {t(kind === 'screen' ? 'capture.fullScreen' : 'capture.window')}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                className="iconbtn"
+                title={t('capture.refresh')}
+                aria-label={t('capture.refresh')}
+                disabled={shareLoading || !!broadcastUrl || broadcastStarting}
+                onClick={() => void refreshShareSources()}
+              >
+                <i aria-hidden="true" className="ti ti-refresh" />
+              </button>
             </div>
-            {!broadcastUrl && <div className="share-source-grid" aria-label={t('capture.available')}>
+            {!broadcastUrl && <div className="share-source-grid" role="tabpanel" id="capture-share-sources" aria-labelledby={`capture-kind-${shareKind}`}>
               {shareLoading ? <div className="share-source-empty">{t('capture.loading')}</div> : shareSources.length === 0 ? <div className="share-source-empty">{t('capture.empty')}</div> : shareSources.map((source) => (
                 <button type="button" key={source.id} disabled={broadcastStarting} className={`share-source${selectedSource === source.id ? ' selected' : ''}`} aria-pressed={selectedSource === source.id} onClick={() => setSelectedSource(source.id)}>
                   <img src={source.thumbnail} alt="" /><span><i aria-hidden="true" className={`ti ${source.kind === 'screen' ? 'ti-device-desktop' : 'ti-app-window'}`} /> {source.name}</span>
                 </button>
               ))}
             </div>}
-            {broadcastUrl ? <div className="broadcast-link-block"><span>{t('capture.linkHint')}</span><div><input readOnly value={broadcastUrl} aria-label={t('capture.link')} /><button type="button" className="btn" onClick={() => void navigator.clipboard.writeText(broadcastUrl).catch(() => setBroadcastError(t('poll.copyFailed')))}><i aria-hidden="true" className="ti ti-copy" /> {t('capture.copy')}</button></div></div> : <button type="button" className="btn primary broadcast-start" disabled={!selectedSource || shareLoading || broadcastStarting} aria-busy={broadcastStarting} onClick={() => void startBroadcast()}><i aria-hidden="true" className="ti ti-broadcast" /> {t('capture.start')}</button>}
+            {broadcastUrl ? (
+              <div className="broadcast-link-block">
+                <span>{t('capture.linkHint')}</span>
+                <div>
+                  <input readOnly value={broadcastUrl} aria-label={t('capture.link')} />
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => void navigator.clipboard.writeText(broadcastUrl).catch(() => setBroadcastError(t('poll.copyFailed')))}
+                  >
+                    <i aria-hidden="true" className="ti ti-copy" /> {t('capture.copy')}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="btn primary broadcast-start"
+                disabled={!selectedSource || shareLoading || broadcastStarting}
+                aria-busy={broadcastStarting}
+                onClick={() => void startBroadcast()}
+              >
+                <i aria-hidden="true" className="ti ti-broadcast" /> {t('capture.start')}
+              </button>
+            )}
             {broadcastUrl && <button type="button" className="btn capture-stop broadcast-stop" onClick={() => void stopBroadcast()}><i aria-hidden="true" className="ti ti-player-stop" /> {t('capture.stop')}</button>}
-            {broadcastError && <div className="flashline danger"><i aria-hidden="true" className="ti ti-alert-triangle" /> {broadcastError}</div>}
+            {broadcastUrl && <div className="flashline warn" role="status"><i aria-hidden="true" className="ti ti-alert-circle" /> {t('capture.leaveWarning')}</div>}
+            {broadcastError && <div className="flashline danger" role="alert"><i aria-hidden="true" className="ti ti-alert-triangle" /> {broadcastError}</div>}
           </div>
           <div className="broadcast-preview">
             <div className="broadcast-preview-label"><i aria-hidden="true" className="ti ti-eye" /> {t('capture.preview')}</div>
@@ -297,11 +392,12 @@ export default function CaptationScreen(): JSX.Element {
           </div>
           <div className="timer-ctrls">
             {recording
-              ? <button className="btn capture-stop" aria-pressed="true" onClick={stop}><i aria-hidden="true" className="ti ti-player-stop" /> {t('rec.stop')}</button>
-              : <button className="btn primary" aria-pressed="false" disabled={starting} aria-busy={starting} onClick={() => void start()}><i aria-hidden="true" className="ti ti-player-record" /> {t('rec.start')}</button>}
+              ? <button className="btn capture-stop" onClick={stop}><i aria-hidden="true" className="ti ti-player-stop" /> {t('rec.stop')}</button>
+              : <button className="btn primary" disabled={starting} aria-busy={starting} onClick={() => void start()}><i aria-hidden="true" className="ti ti-player-record" /> {t('rec.start')}</button>}
           </div>
         </div>
-        {error && <div className="flashline" style={{ color: 'var(--danger, #e24b4a)' }}><i aria-hidden="true" className="ti ti-alert-triangle" /> {error}</div>}
+        {recording && <div className="flashline warn" role="status"><i aria-hidden="true" className="ti ti-alert-circle" /> {t('capture.leaveWarning')}</div>}
+        {error && <div className="flashline danger" role="alert"><i aria-hidden="true" className="ti ti-alert-triangle" /> {error}</div>}
         <p className="pcap"><i aria-hidden="true" className="ti ti-device-mobile" /> {t('rec.cameraNote')}</p>
       </div>
 
@@ -313,10 +409,10 @@ export default function CaptationScreen(): JSX.Element {
           recordings.map((r) => (
             <div className="res" key={r.id}>
               <div className="r">{r.label} <span className="meta">{fmt(r.seconds)}</span></div>
-              <audio controls src={r.url} style={{ width: '100%', marginTop: 8 }} />
-              <div className="acts" style={{ marginTop: 8 }}>
+              <audio controls src={r.url} />
+              <div className="acts">
                 <a className="btn" href={r.url} download={`${r.label}.webm`}><i aria-hidden="true" className="ti ti-download" /> {t('rec.download')}</a>
-                <button className="btn" onClick={() => remove(r.id)} style={{ color: 'var(--danger, #e24b4a)' }}><i aria-hidden="true" className="ti ti-trash" /> {t('poll.delete')}</button>
+                <button className="btn danger" onClick={() => remove(r.id)}><i aria-hidden="true" className="ti ti-trash" /> {t('poll.delete')}</button>
               </div>
             </div>
           ))

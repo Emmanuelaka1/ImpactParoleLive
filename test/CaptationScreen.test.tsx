@@ -1,13 +1,35 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { LangContext } from '@/lib/i18n'
 import CaptationScreen from '@/operator/screens/CaptationScreen'
 
-const mocks = vi.hoisted(() => ({ sources: vi.fn(), startBroadcast: vi.fn(), stopBroadcast: vi.fn(), offers: vi.fn() }))
+const mocks = vi.hoisted(() => ({ sources: vi.fn(), startBroadcast: vi.fn(), stopBroadcast: vi.fn(), offers: vi.fn(), answer: vi.fn() }))
 vi.mock('@/lib/api', () => ({
-  api: { capture: { sources: mocks.sources }, broadcast: { start: mocks.startBroadcast, stop: mocks.stopBroadcast, offers: mocks.offers } }
+  api: {
+    capture: { sources: mocks.sources },
+    broadcast: { start: mocks.startBroadcast, stop: mocks.stopBroadcast, offers: mocks.offers, answer: mocks.answer }
+  }
 }))
+
+/** Connexion pair simulée : une offre « invalide » échoue à setRemoteDescription. */
+class FakePeer {
+  static all: FakePeer[] = []
+  iceGatheringState: RTCIceGatheringState = 'complete'
+  connectionState: RTCPeerConnectionState = 'new'
+  localDescription: { sdp: string } | null = null
+  onconnectionstatechange: (() => void) | null = null
+  close = vi.fn()
+  constructor() { FakePeer.all.push(this) }
+  addTrack(): void {}
+  async setRemoteDescription(description: { sdp: string }): Promise<void> {
+    if (description.sdp === 'invalide') throw new Error('SDP invalide')
+  }
+  async createAnswer(): Promise<{ type: 'answer'; sdp: string }> { return { type: 'answer', sdp: 'réponse' } }
+  async setLocalDescription(description: { sdp: string }): Promise<void> { this.localDescription = description }
+  addEventListener(): void {}
+  removeEventListener(): void {}
+}
 
 describe('CaptationScreen', () => {
   beforeEach(() => {
@@ -189,4 +211,82 @@ describe('CaptationScreen', () => {
     expect(mocks.stopBroadcast).toHaveBeenCalledTimes(stopCalls + 1)
   })
 
+  it('avertit qu’une prise en cours sera perdue et le signale à la coque', async () => {
+    const stream = { getTracks: () => [{ stop: vi.fn() }] }
+    const mr = {
+      stream, state: 'inactive', mimeType: 'audio/webm', onstop: null as null | (() => void), ondataavailable: null,
+      start: vi.fn(() => { mr.state = 'recording' }),
+      stop: vi.fn(() => { mr.state = 'inactive'; mr.onstop?.() })
+    }
+    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: vi.fn().mockResolvedValue(stream) } })
+    vi.stubGlobal('MediaRecorder', vi.fn().mockImplementation(() => mr))
+    vi.stubGlobal('URL', { createObjectURL: vi.fn(() => 'blob:prise'), revokeObjectURL: vi.fn() })
+    const onBusyChange = vi.fn()
+    const view = render(<CaptationScreen onBusyChange={onBusyChange} />)
+    expect(onBusyChange).toHaveBeenLastCalledWith(false)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Démarrer' }))
+    expect(await screen.findByText(/Quitter cet onglet arrête la captation/)).toBeInTheDocument()
+    expect(onBusyChange).toHaveBeenLastCalledWith(true)
+    expect(screen.getByRole('button', { name: 'Arrêter' })).not.toHaveAttribute('aria-pressed')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Arrêter' }))
+    await waitFor(() => expect(onBusyChange).toHaveBeenLastCalledWith(false))
+    expect(screen.queryByText(/Quitter cet onglet arrête la captation/)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Supprimer' })).toHaveClass('btn', 'danger')
+    onBusyChange.mockClear()
+    view.unmount()
+    expect(onBusyChange).toHaveBeenCalledWith(false)
+  })
+
+  it('enregistre de préférence le micro choisi dans IA Audio', async () => {
+    vi.stubGlobal('localStorage', { getItem: (key: string) => key === 'ipl.audio.inputDeviceId' ? 'usb-1' : null, setItem: vi.fn() })
+    const getUserMedia = vi.fn().mockRejectedValue(new Error('refus'))
+    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia } })
+    render(<CaptationScreen />)
+    fireEvent.click(screen.getByRole('button', { name: 'Démarrer' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Micro indisponible')
+    expect(getUserMedia).toHaveBeenCalledWith({ audio: { deviceId: { ideal: 'usb-1' } } })
+  })
+
+  it('n’abandonne que le spectateur dont l’offre échoue et efface l’erreur au cycle suivant', async () => {
+    FakePeer.all = []
+    vi.stubGlobal('RTCPeerConnection', FakePeer)
+    mocks.sources.mockResolvedValue([{ id: 'screen:1', name: 'Écran test', kind: 'screen', thumbnail: '' }])
+    mocks.startBroadcast.mockResolvedValue({ url: 'http://192.168.1.2:4000/' })
+    mocks.answer.mockResolvedValue(undefined)
+    mocks.offers
+      .mockResolvedValueOnce([
+        { id: 'v1', type: 'offer', sdp: 'invalide' },
+        { id: 'v2', type: 'offer', sdp: 'valide' }
+      ])
+      .mockResolvedValue([])
+    const stream = { getTracks: () => [{ stop: vi.fn() }], getVideoTracks: () => [{ addEventListener: vi.fn() }] }
+    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: vi.fn().mockResolvedValue(stream) } })
+    render(<CaptationScreen />)
+    await screen.findByRole('button', { name: 'Écran test' })
+    fireEvent.click(screen.getByRole('button', { name: 'Démarrer la diffusion' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('SDP invalide')
+    expect(mocks.answer).toHaveBeenCalledWith('v2', { type: 'answer', sdp: 'réponse' })
+    expect(mocks.answer).not.toHaveBeenCalledWith('v1', expect.anything())
+    expect(FakePeer.all[0].close).toHaveBeenCalled()
+    expect(FakePeer.all[1].close).not.toHaveBeenCalled()
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument(), { timeout: 2500 })
+  })
+
+  it('sépare l’actualisation des onglets et les parcourt au clavier', async () => {
+    render(<CaptationScreen />)
+    const tablist = screen.getByRole('tablist', { name: 'Type de source à partager' })
+    expect(within(tablist).queryByRole('button', { name: 'Actualiser les sources' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Actualiser les sources' })).toBeInTheDocument()
+    const fullScreen = screen.getByRole('tab', { name: 'Écran complet' })
+    expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', fullScreen.id)
+
+    fireEvent.keyDown(fullScreen, { key: 'ArrowRight' })
+
+    const windowTab = screen.getByRole('tab', { name: 'Fenêtre précise' })
+    expect(windowTab).toHaveAttribute('aria-selected', 'true')
+    expect(windowTab).toHaveFocus()
+  })
 })
