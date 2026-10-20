@@ -13,13 +13,18 @@ export interface ParsedSong {
   sections: { type: string; order: number; lyrics: string }[]
 }
 
+/** Caractère d'un point de code numérique ; hors Unicode, caractère de remplacement. */
+const codePoint = (code: number): string => (code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '\ufffd')
+
 const decodeEntities = (s: string): string =>
   s
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
     .replace(/&apos;/g, "'")
-    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) => codePoint(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, n: string) => codePoint(Number(n)))
+    // &amp; en dernier : « &amp;lt; » doit donner « &lt; » et non « < ».
     .replace(/&amp;/g, '&')
 
 /** Convertit le contenu d'un bloc <lines> (avec <br/>) en texte multi-lignes. */
@@ -85,7 +90,7 @@ export function toOpenLyrics(song: { title: string; author: string | null; langu
     })
     .join('\n')
   const authorXml = song.author ? `\n    <authors>\n      <author>${escapeXml(song.author)}</author>\n    </authors>` : ''
-  const lang = song.language ? ` xml:lang="${song.language}"` : ''
+  const lang = song.language ? ` xml:lang="${escapeXml(song.language)}"` : ''
   return (
     `<?xml version="1.0" encoding="UTF-8"?>\n` +
     `<song xmlns="http://openlyrics.info/namespace/2009/song" version="0.9"${lang}>\n` +
