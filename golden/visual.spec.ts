@@ -132,7 +132,7 @@ for (const compact of [false, true]) {
     const browser = page.locator('.browser')
     await browser.getByRole('button', { name: '1 Samuel', exact: true }).click()
     await browser.locator('.bcol.nums').first().getByRole('button', { name: '1', exact: true }).click()
-    await browser.locator('.bcol.nums').last().getByRole('button', { name: '2', exact: true }).click()
+    await browser.locator('.bcol.nums').last().getByRole('option', { name: '2', exact: true }).click()
 
     const header = browser.locator('.refpick-head')
     await expect(header.locator('.bch')).toHaveText('1 Samuel 1')

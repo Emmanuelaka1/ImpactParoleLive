@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import type { AppSettingsView, BibleBook, DerouleItem, VerseComparison, VerseResult } from '@shared/types'
 
 vi.mock('@/lib/api', () => ({
@@ -33,6 +33,7 @@ vi.mock('@/lib/api', () => ({
 import { LangContext } from '@/lib/i18n'
 import { api } from '@/lib/api'
 import BibleScreen from '@/operator/screens/BibleScreen'
+import { addToDeroule } from '@/lib/deroule'
 import type { Stage } from '@/operator/stage'
 
 const versions = [
@@ -593,7 +594,7 @@ describe('BibleScreen — interface anglaise', () => {
     expect(screen.getByText('Keyword results')).toBeInTheDocument()
     expect(screen.getByText('Highest to lowest score.')).toBeInTheDocument()
     expect(screen.getByText('Car Dieu a tant aimé le monde')).toBeInTheDocument()
-    fireEvent.contextMenu(screen.getByRole('group', { name: 'Jean 3:16 · score 92%' }))
+    fireEvent.contextMenu(screen.getByRole('listitem', { name: 'Jean 3:16 · score 92%' }))
     expect(screen.getByRole('menu', { name: 'Actions for Jean 3:16 · LSG' })).toBeInTheDocument()
     expect(screen.getByRole('menuitem', { name: 'Add to service plan' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('menuitem', { name: 'Browse chapter' }))
@@ -613,5 +614,266 @@ describe('BibleScreen — interface anglaise', () => {
     fireEvent.change(screen.getByPlaceholderText('Search for a word or phrase…'), { target: { value: 'faith' } })
     await act(async () => { await vi.advanceTimersByTimeAsync(500) })
     expect(screen.getByText('Search interrupted. Shorten the query or retry.')).toBeInTheDocument()
+  })
+})
+
+/** Déroulé en mémoire relu à chaque écriture, comme la base. */
+const useDerouleStore = (initial: DerouleItem[]) => {
+  let items = structuredClone(initial)
+  vi.mocked(api.deroule.document).mockImplementation(async () => ({ id: 1, title: 'Culte', date: '2026-10-19', items: structuredClone(items) }))
+  derouleSave.mockImplementation(async (next: DerouleItem[]) => { items = structuredClone(next) })
+  return { labels: () => items.map((item) => item.label), get: () => items, set: (next: DerouleItem[]) => { items = structuredClone(next) } }
+}
+/** Laisse s'écouler la file de lib/deroule (relecture, sauvegarde, rechargement du panneau). */
+const settle = async (): Promise<void> => {
+  for (let i = 0; i < 8; i += 1) await flush()
+}
+const planItem = (id: number, label: string, type: DerouleItem['type'] = 'image'): DerouleItem => ({ id, order: id, type, label })
+
+describe('BibleScreen — panneau Déroulé', () => {
+  it('conserve un verset ajouté depuis Parcourir quand on remonte ensuite un élément du panneau', async () => {
+    const store = useDerouleStore([planItem(1, 'Accueil'), planItem(2, 'Compte à rebours', 'timer')])
+    const { container } = render(<BibleScreen stage={fakeStage()} />)
+    await settle()
+
+    fireEvent.click(screen.getByRole('button', { name: /^parcourir$/i }))
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: 'Jean', exact: true }))
+    fireEvent.click(within(container.querySelector('.bcol.nums') as HTMLElement).getByRole('button', { name: '3', exact: true }))
+    await settle()
+    fireEvent.click(screen.getByRole('option', { name: '16' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Ajouter au déroulé' }))
+    await settle()
+    expect(store.labels()).toEqual(['Accueil', 'Compte à rebours', 'Jean 3:16 (LSG)'])
+
+    fireEvent.click(screen.getByRole('button', { name: /^recherche$/i }))
+    await settle()
+    const rows = container.querySelectorAll('.bible-deroule-row')
+    expect(rows).toHaveLength(3)
+    fireEvent.contextMenu(rows[1], { clientX: 420, clientY: 260 })
+    fireEvent.click(screen.getByRole('menuitem', { name: /monter/i }))
+    await settle()
+    expect(store.labels()).toEqual(['Compte à rebours', 'Accueil', 'Jean 3:16 (LSG)'])
+  })
+
+  it('relit le déroulé avant chaque action : un élément ajouté hors du panneau n’est jamais effacé', async () => {
+    const store = useDerouleStore([planItem(1, 'Accueil'), planItem(2, 'Annonces')])
+    const { container } = render(<BibleScreen stage={fakeStage()} />)
+    await settle()
+    // Écriture que le panneau n'a pas vue (autre écran, autre fenêtre).
+    store.set([...store.get(), planItem(3, 'Psaume 23 (LSG)', 'verse')])
+
+    fireEvent.contextMenu(container.querySelectorAll('.bible-deroule-row')[1], { clientX: 420, clientY: 260 })
+    fireEvent.click(screen.getByRole('menuitem', { name: /monter/i }))
+    await settle()
+    expect(store.labels()).toEqual(['Annonces', 'Accueil', 'Psaume 23 (LSG)'])
+    expect(container.querySelectorAll('.bible-deroule-row')).toHaveLength(3)
+
+    // Un ajout de l'aperçu (App) passe par lib/deroule : le panneau se recharge seul.
+    await act(async () => { await addToDeroule('Jean 3:16 (LSG)', 'verse') })
+    await settle()
+    expect(container.querySelectorAll('.bible-deroule-row')).toHaveLength(4)
+    expect(container.querySelector('.bible-deroule-card .deroule-count')?.textContent).toBe('4')
+  })
+
+  it('affiche un échec de chargement en erreur, sans masquer les actions de la sélection, puis réessaie', async () => {
+    vi.mocked(api.deroule.document).mockRejectedValueOnce(new Error('busy'))
+    bibleSearchReference.mockResolvedValueOnce([chapterVerse(1, 'Premier verset'), chapterVerse(2, 'Deuxième verset')])
+    const stage = fakeStage()
+    const { container } = render(<BibleScreen stage={stage} />)
+    await settle()
+
+    const alert = screen.getByRole('alert')
+    expect(alert).toHaveTextContent('Impossible de charger le déroulé.')
+    expect(alert).toHaveClass('danger')
+    expect(alert.querySelector('.ti-alert-triangle')).not.toBeNull()
+    expect(container.querySelector('.flashline')).toBeNull()
+
+    fireEvent.change(searchInput(), { target: { value: 'Jean 3:1-2' } })
+    await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+    fireEvent.click(screen.getByRole('button', { name: 'Projeter les 2 versets sélectionnés' }))
+    expect(stage.go).toHaveBeenCalledWith(
+      expect.objectContaining({ reference: 'Jean 3:1-2 · LSG', text: '1 Premier verset 2 Deuxième verset' }),
+      expect.objectContaining({ title: 'Jean 3:1-2 · LSG' })
+    )
+
+    fireEvent.click(within(alert).getByRole('button', { name: 'Réessayer' }))
+    await settle()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('garde une erreur d’ajout jusqu’au prochain succès, dont le message s’efface seul', async () => {
+    useDerouleStore([])
+    bibleSearchReference.mockResolvedValue([chapterVerse(16, 'Car Dieu a tant aimé le monde')])
+    derouleSave.mockRejectedValueOnce(new Error('disk full'))
+    const { container } = render(<BibleScreen stage={fakeStage()} />)
+    await settle()
+    fireEvent.change(searchInput(), { target: { value: 'Jean 3:16' } })
+    await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+
+    const add = screen.getByRole('button', { name: 'Ajouter au déroulé' })
+    fireEvent.click(add)
+    await settle()
+    expect(screen.getByRole('alert')).toHaveTextContent('Impossible d’ajouter au déroulé.')
+    expect(container.querySelector('.flashline')).toBeNull()
+    act(() => vi.advanceTimersByTime(5000))
+    expect(screen.getByRole('alert')).toBeInTheDocument()
+
+    fireEvent.click(add)
+    await settle()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('Ajouté au déroulé : Jean 3:16 (LSG)')
+    act(() => vi.advanceTimersByTime(1000))
+    fireEvent.click(add)
+    await settle()
+    act(() => vi.advanceTimersByTime(1000))
+    // La minuterie du premier succès ne coupe pas le second message.
+    expect(screen.getByRole('status')).toHaveTextContent('Ajouté au déroulé')
+    act(() => vi.advanceTimersByTime(800))
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  })
+
+  it('signale un fond propre enregistré mais non appliqué à la projection', async () => {
+    const store = useDerouleStore([planItem(1, 'Accueil')])
+    mediaList.mockResolvedValue([{ id: 5, type: 'image', title: 'Aube', category: 'Fonds', color: '#000', src: 'media://m/5' }])
+    projectionSetBackground.mockRejectedValueOnce(new Error('no projection window'))
+    const { container } = render(<BibleScreen stage={fakeStage()} />)
+    await settle()
+
+    const row = container.querySelector('.bible-deroule-row') as HTMLElement
+    fireEvent.click(row)
+    fireEvent.contextMenu(row, { clientX: 420, clientY: 260 })
+    fireEvent.click(screen.getByRole('menuitem', { name: /fond propre/i }))
+    fireEvent.click(screen.getByTitle('Aube'))
+    await settle()
+    expect(store.get()[0].background).toEqual({ src: 'media://m/5', mediaType: 'image', scrim: 0.45 })
+    expect(projectionSetBackground).toHaveBeenCalledWith({ src: 'media://m/5', mediaType: 'image', scrim: 0.45 })
+    expect(screen.getByRole('alert')).toHaveTextContent('Le fond est enregistré, mais son application à la projection a échoué.')
+  })
+
+  it('rend le menu du déroulé utilisable au clavier et rend le focus à la ligne', async () => {
+    useDerouleStore([planItem(1, 'Accueil'), planItem(2, 'Annonces')])
+    const { container } = render(<BibleScreen stage={fakeStage()} />)
+    await settle()
+    const row = container.querySelectorAll<HTMLElement>('.bible-deroule-row')[1]
+    row.focus()
+    fireEvent.keyDown(row, { key: 'F10', shiftKey: true })
+
+    const menu = screen.getByRole('menu', { name: 'Actions pour Annonces' })
+    expect(within(menu).getByRole('menuitem', { name: /aperçu/i })).toHaveFocus()
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' })
+    expect(within(menu).getByRole('menuitem', { name: /projeter/i })).toHaveFocus()
+    fireEvent.keyDown(document.activeElement!, { key: 'End' })
+    expect(within(menu).getByRole('menuitem', { name: /supprimer/i })).toHaveFocus()
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' })
+    expect(within(menu).getByRole('menuitem', { name: /aperçu/i })).toHaveFocus()
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' })
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' })
+    expect(within(menu).getByLabelText('Versets par page')).toHaveFocus()
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    expect(row).toHaveFocus()
+  })
+})
+
+describe('BibleScreen — robustesse et clavier', () => {
+  it('signale un échec de chargement des versions et permet de réessayer', async () => {
+    bibleVersions.mockRejectedValueOnce(new Error('database locked'))
+    const { container } = render(<BibleScreen stage={fakeStage()} />)
+    await flush()
+    expect(screen.getByRole('alert')).toHaveTextContent('Impossible de charger les versions bibliques.')
+    expect(container.querySelectorAll('.bible-head .cp')).toHaveLength(0)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Réessayer' }))
+    await flush()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect([...container.querySelectorAll('.bible-head .chips .cp')].map((b) => b.textContent?.trim())).toEqual(['LSG', 'DRB'])
+  })
+
+  it('sélectionne une plage au clavier dans la liste multi-versets puis projette avec Entrée', async () => {
+    bibleSearchReference.mockResolvedValueOnce([
+      chapterVerse(1, 'Premier'),
+      chapterVerse(2, 'Deuxième'),
+      chapterVerse(3, 'Troisième')
+    ])
+    const stage = fakeStage()
+    const { container } = render(<BibleScreen stage={stage} />)
+    await flush()
+    fireEvent.change(searchInput(), { target: { value: 'Jean 3:1-3' } })
+    await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+
+    const list = screen.getByRole('listbox', { name: 'Jean 3' })
+    const options = within(list).getAllByRole('option')
+    expect(list).toHaveAttribute('tabindex', '0')
+    const selected = (): string[] => options.filter((option) => option.getAttribute('aria-selected') === 'true').map((option) => option.id)
+    expect(selected()).toHaveLength(3)
+
+    fireEvent.keyDown(list, { key: 'ArrowDown' })
+    expect(list).toHaveAttribute('aria-activedescendant', options[0].id)
+    fireEvent.keyDown(list, { key: ' ' })
+    expect(selected()).toEqual([options[1].id, options[2].id])
+    fireEvent.keyDown(list, { key: 'ArrowDown', shiftKey: true })
+    expect(selected()).toEqual([options[0].id, options[1].id])
+    fireEvent.keyDown(list, { key: 'ArrowDown', shiftKey: true })
+    expect(list).toHaveAttribute('aria-activedescendant', options[2].id)
+    expect(selected()).toHaveLength(3)
+    fireEvent.keyDown(list, { key: ' ' })
+    expect(container.querySelector('.ref-results .selcount')?.textContent).toContain('2 versets · 1-2')
+
+    fireEvent.keyDown(list, { key: 'Enter' })
+    expect(stage.go).toHaveBeenCalledWith(
+      { kind: 'verse', reference: 'Jean 3:1-2 · LSG', text: '1 Premier 2 Deuxième', verses: [{ n: 1, text: 'Premier' }, { n: 2, text: 'Deuxième' }] },
+      { title: 'Jean 3:1-2 · LSG', text: '1 Premier 2 Deuxième', verses: [{ n: 1, text: 'Premier' }, { n: 2, text: 'Deuxième' }] }
+    )
+  })
+
+  it('projette un résultat mots-clés avec Entrée et ouvre son menu au clavier', async () => {
+    bibleSearch.mockResolvedValue([keywordVerse('Jean 3:16', 96, 'Résultat fort')])
+    const stage = fakeStage()
+    const { container } = render(<BibleScreen stage={stage} />)
+    await flush()
+    fireEvent.click(screen.getByRole('button', { name: /mots-clés/i }))
+    fireEvent.change(searchInput(), { target: { value: 'car Dieu tant' } })
+    await act(async () => { await vi.advanceTimersByTimeAsync(500) })
+
+    const main = container.querySelector<HTMLElement>('.keyword-hit-main')!
+    fireEvent.keyDown(main, { key: 'Enter' })
+    expect(stage.go).toHaveBeenCalledWith(
+      { kind: 'verse', text: 'Résultat fort', reference: 'Jean 3:16 · LSG' },
+      { title: 'Jean 3:16 · LSG', text: 'Résultat fort' }
+    )
+
+    main.focus()
+    fireEvent.keyDown(main, { key: 'ContextMenu' })
+    const menu = screen.getByRole('menu', { name: 'Actions pour Jean 3:16 · LSG' })
+    expect(within(menu).getAllByRole('menuitem')[0]).toHaveFocus()
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowUp' })
+    expect(within(menu).getByRole('menuitem', { name: 'Ajouter au déroulé' })).toHaveFocus()
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    expect(main).toHaveFocus()
+  })
+
+  it('n’applique « Parcourir le chapitre » qu’une fois : revenir ensuite en Parcourir ne rejoue pas la cible', async () => {
+    bibleSearch.mockResolvedValue([keywordVerse('Jean 3:16', 96, 'Résultat fort')])
+    render(<BibleScreen stage={fakeStage()} />)
+    await flush()
+    fireEvent.click(screen.getByRole('button', { name: /mots-clés/i }))
+    fireEvent.change(searchInput(), { target: { value: 'car Dieu tant' } })
+    await act(async () => { await vi.advanceTimersByTimeAsync(500) })
+
+    fireEvent.contextMenu(screen.getByRole('listitem', { name: 'Jean 3:16 · score 96%' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Parcourir le chapitre' }))
+    await settle()
+    expect(bibleChapterVerses).toHaveBeenCalledTimes(1)
+    expect(bibleChapterVerses).toHaveBeenLastCalledWith(1, 43, 3)
+    expect(screen.getByRole('option', { name: '16' })).toHaveAttribute('aria-selected', 'true')
+
+    // Le navigateur est démonté puis remonté : la cible consommée ne doit pas le ramener sur Jean 3.
+    fireEvent.click(screen.getByRole('button', { name: /^recherche$/i }))
+    fireEvent.click(screen.getByRole('button', { name: /^parcourir$/i }))
+    await settle()
+    expect(screen.getByRole('button', { name: 'Jean', exact: true })).toHaveAttribute('aria-pressed', 'false')
+    expect(bibleChapterVerses).toHaveBeenCalledTimes(1)
   })
 })

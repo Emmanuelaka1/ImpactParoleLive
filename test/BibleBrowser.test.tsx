@@ -10,6 +10,7 @@ vi.mock('@/lib/api', () => ({
 vi.mock('@/lib/deroule', () => ({ addToDeroule: vi.fn() }))
 
 import { api } from '@/lib/api'
+import { addToDeroule } from '@/lib/deroule'
 import BibleBrowser from '@/operator/screens/BibleBrowser'
 
 const books: BibleBook[] = [{ id: 43, name: 'Jean', osis: 'John', chapters: 3, group: 'evangiles' }]
@@ -105,5 +106,100 @@ describe('BibleBrowser — navigation asynchrone', () => {
     await act(async () => older.reject(new Error('stale failure')))
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     expect(api.bible.chapterVerses).toHaveBeenLastCalledWith(1, 43, 2)
+  })
+})
+
+describe('BibleBrowser — changement de version', () => {
+  const threeVerses = async (_version: number, _book: number, chapter: number): Promise<VerseResult[]> =>
+    [verse(chapter), verse(chapter, 2), verse(chapter, 3)]
+  const selectedOptions = (): (string | null)[] =>
+    screen.getAllByRole('option', { selected: true }).map((option) => option.textContent)
+
+  it('garde le livre (par osis), le chapitre et les versets sélectionnés', async () => {
+    vi.mocked(api.bible.books).mockImplementation(async (versionId) => [{ ...books[0], id: versionId === 2 ? 143 : 43, name: versionId === 2 ? 'John' : 'Jean' }])
+    vi.mocked(api.bible.chapterVerses).mockImplementation(threeVerses)
+    const controls = stage()
+    const view = render(<BibleBrowser versionId={1} stage={controls} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Jean', exact: true }))
+    chooseChapter(view.container, 3)
+    fireEvent.click(await screen.findByText(verse(3, 2).text))
+    fireEvent.click(screen.getByText(verse(3, 3).text), { shiftKey: true })
+    expect(selectedOptions()).toEqual(['2', '3'])
+
+    view.rerender(<BibleBrowser versionId={2} stage={controls} />)
+    expect(await screen.findByText(verse(3, 2).text)).toBeInTheDocument()
+    expect(api.bible.chapterVerses).toHaveBeenLastCalledWith(2, 143, 3)
+    expect(screen.getByRole('button', { name: 'John', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    expect(selectedOptions()).toEqual(['2', '3'])
+  })
+
+  it('n’applique la cible « Parcourir le chapitre » qu’une fois, même après un changement de version', async () => {
+    const onTargetConsumed = vi.fn()
+    const target = { book: 'Jean', chapter: 3, verse: 1, key: 1 }
+    const view = render(<BibleBrowser versionId={1} stage={stage()} initialTarget={target} onTargetConsumed={onTargetConsumed} />)
+    expect(await screen.findByText(verse(3).text)).toBeInTheDocument()
+    expect(onTargetConsumed).toHaveBeenCalledTimes(1)
+    chooseChapter(view.container, 2)
+    expect(await screen.findByText(verse(2).text)).toBeInTheDocument()
+
+    vi.mocked(api.bible.books).mockResolvedValue([{ ...books[0], id: 143 }])
+    view.rerender(<BibleBrowser versionId={2} stage={stage()} initialTarget={target} onTargetConsumed={onTargetConsumed} />)
+    expect(await screen.findByText(verse(2).text)).toBeInTheDocument()
+    expect(api.bible.chapterVerses).toHaveBeenLastCalledWith(2, 143, 2)
+    expect(onTargetConsumed).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('BibleBrowser — accessibilité et retours', () => {
+  it('expose les versets comme une listbox nommée à un seul arrêt de tabulation', async () => {
+    vi.mocked(api.bible.chapterVerses).mockImplementation(async (_version, _book, chapter) => [verse(chapter), verse(chapter, 2)])
+    const { container } = render(<BibleBrowser versionId={1} stage={stage()} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Jean', exact: true }))
+    expect(screen.getByText('Choisis un chapitre.')).toBeInTheDocument()
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+
+    chooseChapter(container, 1)
+    const list = await screen.findByRole('listbox', { name: 'Verset' })
+    const options = await within(list).findAllByRole('option')
+    expect(options).toHaveLength(2)
+    expect(options.map((option) => option.tabIndex)).toEqual([-1, -1])
+    expect(list).not.toHaveAttribute('aria-activedescendant')
+    fireEvent.keyDown(list, { key: 'ArrowRight' })
+    expect(list).toHaveAttribute('aria-activedescendant', options[0].id)
+    expect(options[0]).toHaveAttribute('aria-selected', 'true')
+    fireEvent.keyDown(list, { key: 'ArrowRight', shiftKey: true })
+    expect(list).toHaveAttribute('aria-activedescendant', options[1].id)
+    expect(options[1]).toHaveAttribute('aria-selected', 'true')
+  })
+
+  it('affiche un ajout raté au déroulé comme une erreur, pas comme un succès', async () => {
+    vi.mocked(addToDeroule).mockRejectedValueOnce(new Error('disk full'))
+    const { container } = render(<BibleBrowser versionId={1} stage={stage()} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Jean', exact: true }))
+    chooseChapter(container, 1)
+    fireEvent.click(await screen.findByText(verse(1).text))
+    fireEvent.click(screen.getByRole('button', { name: 'Ajouter au déroulé' }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Impossible d’ajouter au déroulé.')
+    expect(alert).toHaveClass('flash', 'danger')
+    expect(alert.querySelector('.ti-alert-triangle')).not.toBeNull()
+    expect(alert.querySelector('.ti-check')).toBeNull()
+  })
+
+  it('ajoute au déroulé un groupe au même texte que la recherche (numéros en chiffres normaux)', async () => {
+    vi.mocked(addToDeroule).mockResolvedValueOnce(undefined)
+    vi.mocked(api.bible.chapterVerses).mockImplementation(async (_version, _book, chapter) => [verse(chapter), verse(chapter, 2)])
+    const { container } = render(<BibleBrowser versionId={1} stage={stage()} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Jean', exact: true }))
+    chooseChapter(container, 1)
+    fireEvent.click(await screen.findByText(verse(1).text))
+    fireEvent.click(screen.getByText(verse(1, 2).text), { shiftKey: true })
+    fireEvent.click(screen.getByRole('button', { name: 'Ajouter au déroulé' }))
+    expect(addToDeroule).toHaveBeenCalledWith('Jean 1:1-2 (LSG)', 'verse', expect.objectContaining({
+      reference: 'Jean 1:1-2 · LSG',
+      text: `1 ${verse(1).text} 2 ${verse(1, 2).text}`
+    }))
+    expect(await screen.findByRole('status')).toHaveTextContent('Ajouté au déroulé : Jean 1:1-2 (LSG)')
   })
 })

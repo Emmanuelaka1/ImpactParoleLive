@@ -843,3 +843,14 @@
     justify-self: start;
   }
 }
+
+/* v2 · bible */
+/* Erreurs persistantes de l'écran Bible (ajout au déroulé) : la teinte neutre des aides de la carte de recherche ne doit pas les éteindre. */
+.content-bible .bible-search-card > .hintline.danger { color: var(--danger); }
+/* Ajout raté dans l'en-tête du navigateur : même place que le succès, teinte d'erreur. */
+.content-bible .refpick-head .flash.danger { color: var(--danger); }
+/* Curseur clavier de la liste multi-versets (aria-activedescendant), visible quand la liste a le focus. */
+.content-bible .ref-results .chapterread:focus .vline.cur {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
