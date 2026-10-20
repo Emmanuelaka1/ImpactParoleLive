@@ -184,6 +184,7 @@ function createOperatorWindow(): void {
     title: 'ImpactParoleLive — Opérateur',
     backgroundColor: '#0a0c11',
     autoHideMenuBar: true,
+    icon: app.isPackaged ? join(process.resourcesPath, 'icon.png') : join(__dirname, '../../build/icon.png'), // exe non retouché par dist:unsigned/portable
     // This renderer owns the live countdown sent to the pastor display. It
     // must keep ticking while the operator works in another app/minimizes it.
     webPreferences: { preload, sandbox: false, autoplayPolicy: 'no-user-gesture-required', backgroundThrottling: false }

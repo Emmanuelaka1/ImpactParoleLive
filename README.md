@@ -12,7 +12,8 @@ Cadrage complet : [docs/cahier_des_charges_ImpactParoleLive.md](docs/cahier_des_
 
 ## Prérequis
 
-- **Node.js ≥ 20** (npm). **C'est tout** — Electron 41 embarque Node 24, qui fournit `node:sqlite`.
+- **Node.js 24** recommandé (`.nvmrc`), **22.13 au minimum** (champ `engines`) : les tests et le hook
+  pre-commit importent `node:sqlite`, absent de Node 20. **C'est tout** — Electron 41 embarque Node 24.
   Aucun outil de build natif (pas de Python, pas de Visual Studio Build Tools).
 - Le **TTS local** est optionnel : sa commande de préparation installe un Python 3.11 isolé
   et Chatterbox dans les données utilisateur, sans modifier le Python système.
@@ -82,6 +83,12 @@ de la médiathèque ; les fichiers absents et codecs non décodables gardent un 
 `npm run bench:electron` mesure les parcours dans le vrai Electron avec un profil
 temporaire. `npm run test:packaged` contrôle l'exécutable Windows construit par
 `npm run dist:portable` (ZIP) ou `npm run dist:unsigned` (NSIS), ses ressources et la persistance après redémarrage.
+Le paquet n'embarque que le code construit dans `out/` : polices, icônes Tabler et `qrcode` sont des
+`devDependencies` déjà intégrées au bundle du renderer, et les fonds par défaut sont livrés une seule
+fois, hors archive (`resources/default-backgrounds`). L'icône de l'application vient de
+`build/icon.svg`, rendue en `build/icon.ico` (16 à 256 px) et `build/icon.png` (512 px).
+Ces deux builds ne retouchent pas l'exécutable (`signAndEditExecutable=false`) : la fenêtre
+opérateur prend donc son icône dans `resources/icon.png`.
 
 Le ZIP du 19 octobre a une **intégrité vérifiée**, mais son exécutable final
 est bloqué par Device Guard avant Electron. Les améliorations du 20 octobre

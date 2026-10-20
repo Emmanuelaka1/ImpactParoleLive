@@ -5,6 +5,9 @@
   "author": "ImpactParoleLive",
   "license": "UNLICENSED",
   "main": "./out/main/index.js",
+  "engines": {
+    "node": "^22.13.0 || >=24"
+  },
   "scripts": {
     "dev": "electron-vite dev",
     "build": "electron-vite build",
@@ -31,7 +34,11 @@
     "prepare": "git config core.hooksPath .githooks || exit 0"
   },
   "devDependencies": {
+    "@electron/asar": "^3.4.1",
+    "@fontsource-variable/archivo": "^5.2.8",
+    "@fontsource-variable/jetbrains-mono": "^5.2.8",
     "@playwright/test": "^1.61.1",
+    "@tabler/icons-webfont": "^3.31.0",
     "@testing-library/dom": "^10.4.1",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.2",
@@ -41,20 +48,16 @@
     "@types/react-dom": "^18.3.5",
     "@vitejs/plugin-react": "^4.3.4",
     "@vitest/coverage-v8": "^2.1.9",
+    "7zip-bin": "^5.2.0",
     "electron": "^41.0.0",
     "electron-builder": "^25.1.8",
     "electron-vite": "^2.3.0",
     "jsdom": "^29.1.1",
+    "qrcode": "^1.5.4",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "typescript": "^5.7.2",
     "vite": "^5.4.11",
     "vitest": "^2.1.9"
-  },
-  "dependencies": {
-    "@fontsource-variable/archivo": "^5.2.8",
-    "@fontsource-variable/jetbrains-mono": "^5.2.8",
-    "@tabler/icons-webfont": "^3.31.0",
-    "qrcode": "^1.5.4"
   }
 }
