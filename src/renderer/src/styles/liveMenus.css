@@ -93,8 +93,9 @@
   border: 1px solid; border-radius: 999px; font-size: var(--fs-xs); font-weight: 650; line-height: 1.1;
 }
 .op .content-minuteurs .timer-alert-badge i { font-size: 14px; }
-.op .content-minuteurs .timer-alert-badge.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); background: color-mix(in srgb, var(--warn) 10%, transparent); }
-.op .content-minuteurs .timer-alert-badge.over { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, var(--line)); background: color-mix(in srgb, var(--danger) 10%, transparent); }
+/* Texte de 12 px sur sa propre teinte : rapproché de --txt pour rester ≥ 4,5:1 (Studio, Daylight et Brume tombaient à 4,3-4,5:1). */
+.op .content-minuteurs .timer-alert-badge.warn { color: color-mix(in srgb, var(--warn) 84%, var(--txt)); border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); background: color-mix(in srgb, var(--warn) 10%, transparent); }
+.op .content-minuteurs .timer-alert-badge.over { color: color-mix(in srgb, var(--danger) 84%, var(--txt)); border-color: color-mix(in srgb, var(--danger) 45%, var(--line)); background: color-mix(in srgb, var(--danger) 10%, transparent); }
 .op .content-minuteurs .timer-ctrls { justify-content: flex-start; gap: 7px; margin-bottom: 6px; }
 .op .content-minuteurs .timer-ctrls .btn { min-height: 37px; }
 .op .content-minuteurs .timer-return-toggle { margin-left: auto; }

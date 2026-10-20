@@ -47,7 +47,7 @@ export const THEMES: Record<string, ThemeVars> = {
     '--txt': '#1a2030', '--muted': '#5a6478', '--hint': '#5d687c',
     '--accent': '#2158d4', '--accent2': '#0d6e66', '--accent-ink': '#ffffff', '--slide': '#0e1019',
     '--warn': '#b45309', '--danger': '#d42222',
-    '--danger-ink': '#ffffff', '--pastor': '#1d5fd1', '--highlight': '#8a5a00', '--color-scheme': 'light',
+    '--danger-ink': '#ffffff', '--pastor': '#1d5fd1', '--highlight': '#7d5200', '--color-scheme': 'light',
     '--p-font': "'Archivo Variable', 'Archivo', system-ui, sans-serif", '--p-color': '#ffffff', '--p-align': 'center',
     '--p-shadow': '0 2px 14px rgba(0,0,0,.7)', '--p-ref-color': '#9fb4d8', '--p-ref-transform': 'none',
     '--p-accent': '#0d9488', '--p-warn': '#f5c84b', '--p-danger': '#ff6b6a'
@@ -79,7 +79,7 @@ export const THEMES: Record<string, ThemeVars> = {
     '--txt': '#26303f', '--muted': '#56627a', '--hint': '#58647c',
     '--accent': '#3b55d0', '--accent2': '#0d6e66', '--accent-ink': '#ffffff', '--slide': '#0c0e16',
     '--warn': '#995a00', '--danger': '#c53030',
-    '--danger-ink': '#ffffff', '--pastor': '#1d5fd1', '--highlight': '#8a5a00', '--color-scheme': 'light',
+    '--danger-ink': '#ffffff', '--pastor': '#1d5fd1', '--highlight': '#7d5200', '--color-scheme': 'light',
     '--p-font': "'Archivo Variable', 'Archivo', system-ui, sans-serif", '--p-color': '#ffffff', '--p-align': 'center',
     '--p-shadow': '0 2px 14px rgba(0,0,0,.7)', '--p-ref-color': '#a9b6d2', '--p-ref-transform': 'none',
     '--p-accent': '#2aa897', '--p-warn': '#f5c84b', '--p-danger': '#ff6b6a'

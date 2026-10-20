@@ -43,6 +43,10 @@ const contrast = (a: string, b: string): number => {
   const [x, y] = [luminance(a), luminance(b)].sort((m, n) => n - m)
   return (x + 0.05) / (y + 0.05)
 }
+// color-mix(in srgb, a p, b) : interpolation des composantes sRGB.
+const mix = (a: string, b: string, p: number): string => '#' + [1, 3, 5]
+  .map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * p + parseInt(b.slice(i, i + 2), 16) * (1 - p)).toString(16).padStart(2, '0'))
+  .join('')
 
 describe('jetons de contraste', () => {
   it('les textes secondaires et accent2 des thèmes clairs passent AA sur leurs fonds', () => {
@@ -52,6 +56,24 @@ describe('jetons de contraste', () => {
         for (const bg of ['--bg', '--bg2']) {
           expect(contrast(v[token], v[bg]), `${name} ${token} sur ${bg}`).toBeGreaterThanOrEqual(4.5)
         }
+      }
+    }
+  })
+
+  it('« Mettre en valeur » actif reste lisible sur sa propre teinte de 14 % (thèmes clairs)', () => {
+    // .hlbtn.on : texte --highlight sur color-mix(--highlight 14 %, transparent) posé sur --bg.
+    for (const name of ['Daylight', 'Brume']) {
+      const v = THEMES[name]
+      expect(contrast(v['--highlight'], mix(v['--highlight'], v['--bg'], 0.14)), `${name} .hlbtn.on`).toBeGreaterThanOrEqual(4.5)
+    }
+  })
+
+  it("le badge d'alerte du minuteur atteint 4,5:1 sur sa teinte dans chaque thème", () => {
+    // .timer-alert-badge : encre --warn / --danger rapprochée de --txt (84 %) sur une teinte de 10 % posée sur --bg2.
+    for (const [name, v] of Object.entries(THEMES)) {
+      for (const token of ['--warn', '--danger']) {
+        const bg = mix(v[token], v['--bg2'], 0.1)
+        expect(contrast(mix(v[token], v['--txt'], 0.84), bg), `${name} ${token}`).toBeGreaterThanOrEqual(4.5)
       }
     }
   })

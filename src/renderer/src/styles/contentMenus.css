@@ -187,8 +187,10 @@
 
 .content-bible .bk.on > i { color: var(--accent); }
 
-/* Le navigateur rogne son contenu : l'anneau de focus du socle passe à l'intérieur. */
-.content-bible .browser :is(.bk, .ngrid) { --focus-offset: -2px; }
+/* Le navigateur rogne son contenu : l'anneau de focus du socle passe à l'intérieur.
+   Posé sur l'élément focalisé seulement : hérité par les chapitres (.num), l'anneau intérieur
+   disparaissait sur le fond accent du chapitre sélectionné. */
+.content-bible .browser :is(.bk, .ngrid):focus-visible { --focus-offset: -2px; }
 
 .content-bible .num {
   min-height: 32px;
