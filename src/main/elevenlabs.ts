@@ -11,6 +11,7 @@ import {
   isTtsModelForProvider,
   ttsModelsForProvider
 } from '../shared/tts'
+import { readApiError, withTimeout } from './httpClient'
 
 const ELEVENLABS_MODELS = ttsModelsForProvider('elevenlabs')
 const API_BASE = (process.env.ELEVENLABS_BASE_URL ?? 'https://api.elevenlabs.io').replace(/\/+$/, '')
@@ -20,6 +21,9 @@ const configuredModel = process.env.ELEVENLABS_TTS_MODEL?.trim() ?? ''
 const DEFAULT_MODEL: TtsModelId = isTtsModelForProvider(configuredModel, 'elevenlabs')
   ? configuredModel
   : DEFAULT_TTS_MODEL
+const VOICES_PAGE_TIMEOUT_MS = 20_000
+// Flash accepte 40 000 caractères : la synthèse d'un long texte peut prendre plusieurs minutes.
+const SPEECH_TIMEOUT_MS = 600_000
 
 interface ElevenLabsVoice {
   voice_id?: string
@@ -53,17 +57,6 @@ function apiKey(): string {
   return key
 }
 
-async function errorMessage(response: Response): Promise<string> {
-  const raw = await response.text().catch(() => '')
-  if (!raw) return `${response.status} ${response.statusText}`.trim()
-  try {
-    const json = JSON.parse(raw) as { detail?: { message?: string } | string; message?: string }
-    return typeof json.detail === 'string' ? json.detail : json.detail?.message ?? json.message ?? raw
-  } catch {
-    return raw.slice(0, 500)
-  }
-}
-
 export function getTtsStatus(): TtsStatus {
   const configured = !!process.env.ELEVENLABS_API_KEY?.trim()
   return {
@@ -90,12 +83,15 @@ export async function listElevenLabsVoices(): Promise<TtsVoice[]> {
   for (let page = 0; page < 10; page++) {
     const query = new URLSearchParams({ page_size: '100' })
     if (pageToken) query.set('page_token', pageToken)
-    const response = await fetch(`${API_BASE}/v2/voices?${query}`, {
-      headers: { 'xi-api-key': apiKey() }
+    const key = apiKey()
+    const body = await withTimeout('ElevenLabs voices', VOICES_PAGE_TIMEOUT_MS, async (signal) => {
+      const response = await fetch(`${API_BASE}/v2/voices?${query}`, {
+        headers: { 'xi-api-key': key },
+        signal
+      })
+      if (!response.ok) throw new Error(`ElevenLabs voices : ${await readApiError(response)}`)
+      return (await response.json()) as ElevenLabsVoicePage
     })
-    if (!response.ok) throw new Error(`ElevenLabs voices : ${await errorMessage(response)}`)
-
-    const body = (await response.json()) as ElevenLabsVoicePage
     for (const voice of body.voices ?? []) {
       const id = voice.voice_id?.trim()
       const name = voice.name?.trim()
@@ -141,31 +137,34 @@ function validateRequest(request: TtsGenerateRequest): {
 
 export async function generateElevenLabsSpeech(request: TtsGenerateRequest): Promise<ElevenLabsSpeech> {
   const safe = validateRequest(request)
-  const response = await fetch(
-    `${API_BASE}/v1/text-to-speech/${encodeURIComponent(safe.voiceId)}?output_format=${encodeURIComponent(OUTPUT_FORMAT)}`,
-    {
-      method: 'POST',
-      headers: {
-        Accept: 'audio/mpeg',
-        'Content-Type': 'application/json',
-        'xi-api-key': apiKey()
-      },
-      body: JSON.stringify({
-        text: safe.text,
-        model_id: safe.modelId,
-        voice_settings: {
-          stability: safe.settings.stability,
-          similarity_boost: safe.settings.similarityBoost,
-          style: safe.settings.style,
-          use_speaker_boost: safe.settings.speakerBoost,
-          speed: safe.settings.speed
-        }
-      })
-    }
-  )
-
-  if (!response.ok) throw new Error(`ElevenLabs text-to-speech : ${await errorMessage(response)}`)
-  const bytes = Buffer.from(await response.arrayBuffer())
+  const key = apiKey()
+  const bytes = await withTimeout('ElevenLabs text-to-speech', SPEECH_TIMEOUT_MS, async (signal) => {
+    const response = await fetch(
+      `${API_BASE}/v1/text-to-speech/${encodeURIComponent(safe.voiceId)}?output_format=${encodeURIComponent(OUTPUT_FORMAT)}`,
+      {
+        method: 'POST',
+        headers: {
+          Accept: 'audio/mpeg',
+          'Content-Type': 'application/json',
+          'xi-api-key': key
+        },
+        body: JSON.stringify({
+          text: safe.text,
+          model_id: safe.modelId,
+          voice_settings: {
+            stability: safe.settings.stability,
+            similarity_boost: safe.settings.similarityBoost,
+            style: safe.settings.style,
+            use_speaker_boost: safe.settings.speakerBoost,
+            speed: safe.settings.speed
+          }
+        }),
+        signal
+      }
+    )
+    if (!response.ok) throw new Error(`ElevenLabs text-to-speech : ${await readApiError(response)}`)
+    return Buffer.from(await response.arrayBuffer())
+  })
   if (!bytes.length) throw new Error("ElevenLabs n'a renvoyé aucun audio.")
   return { bytes, modelId: safe.modelId, outputFormat: OUTPUT_FORMAT, settings: safe.settings }
 }

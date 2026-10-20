@@ -255,6 +255,17 @@ export default function SondagesScreen({ stage, livePayload }: { stage: Stage; l
     })
   }
 
+  // Rouvrir garde la même session (lien, QR code et votants) : relancer start() permettrait à chacun de revoter.
+  const reopenPoll = async (poll: Poll): Promise<void> => {
+    await runServerAction(async () => {
+      setNotice('')
+      const next = await api.polls.reopen()
+      syncServerState(next, poll.id)
+      setDisplayMode('qr')
+      setNotice(t('poll.reopenedNotice'))
+    })
+  }
+
   const closePoll = async (poll: Poll): Promise<void> => {
     await runServerAction(async () => {
       const next = await api.polls.close()
@@ -388,17 +399,23 @@ export default function SondagesScreen({ stage, livePayload }: { stage: Stage; l
             <div className="ch poll-editor-head">
               <span><i className="ti ti-edit" /> {t('poll.edit')}</span>
               <span className="ch-r">
-                {!activeSelected || !serverState.open
+                {!activeSelected
                   ? (
                     <button className="btn" onClick={() => void openPoll(sel)} disabled={serverBusy}>
                       <i className="ti ti-player-play" /> {serverBusy ? t('poll.starting') : t('poll.open')}
                     </button>
                     )
-                  : (
-                    <button className="btn danger" onClick={() => void closePoll(sel)} disabled={serverBusy}>
-                      <i className="ti ti-player-stop" /> {t('poll.close')}
-                    </button>
-                    )}
+                  : !serverState.open
+                    ? (
+                      <button className="btn" onClick={() => void reopenPoll(sel)} disabled={serverBusy}>
+                        <i className="ti ti-player-play" /> {serverBusy ? t('poll.starting') : t('poll.reopen')}
+                      </button>
+                      )
+                    : (
+                      <button className="btn danger" onClick={() => void closePoll(sel)} disabled={serverBusy}>
+                        <i className="ti ti-player-stop" /> {t('poll.close')}
+                      </button>
+                      )}
                 <button className="btn primary" aria-label={t('poll.project')} onClick={project}>
                   <i className="ti ti-device-tv" /> {t('poll.projectShort')}
                 </button>

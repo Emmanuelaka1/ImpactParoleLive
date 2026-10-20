@@ -29,6 +29,16 @@ describe('parseOpenLyrics', () => {
     expect(s.sections[0].lyrics).toBe('Toi & moi <3')
   })
 
+  it('décode les entités hexadécimales et les caractères hors plan de base', () => {
+    const s = parseOpenLyrics('<song><properties><titles><title>Caf&#xE9; &#128512; &#X1F600;</title></titles></properties></song>')!
+    expect(s.title).toBe('Café \u{1F600} \u{1F600}')
+    // &amp; est décodé en dernier : pas de double décodage.
+    expect(parseOpenLyrics('<song><lyrics><verse name="v1"><lines>&amp;#233; &amp;lt;</lines></verse></lyrics></song>')!.sections[0].lyrics)
+      .toBe('&#233; &lt;')
+    // Point de code hors Unicode : caractère de remplacement plutôt qu'une exception.
+    expect(parseOpenLyrics('<song><properties><titles><title>A&#x110000;B</title></titles></properties></song>')!.title).toBe('A\uFFFDB')
+  })
+
   it('renvoie null pour un document non-OpenLyrics', () => {
     expect(parseOpenLyrics('<html><body>nope</body></html>')).toBeNull()
     expect(parseOpenLyrics('texte brut')).toBeNull()
@@ -68,6 +78,11 @@ describe('toOpenLyrics + aller-retour', () => {
     expect(round.author).toBe(song.author)
     expect(round.sections.map((s) => s.type)).toEqual(['Couplet 1', 'Refrain'])
     expect(round.sections[0].lyrics).toBe('À toi la gloire\nÔ Ressuscité')
+  })
+
+  it('échappe la langue dans l\'attribut xml:lang', () => {
+    const xml = toOpenLyrics({ title: 'T', author: null, language: 'fr" onload="x', sections: [] })
+    expect(xml).toContain('xml:lang="fr&quot; onload=&quot;x"')
   })
 
   it('échappe les caractères XML', () => {

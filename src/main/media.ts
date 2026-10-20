@@ -24,9 +24,16 @@ export function serveFile(p: string, rangeHeader: string | null): Response {
   const total = statSync(p).size
   const type = mimeOf(p)
   const m = rangeHeader ? /bytes=(\d*)-(\d*)/.exec(rangeHeader) : null
-  if (m) {
+  // « bytes=- » (deux bornes vides) n'est pas une plage : on sert le fichier entier.
+  if (m && (m[1] || m[2])) {
     let start = m[1] ? parseInt(m[1], 10) : 0
     let end = m[2] ? parseInt(m[2], 10) : total - 1
+    if (!m[1]) {
+      // Plage suffixe (RFC 9110) : « bytes=-500 » désigne les 500 DERNIERS octets.
+      const suffix = parseInt(m[2], 10)
+      start = suffix > 0 ? Math.max(0, total - suffix) : total
+      end = total - 1
+    }
     if (Number.isNaN(start)) start = 0
     if (Number.isNaN(end) || end >= total) end = total - 1
     if (start > end || start >= total) {

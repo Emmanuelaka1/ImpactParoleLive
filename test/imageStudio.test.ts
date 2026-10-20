@@ -29,7 +29,9 @@ function fixture() {
       files.set(item.id, entry.path); media.push(item); return item
     }),
     removeMedia: (id: number) => { files.delete(id); return true },
-    labelMedia: vi.fn(), normalize: (bytes: Buffer) => { if (bytes.toString() === 'invalid') throw new Error('decode'); return bytes }, generate
+    labelMedia: vi.fn(),
+    validate: vi.fn((bytes: Buffer) => { if (bytes.toString() === 'invalid') throw new Error('decode') }),
+    normalize: vi.fn((bytes: Buffer) => { if (bytes.toString() === 'invalid') throw new Error('decode'); return bytes }), generate
   }
   const addInput = (extension = 'png') => {
     const path = join(directory, `input-${nextId}.${extension}`); writeFileSync(path, 'reference')
@@ -92,6 +94,33 @@ describe('atelier visuels', () => {
     await expect(f.studio.generate({ ...req, count: 2 })).rejects.toThrow('disk')
     expect(f.studio.list()).toEqual([])
     expect(readdirSync(f.dependencies.directory)).toEqual([])
+  })
+  it('normalise chaque variante une seule fois et valide les références sans les normaliser', async () => {
+    const f = fixture(), mediaId = f.addInput()
+    await f.studio.generate({ ...req, count: 3, inputs: [{ mediaId, role: 'style' }], rightsConfirmed: true })
+    expect(f.dependencies.normalize).toHaveBeenCalledTimes(3)
+    expect(f.dependencies.validate).toHaveBeenCalledTimes(1)
+    f.studio.imageData(mediaId)
+    expect(f.dependencies.normalize).toHaveBeenCalledTimes(3)
+    // L'enregistrement d'une composition garde sa propre normalisation.
+    f.studio.save({ ...req, pngDataUrl })
+    expect(f.dependencies.normalize).toHaveBeenCalledTimes(4)
+  })
+  it('n\'écrit aucune variante si une seule du lot est illisible', async () => {
+    const f = fixture()
+    f.generate.mockResolvedValueOnce([
+      { bytes: Buffer.from('generated'), ext: 'png', mimeType: 'image/png', model: 'test-model', prompt: req.prompt, style: req.style, ratio: req.ratio },
+      { bytes: Buffer.from('invalid'), ext: 'png', mimeType: 'image/png', model: 'test-model', prompt: req.prompt, style: req.style, ratio: req.ratio }
+    ])
+    await expect(f.studio.generate({ ...req, count: 2 })).rejects.toThrow('decode')
+    expect(f.studio.list()).toEqual([])
+    expect(existsSync(f.dependencies.directory)).toBe(false)
+  })
+  it('refuse une référence qui ne se décode pas avant tout envoi', async () => {
+    const f = fixture(), mediaId = f.addInput()
+    writeFileSync(f.files.get(mediaId)!, 'invalid')
+    await expect(f.studio.generate({ ...req, inputs: [{ mediaId, role: 'style' }], rightsConfirmed: true })).rejects.toThrow('decode')
+    expect(f.generate).not.toHaveBeenCalled()
   })
   it('recadre sans déformer vers les trois formats exacts', () => {
     expect(visualDimensions('16:9')).toEqual([1280, 720])
