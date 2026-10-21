@@ -20,6 +20,7 @@ vi.mock('@/lib/api', () => ({
 }))
 import ParametresScreen from '@/operator/screens/ParametresScreen'
 import { DEFAULT_TIMER_STYLE } from '@shared/timerStyle'
+import { DEFAULT_MONTH_THEME } from '@shared/churchBrand'
 
 const settings: AppSettingsView = {
   appLanguage: 'fr', bibleLanguage: 'fr', defaultVersion: 'LSG', theme: 'Studio',
@@ -341,7 +342,7 @@ describe('ParametresScreen', () => {
   })
 
   it('montre la section Identité de l’église avant la référence, avec les logos de la médiathèque, enregistrée seule', async () => {
-    const brand = { name: 'Église de la Grâce', logoMediaId: null, display: 'both', position: 'bottom-right', size: 'medium', showOnHome: false } as const
+    const brand = { name: 'Église de la Grâce', logoMediaId: null, display: 'both', position: 'bottom-right', size: 'medium', showOnHome: false, monthTheme: DEFAULT_MONTH_THEME } as const
     mocks.get.mockResolvedValue({ ...settings, churchBrand: brand })
     mocks.media.mockResolvedValue([
       { id: 4, type: 'video', title: 'Boucle', category: 'Fonds', color: '#000', src: 'media://m/4' },

@@ -3,6 +3,7 @@ import { describe, it, expect, vi } from 'vitest'
 import { act, render } from '@testing-library/react'
 import type { ProjectedChurchBrand, ProjectionBackground, ProjectionPayload, ReferenceStyle, ReturnTimer, TimerDisplayStyle } from '@shared/types'
 import { DEFAULT_TIMER_STYLE } from '@shared/timerStyle'
+import { DEFAULT_MONTH_THEME } from '@shared/churchBrand'
 
 const h = vi.hoisted(() => ({
   projectionUpdate: null as ((p: ProjectionPayload) => void) | null,
@@ -54,7 +55,7 @@ describe('ReturnView', () => {
   it('n’affiche jamais l’identité de l’église, même relayée par la régie', () => {
     const { container } = render(<ReturnView />)
     act(() => {
-      h.churchBrand?.({ name: 'Église de la Grâce', logoMediaId: 6, logoSrc: 'media://m/6', display: 'both', position: 'top-left', size: 'large', showOnHome: true })
+      h.churchBrand?.({ name: 'Église de la Grâce', logoMediaId: 6, logoSrc: 'media://m/6', display: 'both', position: 'top-left', size: 'large', showOnHome: true, monthTheme: DEFAULT_MONTH_THEME })
       h.projectionUpdate?.({ kind: 'verse', text: 'Car Dieu a tant aimé le monde', reference: 'Jean 3:16' })
     })
     expect(container.querySelector('.church-brand')).toBeNull()

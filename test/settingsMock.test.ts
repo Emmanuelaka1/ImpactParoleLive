@@ -3,7 +3,7 @@ import type { AppSettingsView, CustomTheme, MediaItem } from '@shared/types'
 import { createMockSettings, mockMostUsedBackground, MOCK_CHURCH_BRAND_KEY, MOCK_CUSTOM_THEMES_KEY, MOCK_REFERENCE_STYLE_KEY, MOCK_TIMER_STYLE_KEY } from '@/lib/settingsMock'
 import { DEFAULT_REFERENCE_STYLE } from '@shared/referenceStyle'
 import { DEFAULT_TIMER_STYLE } from '@shared/timerStyle'
-import { DEFAULT_CHURCH_BRAND, projectChurchBrand } from '@shared/churchBrand'
+import { DEFAULT_CHURCH_BRAND, DEFAULT_MONTH_THEME, projectChurchBrand } from '@shared/churchBrand'
 import { customThemeId, customThemeRef, themeAfterCustomThemes } from '@shared/customThemeSettings'
 
 const bordeaux: CustomTheme = { id: 'a1', name: 'Bordeaux', base: 'Studio', vars: { '--accent': '#c2185b' }, source: { mediaId: 3, title: 'Bordeaux' } }
@@ -172,7 +172,7 @@ describe('styles de l’horloge et des minuteurs du mode navigateur', () => {
 })
 
 describe('identité de l’église du mode navigateur', () => {
-  const grace = { name: 'Église de la Grâce', logoMediaId: 6, display: 'both', position: 'top-left', size: 'large', showOnHome: true } as const
+  const grace = { name: 'Église de la Grâce', logoMediaId: 6, display: 'both', position: 'top-left', size: 'large', showOnHome: true, monthTheme: DEFAULT_MONTH_THEME } as const
 
   it('reads an empty identity, or the one stored by another tab (normalized)', async () => {
     expect((await createMockSettings(baseSettings(), memoryStorage()).get()).churchBrand).toEqual(DEFAULT_CHURCH_BRAND)
@@ -204,6 +204,12 @@ describe('identité de l’église du mode navigateur', () => {
     const logo = (await api.media.list('Logos')).find((item) => item.title === 'Logo église')
     expect(logo?.type).toBe('logo')
     expect(projectChurchBrand({ ...grace, logoMediaId: logo?.id }, await api.media.list('Tous')).logoSrc).toMatch(/^data:image\/svg\+xml,/)
+    // Thème du mois de démonstration : image (jamais un logo ni une vidéo), typographie sur fond turquoise.
+    const theme = (await api.media.list('Annonces')).find((item) => item.title === 'Thème du mois')
+    expect(theme?.type).toBe('image')
+    expect(decodeURIComponent(theme?.src ?? '')).toContain('CONSACRÉ')
+    expect(projectChurchBrand({ ...grace, monthTheme: { ...DEFAULT_MONTH_THEME, mediaId: theme?.id ?? null } }, await api.media.list('Tous')))
+      .toMatchObject({ monthThemeSrc: theme?.src, monthThemeTitle: 'Thème du mois' })
     // Sans BroadcastChannel (Node), le relais et l'abonnement restent sans effet et sans erreur.
     await expect(api.projection.setChurchBrand({ ...grace })).resolves.toBeUndefined()
     const unsubscribe = api.projection.onChurchBrand(() => {})

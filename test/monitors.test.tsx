@@ -6,7 +6,10 @@ import { publishReturnTimer } from '@/lib/returnbus'
 import { publishReferenceStyle } from '@/lib/referenceStyleBus'
 import { publishTimerStyle } from '@/lib/timerStyleBus'
 import { DEFAULT_TIMER_STYLE } from '@shared/timerStyle'
-import { ProjectionMonitorFrame, ReturnPreview, SlideBox, slideContent } from '@/operator/monitors'
+import { MonitorChurchBrand, ProjectionMonitorFrame, ReturnPreview, SlideBox, slideContent } from '@/operator/monitors'
+import { publishChurchBrand } from '@/lib/churchBrandBus'
+import { DEFAULT_CHURCH_BRAND, DEFAULT_MONTH_THEME, type ChurchBrandScreen } from '@shared/churchBrand'
+import type { MediaItem } from '@shared/types'
 
 afterEach(() => {
   act(() => {
@@ -126,5 +129,50 @@ describe('moniteurs de la régie', () => {
         else delete (HTMLElement.prototype as unknown as Record<string, unknown>)[name]
       }
     }
+  })
+})
+
+describe('moniteurs de la régie — thème du mois', () => {
+  const brand = {
+    name: 'Église de la Grâce', logoMediaId: 6, display: 'both', position: 'bottom-right', size: 'medium', showOnHome: false,
+    monthTheme: { ...DEFAULT_MONTH_THEME, mediaId: 9 }
+  } as const
+  const media: MediaItem[] = [
+    { id: 6, type: 'logo', title: 'Logo', category: 'Logos', color: '#000', src: 'media://m/6' },
+    { id: 9, type: 'image', title: 'Thème du mois', category: 'Annonces', color: '#000', src: 'media://m/9' }
+  ]
+  const frame = (screen: ChurchBrandScreen, verse = false): JSX.Element => (
+    <ProjectionMonitorFrame overlay={<MonitorChurchBrand screen={screen} verse={verse} />}>
+      <SlideBox slide={{ title: 'Jean 3:16', text: 'Car Dieu a tant aimé le monde' }} />
+    </ProjectionMonitorFrame>
+  )
+  afterEach(() => { act(() => { publishChurchBrand(DEFAULT_CHURCH_BRAND, []) }) })
+
+  it('montre le thème en miniature, empilé sur le logo du même coin face à la référence du verset', () => {
+    act(() => { publishChurchBrand(brand, media) })
+    const verse = render(frame('verse', true))
+    const theme = verse.container.querySelector('.slidebox > img.month-theme')
+    expect(theme).toHaveAttribute('src', 'media://m/9')
+    expect(theme).toHaveAttribute('alt', 'Thème du mois')
+    expect(theme).toHaveAttribute('data-theme-position', 'bottom-right')
+    expect(theme).toHaveAttribute('data-theme-stacked', 'true')
+    expect(verse.container.querySelector('.slidebox > .church-brand')).toHaveAttribute('data-brand-position', 'bottom-right')
+    verse.unmount()
+    // Sans référence (texte libre) : son coin, en haut à droite.
+    const text = render(frame('text'))
+    expect(text.container.querySelector('.slidebox > img.month-theme')).toHaveAttribute('data-theme-position', 'top-right')
+    expect(text.container.querySelector('.slidebox > img.month-theme')).not.toHaveAttribute('data-theme-stacked')
+  })
+
+  it('suit le réglage de l’accueil et reste hors de l’écran noir', () => {
+    act(() => { publishChurchBrand(brand, media) })
+    const { container, rerender } = render(frame('home'))
+    expect(container.querySelector('.month-theme')).toBeNull()
+    act(() => { publishChurchBrand({ ...brand, monthTheme: { ...brand.monthTheme, home: 'featured' } }, media) })
+    expect(container.querySelector('.slidebox > img.month-theme')).toHaveAttribute('data-theme-mode', 'featured')
+    rerender(frame('clear'))
+    expect(container.querySelector('.slidebox > img.month-theme')).toHaveAttribute('data-theme-mode', 'featured')
+    rerender(frame('black'))
+    expect(container.querySelector('.month-theme')).toBeNull()
   })
 })

@@ -1533,7 +1533,8 @@ button { font-family: inherit; color: inherit; cursor: pointer; }
 
 /* ---------- écran projection (opérateur) ---------- */
 .ptool { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 11px; }
-.pslide { position: relative; border: 1px solid var(--line); border-radius: var(--radius); min-height: 300px; overflow: hidden; display: flex; align-items: center; justify-content: center; text-align: center; padding: 46px; color: #fff; }
+/* --pslide-pad : rembourrage du cadre, déjà laissé libre au bord du texte (styles/churchBrand.css). */
+.pslide { --pslide-pad: 46px; position: relative; border: 1px solid var(--line); border-radius: var(--radius); min-height: 300px; overflow: hidden; display: flex; align-items: center; justify-content: center; text-align: center; padding: var(--pslide-pad); color: #fff; }
 .pslide .pbg { position: absolute; inset: 0; background: radial-gradient(130% 90% at 28% 8%, #1d4068, #0b1d38 52%, #050b18); }
 .pslide .pscrim { position: absolute; inset: 0; background: #04081a; }
 .pslide .pc { position: relative; max-width: 760px; text-align: var(--p-align, left); }

@@ -57,7 +57,7 @@ import { DEFAULT_REFERENCE_STYLE } from '@shared/referenceStyle'
 import { getTimerStyle, publishTimerStyle } from '@/lib/timerStyleBus'
 import { DEFAULT_TIMER_STYLE } from '@shared/timerStyle'
 import { getChurchBrand, publishChurchBrand } from '@/lib/churchBrandBus'
-import { DEFAULT_CHURCH_BRAND } from '@shared/churchBrand'
+import { DEFAULT_CHURCH_BRAND, DEFAULT_MONTH_THEME } from '@shared/churchBrand'
 
 beforeEach(() => {
   vi.stubGlobal('localStorage', { getItem: vi.fn().mockReturnValue(null), setItem: vi.fn() })
@@ -320,7 +320,7 @@ describe('textes de la régie traduits', () => {
 
   it('relaie l’identité de l’église enregistrée, logo résolu, et la montre dans les moniteurs assemblée seulement', async () => {
     const relay = vi.spyOn(api.projection, 'setChurchBrand').mockResolvedValue(undefined)
-    const brand = { name: 'Église de la Grâce', logoMediaId: 1, display: 'both', position: 'top-left', size: 'medium', showOnHome: false } as const
+    const brand = { name: 'Église de la Grâce', logoMediaId: 1, display: 'both', position: 'top-left', size: 'medium', showOnHome: false, monthTheme: DEFAULT_MONTH_THEME } as const
     try {
       await start({ churchBrand: brand })
       await waitFor(() => expect(relay).toHaveBeenCalledWith({ ...brand, logoSrc: 'media://projection' }))

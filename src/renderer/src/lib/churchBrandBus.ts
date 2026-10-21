@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import type { MediaItem, ProjectedChurchBrand } from '@shared/types'
-import { normalizeProjectedChurchBrand, projectChurchBrand, sameChurchBrand } from '@shared/churchBrand'
+import { churchBrandWithoutMedia, normalizeProjectedChurchBrand, projectChurchBrand, sameChurchBrand } from '@shared/churchBrand'
 import { api } from './api'
 import { createDisplayStyleBus } from './displayStyleBus'
 
@@ -40,4 +40,15 @@ export function publishChurchBrand(brand: unknown, media: readonly MediaItem[]):
  */
 export function applyChurchBrand(brand: unknown, media: readonly MediaItem[]): Promise<ProjectedChurchBrand> {
   return bus.apply(projectChurchBrand(brand, media))
+}
+
+/**
+ * Média supprimé de la médiathèque (le main l'a déjà retiré des réglages) : son image, logo ou thème
+ * du mois, quitte aussitôt la régie et les sorties ; l'autre reste affichée. null : média sans rôle
+ * dans l'identité, rien n'est relayé.
+ */
+export function forgetChurchBrandMedia(mediaId: number): Promise<ProjectedChurchBrand> | null {
+  const brand = bus.get()
+  if (brand.logoMediaId !== mediaId && brand.monthTheme.mediaId !== mediaId) return null
+  return bus.apply(churchBrandWithoutMedia(brand, mediaId))
 }

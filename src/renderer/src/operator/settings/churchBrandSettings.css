@@ -1,6 +1,8 @@
-/* Paramètres › Identité de l'église : nom, logo, affichage, coin, taille (reprend referenceStyleSettings.css). */
+/* Paramètres › Identité de l’église : nom, logo, affichage, coin, taille, thème du mois (reprend referenceStyleSettings.css). */
 
 .brandset-name { max-width: 420px; font-family: var(--font); }
+/* Aperçus du verset et de l'accueil : même grille que la colonne .refstyle-preview qui les porte. */
+.brandset-preview { display: grid; gap: 8px; margin: 0; min-width: 0; }
 .brandset-preview-note { margin: 0; color: var(--muted); font-size: 11.5px; line-height: 1.4; }
 
 /* ---------- Logo : vignettes de la médiathèque (radio, flèches) ---------- */
@@ -36,3 +38,9 @@
 
 /* ---------- Position : les quatre coins d'un petit écran ---------- */
 .brandset-pad { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: 1fr 1fr; }
+
+/* ---------- Thème du mois : sous-section, mêmes rangées que l'identité ---------- */
+.brandset-theme { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+.brandset-subtitle { display: flex; align-items: center; gap: 8px; color: var(--txt); font-size: 13.5px; font-weight: 650; }
+.brandset-subtitle .ti { color: var(--accent); font-size: 16px; }
+.brandset-theme > .brandset-note { margin: 4px 0 4px; }

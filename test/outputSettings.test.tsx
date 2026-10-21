@@ -8,7 +8,7 @@ import { setCustomThemes, THEMES } from '@/lib/theme'
 import { useOutputSettings } from '@/lib/useOutputSettings'
 import { DEFAULT_REFERENCE_STYLE } from '@shared/referenceStyle'
 import { DEFAULT_TIMER_STYLE } from '@shared/timerStyle'
-import { DEFAULT_CHURCH_BRAND } from '@shared/churchBrand'
+import { DEFAULT_CHURCH_BRAND, DEFAULT_MONTH_THEME } from '@shared/churchBrand'
 
 const h = vi.hoisted(() => ({
   settings: vi.fn<() => Promise<AppSettingsView>>(),
@@ -294,7 +294,7 @@ describe('styles de l’horloge et des minuteurs des sorties', () => {
 })
 
 describe('identité de l’église des sorties', () => {
-  const saved: ChurchBrand = { name: 'Église de la Grâce', logoMediaId: 6, display: 'both', position: 'top-left', size: 'large', showOnHome: true }
+  const saved: ChurchBrand = { name: 'Église de la Grâce', logoMediaId: 6, display: 'both', position: 'top-left', size: 'large', showOnHome: true, monthTheme: DEFAULT_MONTH_THEME }
   const logo = { id: 6, type: 'logo', src: 'media://m/6', title: 'Logo' } as MediaItem
   const live: ProjectedChurchBrand = { ...saved, name: 'Église relayée', position: 'bottom-left', logoSrc: 'media://m/7', logoMediaId: 7 }
 

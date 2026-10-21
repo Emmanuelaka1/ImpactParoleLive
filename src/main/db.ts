@@ -891,12 +891,17 @@ export function removeMedia(id: number): boolean {
               updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
         WHERE id = 1`
     ).run(id, id, id, id)
-    // Logo de l'église : sans AUTOINCREMENT, SQLite réattribue cet id au prochain média importé,
-    // qui deviendrait le logo sans qu'on l'ait choisi.
+    // Logo de l'église et thème du mois : sans AUTOINCREMENT, SQLite réattribue cet id au prochain
+    // média importé, qui deviendrait le logo (ou le thème) sans qu'on l'ait choisi.
     const brandRow = db.prepare('SELECT church_brand AS json FROM app_settings WHERE id = 1').get() as { json: string | null } | undefined
     const brand = parseStoredStyle(brandRow?.json, normalizeChurchBrand)
-    if (brand.logoMediaId === id) {
-      db.prepare('UPDATE app_settings SET church_brand = ? WHERE id = 1').run(JSON.stringify({ ...brand, logoMediaId: null }))
+    if (brand.logoMediaId === id || brand.monthTheme.mediaId === id) {
+      const cleaned = {
+        ...brand,
+        logoMediaId: brand.logoMediaId === id ? null : brand.logoMediaId,
+        monthTheme: brand.monthTheme.mediaId === id ? { ...brand.monthTheme, mediaId: null } : brand.monthTheme
+      }
+      db.prepare('UPDATE app_settings SET church_brand = ? WHERE id = 1').run(JSON.stringify(cleaned))
     }
     db.prepare('DELETE FROM media_files WHERE id = ?').run(id)
   })

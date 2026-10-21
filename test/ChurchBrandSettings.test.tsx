@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import type { AppSettingsView, ChurchBrand, MediaItem, ProjectedChurchBrand } from '@shared/types'
-import { DEFAULT_CHURCH_BRAND } from '@shared/churchBrand'
+import { DEFAULT_CHURCH_BRAND, DEFAULT_MONTH_THEME } from '@shared/churchBrand'
 
 const h = vi.hoisted(() => ({
   save: vi.fn<(patch: Partial<AppSettingsView>) => Promise<AppSettingsView>>(),
@@ -24,7 +24,7 @@ const media: MediaItem[] = [
   { id: 7, type: 'image', title: 'Photo du temple', category: 'Fonds', color: '#000', src: 'media://m/7' },
   { id: 8, type: 'image', title: 'Fichier déplacé', category: 'Fonds', color: '#000' }
 ]
-const grace: ChurchBrand = { name: 'Église de la Grâce', logoMediaId: 6, display: 'both', position: 'bottom-right', size: 'medium', showOnHome: false }
+const grace: ChurchBrand = { name: 'Église de la Grâce', logoMediaId: 6, display: 'both', position: 'bottom-right', size: 'medium', showOnHome: false, monthTheme: DEFAULT_MONTH_THEME }
 const group = (name: string): HTMLElement => screen.getByRole('radiogroup', { name })
 const logos = (): HTMLElement => group('Logo')
 const nameField = (): HTMLInputElement => screen.getByRole('textbox', { name: /Nom de l’église/ }) as HTMLInputElement
@@ -218,5 +218,135 @@ describe('Paramètres › Identité de l’église', () => {
     expect(h.setChurchBrand).toHaveBeenLastCalledWith(DEFAULT_CHURCH_BRAND)
     expect(nameField()).toHaveValue('')
     expect(screen.queryByRole('alert')).toBeNull()
+  })
+})
+
+describe('Paramètres › Identité de l’église › Thème du mois', () => {
+  const THEME_MEDIA: MediaItem = { id: 9, type: 'image', title: 'Thème du mois', category: 'Annonces', color: '#000', src: 'media://m/9' }
+  const library = [...media, THEME_MEDIA]
+  const themes = (): HTMLElement => group('Image du thème du mois')
+  const withTheme: ChurchBrand = { ...grace, monthTheme: { ...DEFAULT_MONTH_THEME, mediaId: 9 } }
+  const previewTheme = (): Element | null => document.querySelector('.refstyle-preview .brand-screen:not(.brand-screen-home) > img.month-theme')
+  const homePreviewTheme = (): Element | null => document.querySelector('.refstyle-preview .brand-screen-home > img.month-theme')
+
+  it('présente sa propre grille d’images, les annonces avant les fonds et les logos, et ses réglages', () => {
+    render(<ChurchBrandSettings initial={withTheme} media={library} />)
+    expect(screen.getByRole('group', { name: 'Thème du mois' })).toBeInTheDocument()
+    const tiles = within(themes()).getAllByRole('radio')
+    expect(tiles.map((tile) => tile.textContent)).toEqual(['Aucune image', 'Thème du mois', 'Photo du temple', 'Logo église'])
+    expect(within(themes()).getByRole('radio', { name: 'Thème du mois' })).toHaveAttribute('aria-checked', 'true')
+    expect(tiles.filter((tile) => tile.tabIndex === 0)).toHaveLength(1)
+    // La grille du logo reste la sienne : logos d'abord.
+    expect(within(logos()).getAllByRole('radio').map((tile) => tile.textContent)).toEqual(['Aucun logo', 'Logo église', 'Photo du temple', 'Thème du mois'])
+    expect(within(group('Affichage du thème du mois')).getByRole('radio', { name: 'Affiché' })).toHaveAttribute('aria-checked', 'true')
+    expect(within(group('Position du thème du mois')).getByRole('radio', { name: 'En haut à droite' })).toHaveAttribute('aria-checked', 'true')
+    expect(within(group('Taille du thème du mois')).getByRole('radio', { name: 'Moyenne' })).toHaveAttribute('aria-checked', 'true')
+    expect(within(group('Thème du mois sur l’écran d’accueil')).getByRole('radio', { name: 'Masqué' })).toHaveAttribute('aria-checked', 'true')
+    // Aperçu : verset avec la référence par défaut (haut à gauche) ; le thème descend sur le logo et s'y empile.
+    expect(previewTheme()).toHaveAttribute('src', 'media://m/9')
+    expect(previewTheme()).toHaveAttribute('data-theme-position', 'bottom-right')
+    expect(previewTheme()).toHaveAttribute('data-theme-stacked', 'true')
+    expect(previewMark()).toHaveAttribute('data-brand-position', 'bottom-right')
+    // Accueil masqué : pas d'aperçu de l'accueil.
+    expect(document.querySelector('.brand-screen-home')).toBeNull()
+  })
+
+  it('change l’image d’un clic, aussitôt relayée et enregistrée, sans anti-rebond', async () => {
+    render(<ChurchBrandSettings initial={grace} media={library} />)
+    expect(previewTheme()).toBeNull()
+    await act(async () => { fireEvent.click(within(themes()).getByRole('radio', { name: 'Thème du mois' })) })
+    const expected = { ...grace, monthTheme: { ...DEFAULT_MONTH_THEME, mediaId: 9 } }
+    expect(h.setChurchBrand).toHaveBeenLastCalledWith({ ...expected, logoSrc: 'media://m/6', monthThemeSrc: 'media://m/9', monthThemeTitle: 'Thème du mois' })
+    expect(h.save).toHaveBeenLastCalledWith({ churchBrand: expected })
+    expect(previewTheme()).toHaveAttribute('src', 'media://m/9')
+    // Au clavier : flèche vers l'image suivante, puis Début pour « Aucune image ».
+    await act(async () => { fireEvent.keyDown(within(themes()).getByRole('radio', { name: 'Thème du mois' }), { key: 'ArrowRight' }) })
+    expect(within(themes()).getByRole('radio', { name: 'Photo du temple' })).toHaveFocus()
+    expect(h.save).toHaveBeenLastCalledWith({ churchBrand: { ...grace, monthTheme: { ...DEFAULT_MONTH_THEME, mediaId: 7 } } })
+    await act(async () => { fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'Home' }) })
+    expect(h.save).toHaveBeenLastCalledWith({ churchBrand: grace })
+    expect(h.setChurchBrand).toHaveBeenLastCalledWith({ ...grace, logoSrc: 'media://m/6' })
+  })
+
+  it('règle l’affichage, le coin, la taille et l’accueil, avec l’aperçu de l’accueil', async () => {
+    render(<ChurchBrandSettings initial={withTheme} media={library} />)
+    fireEvent.click(within(group('Position du thème du mois')).getByRole('radio', { name: 'En bas à gauche' }))
+    expect(previewTheme()).toHaveAttribute('data-theme-position', 'bottom-left')
+    expect(previewTheme()).not.toHaveAttribute('data-theme-stacked')
+    fireEvent.click(within(group('Taille du thème du mois')).getByRole('radio', { name: 'Grande' }))
+    expect(previewTheme()).toHaveAttribute('data-theme-size', 'large')
+    fireEvent.click(within(group('Thème du mois sur l’écran d’accueil')).getByRole('radio', { name: 'Grand au centre' }))
+    expect(homePreviewTheme()).toHaveAttribute('data-theme-mode', 'featured')
+    fireEvent.click(within(group('Thème du mois sur l’écran d’accueil')).getByRole('radio', { name: 'Dans son coin' }))
+    expect(homePreviewTheme()).toHaveAttribute('data-theme-position', 'bottom-left')
+    await flush()
+    expect(h.save).toHaveBeenCalledTimes(1)
+    expect(h.save).toHaveBeenCalledWith({ churchBrand: { ...withTheme, monthTheme: { mediaId: 9, display: 'shown', position: 'bottom-left', size: 'large', home: 'corner' } } })
+    fireEvent.click(within(group('Affichage du thème du mois')).getByRole('radio', { name: 'Masqué' }))
+    expect(previewTheme()).toBeNull()
+    expect(document.querySelector('.brand-screen-home')).toBeNull()
+    await flush()
+    expect(h.save).toHaveBeenLastCalledWith({ churchBrand: { ...withTheme, monthTheme: { mediaId: 9, display: 'hidden', position: 'bottom-left', size: 'large', home: 'corner' } } })
+  })
+
+  it('donne à chaque aperçu (verset, accueil) sa propre figure et sa seule légende', () => {
+    render(<ChurchBrandSettings initial={{ ...withTheme, monthTheme: { ...withTheme.monthTheme, home: 'featured' } }} media={library} />)
+    const figures = screen.getAllByRole('figure')
+    expect(figures.map((figure) => figure.querySelectorAll(':scope > figcaption').length)).toEqual([1, 1])
+    // Légende en premier enfant (c'est elle qui nomme la figure), suivie de l'écran qu'elle légende.
+    expect(figures.map((figure) => figure.firstElementChild?.textContent)).toEqual(['Aperçu de la projection', 'Écran d’accueil'])
+    expect(figures.map((figure) => figure.firstElementChild?.tagName)).toEqual(['FIGCAPTION', 'FIGCAPTION'])
+    expect(figures[0].querySelector('.brand-screen:not(.brand-screen-home)')).not.toBeNull()
+    expect(figures[0].querySelector('.brand-screen-home')).toBeNull()
+    expect(figures[1].querySelector('.brand-screen-home > img.month-theme')).toHaveAttribute('data-theme-mode', 'featured')
+  })
+
+  it('explique, sous le coin du thème, qu’il laisse sa place à la référence et s’empile côté centre', () => {
+    render(<ChurchBrandSettings initial={withTheme} media={library} />)
+    // Réglages par défaut : coché en haut à droite, montré en bas à droite (référence en haut à gauche).
+    expect(within(group('Position du thème du mois')).getByRole('radio', { name: 'En haut à droite' })).toHaveAttribute('aria-checked', 'true')
+    expect(previewTheme()).toHaveAttribute('data-theme-position', 'bottom-right')
+    const hint = group('Position du thème du mois').closest('.frow')?.querySelector('.lb small')
+    expect(hint).toHaveTextContent('laisse sa place à la référence biblique d’un verset')
+    expect(hint).toHaveTextContent('il s’empile côté centre sans le recouvrir')
+  })
+
+  it('importe une image comme thème, la propose en tête des deux grilles et la relaie aussitôt', async () => {
+    render(<ChurchBrandSettings initial={grace} media={library} />)
+    h.importMedia.mockResolvedValueOnce([{ id: 31, type: 'image', title: 'theme-juin.png', category: 'Fonds', color: '#000', src: 'media://m/31' }])
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Importer une image' })) })
+    const expected = { ...grace, monthTheme: { ...DEFAULT_MONTH_THEME, mediaId: 31 } }
+    expect(h.setChurchBrand).toHaveBeenLastCalledWith({ ...expected, logoSrc: 'media://m/6', monthThemeSrc: 'media://m/31', monthThemeTitle: 'theme-juin.png' })
+    expect(h.save).toHaveBeenLastCalledWith({ churchBrand: expected })
+    expect(screen.getByText('Image importée dans la médiathèque et choisie comme thème du mois.')).toBeInTheDocument()
+    expect(within(themes()).getAllByRole('radio')[1]).toHaveAccessibleName('theme-juin.png')
+    expect(within(themes()).getByRole('radio', { name: 'theme-juin.png' })).toHaveAttribute('aria-checked', 'true')
+    // Le logo ne change pas, mais l'image importée y est aussi proposée.
+    expect(within(logos()).getByRole('radio', { name: 'Logo église' })).toHaveAttribute('aria-checked', 'true')
+    expect(within(logos()).getAllByRole('radio')[1]).toHaveAccessibleName('theme-juin.png')
+    // Vidéo seule : refusée comme thème.
+    h.importMedia.mockResolvedValueOnce([{ id: 32, type: 'video', title: 'clip.mp4', category: 'Vidéos', color: '#000', src: 'media://m/32' }])
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Importer une image' })) })
+    expect(screen.getByRole('alert')).toHaveTextContent('Aucune image importée')
+    expect(h.save).toHaveBeenLastCalledWith({ churchBrand: expected })
+  })
+
+  it('signale une image de thème introuvable, et retire le thème sans toucher à l’identité, et inversement', async () => {
+    render(<ChurchBrandSettings initial={{ ...withTheme, monthTheme: { ...withTheme.monthTheme, mediaId: 40, size: 'large' } }} media={library} />)
+    expect(screen.getByRole('status')).toHaveTextContent('L’image du thème est introuvable')
+    expect(within(themes()).getAllByRole('radio').filter((tile) => tile.getAttribute('aria-checked') === 'true')).toHaveLength(0)
+    expect(within(themes()).getByRole('radio', { name: 'Aucune image' }).tabIndex).toBe(0)
+    expect(previewTheme()).toBeNull()
+
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Retirer le thème' })) })
+    expect(h.save).toHaveBeenLastCalledWith({ churchBrand: grace })
+    expect(screen.queryByText(/L’image du thème est introuvable/)).toBeNull()
+
+    await act(async () => { fireEvent.click(within(themes()).getByRole('radio', { name: 'Thème du mois' })) })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Retirer l’identité' })) })
+    // L'identité retirée garde le thème du mois.
+    expect(h.save).toHaveBeenLastCalledWith({ churchBrand: { ...DEFAULT_CHURCH_BRAND, monthTheme: { ...DEFAULT_MONTH_THEME, mediaId: 9 } } })
+    expect(previewTheme()).toHaveAttribute('data-theme-position', 'bottom-right')
+    expect(previewMark()).toBeNull()
   })
 })

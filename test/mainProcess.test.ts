@@ -1,5 +1,6 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AppSettingsView } from '../src/shared/types'
+import { DEFAULT_MONTH_THEME } from '../src/shared/churchBrand'
 
 // Faux Electron minimal : assez pour exécuter src/main/index.ts (fenêtres, écrans, IPC,
 // démarrage) sans lancer Electron. Chaque test réimporte le module pour repartir d'un état neuf.
@@ -162,7 +163,7 @@ const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 
 /** Style de référence complet, tel que la régie le relaie. */
 const REFERENCE = { preset: 'capsule', position: 'bottom-right', size: 'large', version: 'text', transform: 'none', colors: 'custom', accent: '#e8607a', background: 0.4 }
 /** Identité de l'église telle que la régie la relaie (logo résolu en media://m/<id>). */
-const CHURCH_BRAND = { name: 'Église de la Grâce', logoMediaId: 6, logoSrc: 'media://m/6', display: 'both', position: 'bottom-right', size: 'medium', showOnHome: false }
+const CHURCH_BRAND = { name: 'Église de la Grâce', logoMediaId: 6, logoSrc: 'media://m/6', display: 'both', position: 'bottom-right', size: 'medium', showOnHome: false, monthTheme: DEFAULT_MONTH_THEME }
 /** Styles de l'horloge, du minuteur pasteur et du compte à rebours, complets, tels que la régie les relaie. */
 const TIMER_STYLE = {
   clock: { preset: 'segments', format: 'hh:mm', hour12: true, size: 'large', colors: 'custom', accent: '#e8607a', background: 0.5 },
@@ -678,6 +679,19 @@ describe('processus principal : validation des arguments IPC', () => {
       message: 'Réglages, champ « churchBrand », champ « name » invalide : 80 caractères au plus.',
       untouched: (m) => m.db.saveSettings
     },
+    {
+      channel: 'settings:save',
+      // Identité enregistrée avant le thème du mois : la régie l'envoie toujours complète.
+      args: [{ churchBrand: { ...CHURCH_BRAND, monthTheme: undefined } }],
+      message: 'Réglages, champ « churchBrand », champ « monthTheme » invalide : objet attendu.',
+      untouched: (m) => m.db.saveSettings
+    },
+    {
+      channel: 'settings:save',
+      args: [{ churchBrand: { ...CHURCH_BRAND, monthTheme: { ...DEFAULT_MONTH_THEME, mediaId: 'C:/themes/juin.png' } } }],
+      message: 'Réglages, champ « churchBrand », champ « monthTheme », champ « mediaId » invalide : entier positif attendu.',
+      untouched: (m) => m.db.saveSettings
+    },
     { channel: 'deroule:save', args: [[], null], message: 'Identifiant du culte invalide : entier positif attendu.', untouched: (m) => m.db.saveDeroule },
     { channel: 'deroule:save', args: ['[]'], message: 'Déroulé invalide : liste attendue.', untouched: (m) => m.db.saveDeroule },
     { channel: 'deroule:createFromTemplate', args: [2, ['Culte']], message: 'Titre du culte invalide : texte attendu.', untouched: (m) => m.db.createDerouleFromTemplate },
@@ -744,6 +758,11 @@ describe('processus principal : validation des arguments IPC', () => {
       expect(() => invoke('projection:churchBrand', { ...CHURCH_BRAND, logoSrc }), logoSrc).toThrow('Identité de l’église, champ « logoSrc » invalide')
     }
     expect(() => invoke('projection:churchBrand', { ...CHURCH_BRAND, position: 'center' })).toThrow('Identité de l’église, champ « position » invalide')
+    // Le thème du mois de même : seule une source media:// atteint les sorties.
+    const THEMED = { ...CHURCH_BRAND, monthTheme: { ...DEFAULT_MONTH_THEME, mediaId: 9 } }
+    for (const monthThemeSrc of ['C:/themes/juin.png', 'file:///C:/themes/juin.png', 'https://exemple.test/theme.png']) {
+      expect(() => invoke('projection:churchBrand', { ...THEMED, monthThemeSrc }), monthThemeSrc).toThrow('Identité de l’église, champ « monthThemeSrc » invalide')
+    }
     expect(() => invoke('projection:timerStyle', { ...TIMER_STYLE, clock: { ...TIMER_STYLE.clock, format: 'hh' } })).toThrow('Style des minuteurs, champ « clock », champ « format » invalide')
     expect(() => invoke('projection:timerStyle', { ...TIMER_STYLE, timer: { ...TIMER_STYLE.timer, progress: 'oui' } })).toThrow('Style des minuteurs, champ « timer », champ « progress » invalide : booléen attendu.')
     expect(() => invoke('return:timer', { text: '09:58', progress: 1.5 })).toThrow('Décompteur pasteur, champ « progress » invalide : nombre attendu.')

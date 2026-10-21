@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import QRCode from 'qrcode'
+import { MONTH_THEME_DEMO_SRC } from '../src/renderer/src/lib/demoMonthTheme'
 
 const FIXED_NOW = Date.UTC(2026, 6, 10, 10, 30, 0)
 
@@ -35,10 +36,17 @@ async function openStablePage(page: Page, path = '/'): Promise<void> {
 async function expectGolden(page: Page, name: string, fullPage = true): Promise<void> {
   await page.waitForLoadState('networkidle')
   // Vignettes en chargement différé (loading="lazy") : réévalué jusqu'à ce que chaque image montée,
-  // y compris celles rendues après le premier passage, soit chargée ou en échec.
-  await page.waitForFunction(() => Array.from(document.images).every((image) => image.complete))
+  // y compris celles rendues après le premier passage, soit chargée ou en échec. Une vignette différée
+  // à plus de 1 250 px de la zone visible (marge de chargement minimale de Chromium) ne se charge qu'au
+  // défilement et reste hors de la capture : elle n'est pas attendue.
+  await page.waitForFunction(() => Array.from(document.images).every((image) => {
+    const box = image.getBoundingClientRect()
+    return image.complete || (image.loading === 'lazy' && (box.top > innerHeight + 1250 || box.bottom < -1250))
+  }))
   await page.locator('img').evaluateAll(async (images: HTMLImageElement[]) => {
     await Promise.all(images.map(async (image) => {
+      const box = image.getBoundingClientRect()
+      if (image.loading === 'lazy' && (box.top > innerHeight + 1250 || box.bottom < -1250)) return
       if (!image.complete) {
         await new Promise<void>((resolve) => {
           image.addEventListener('load', () => resolve(), { once: true })
@@ -977,4 +985,249 @@ test('golden - régie compacte — identité de l’église sans chevauchement d
     return [...range.getClientRects()].every((line) => line.width === 0 || line.bottom <= brand.top + 0.5 || line.top >= brand.bottom - 0.5
       || line.right <= brand.left + 0.5 || line.left >= brand.right - 0.5)
   }))).toEqual([true, true])
+})
+
+// Thème du mois (Paramètres › Identité de l'église › Thème du mois) : seconde image de l'identité,
+// celle de démonstration de la médiathèque du mode navigateur (« Oint et consacré au Seigneur »).
+const MONTH_THEME = { mediaId: 9, display: 'shown', position: 'top-right', size: 'medium', home: 'hidden' }
+const THEMED_BRAND = { ...CHURCH_BRAND, monthTheme: MONTH_THEME, monthThemeSrc: MONTH_THEME_DEMO_SRC, monthThemeTitle: 'Thème du mois' }
+
+/**
+ * Logo et nom, et thème du mois empilés dans un même coin : entiers à l'écran, sans se chevaucher,
+ * le thème côté centre de l'écran (au-dessus en bas, en dessous en haut) et aligné sur le même bord,
+ * et aucune ligne du texte projeté (mesurée au caractère près) ni la référence ne les recouvre.
+ */
+async function expectThemeStacked(page: Page, edge: 'top' | 'bottom'): Promise<void> {
+  await expect.poll(() => page.evaluate((stackEdge) => {
+    const brand = document.querySelector('.pscreen > .church-brand')?.getBoundingClientRect()
+    const theme = document.querySelector('.pscreen > .month-theme')?.getBoundingClientRect()
+    const text = document.querySelector('.pc.text-fit > .pverse')
+    if (!brand || !theme || !text) return 'absent'
+    const apart = (a: DOMRect, b: DOMRect): boolean =>
+      a.right <= b.left + 0.5 || b.right <= a.left + 0.5 || a.bottom <= b.top + 0.5 || b.bottom <= a.top + 0.5
+    const inside = (r: DOMRect): boolean => r.left >= 0 && r.top >= 0 && r.right <= innerWidth + 0.5 && r.bottom <= innerHeight + 0.5
+    const range = document.createRange()
+    range.selectNodeContents(text)
+    const lines = [...range.getClientRects()].filter((line) => line.width > 0)
+    const reference = document.querySelector('.pref.verse-ref')?.getBoundingClientRect()
+    return {
+      inside: inside(brand) && inside(theme),
+      apart: apart(brand, theme),
+      towardCentre: stackEdge === 'bottom' ? theme.bottom <= brand.top + 0.5 : theme.top >= brand.bottom - 0.5,
+      sameSide: Math.abs(theme.right - brand.right) <= 1 || Math.abs(theme.left - brand.left) <= 1,
+      textClear: lines.length > 0 && lines.every((line) => apart(line, brand) && apart(line, theme)),
+      referenceClear: !reference || (apart(reference, brand) && apart(reference, theme))
+    }
+  }, edge)).toEqual({ inside: true, apart: true, towardCentre: true, sameSide: true, textClear: true, referenceClear: true })
+}
+
+test('golden - paramètres — thème du mois', async ({ page }) => {
+  await openStablePage(page)
+  await page.locator('[data-tab="parametres"]').click()
+  const section = page.getByRole('region', { name: 'Identité de l’église', exact: true })
+  await section.getByRole('textbox', { name: /Nom de l’église/ }).fill('Église évangélique de la Grâce')
+  await section.getByRole('radiogroup', { name: 'Logo', exact: true }).getByRole('radio', { name: 'Logo église', exact: true }).click()
+  const theme = section.getByRole('group', { name: 'Thème du mois', exact: true })
+  // Sélection directe : un clic sur la vignette, puis l'accueil « Grand au centre ».
+  await theme.getByRole('radiogroup', { name: 'Image du thème du mois', exact: true }).getByRole('radio', { name: 'Thème du mois', exact: true }).click()
+  await theme.getByRole('radiogroup', { name: 'Thème du mois sur l’écran d’accueil', exact: true }).getByRole('radio', { name: 'Grand au centre', exact: true }).click()
+  await expect(section.getByText('Appliqué aux écrans et enregistré.')).toBeVisible()
+  // Aperçu : verset (référence par défaut en haut à gauche, le thème descend et s'empile sur le logo) et accueil.
+  const preview = section.locator('.refstyle-preview')
+  await expect(preview.locator('.brand-screen:not(.brand-screen-home) > .month-theme')).toHaveAttribute('data-theme-stacked', 'true')
+  await expect(preview.locator('.brand-screen-home > .month-theme')).toHaveAttribute('data-theme-mode', 'featured')
+  // Sous-section en haut de la zone visible ; l'aperçu, collant, reste en regard.
+  await theme.evaluate((block) => block.scrollIntoView({ block: 'start' }))
+  await expect(theme.getByRole('radiogroup', { name: 'Image du thème du mois', exact: true })).toBeInViewport()
+  await expect(preview.locator('.brand-screen-home')).toBeInViewport()
+  await expectGolden(page, 'operator-parametres-month-theme.png', false)
+})
+
+test('golden - projection — thème du mois empilé sur le logo face à la référence', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 900 })
+  await openStablePage(page, '/projection.html')
+  await sendProjection(page, BRAND_VERSE)
+  await expect(page.locator('.pc.verse-content > .pref.verse-ref')).toBeVisible()
+  await sendChurchBrand(page, THEMED_BRAND)
+  const theme = page.locator('.pscreen > img.month-theme')
+  // Référence par défaut en haut à gauche : le thème choisi en haut à droite descend, sur le logo et nom.
+  await expect(theme).toHaveAttribute('data-theme-position', 'bottom-right')
+  await expect(theme).toHaveAttribute('data-theme-stacked', 'true')
+  await expect(theme).toHaveAttribute('alt', 'Thème du mois')
+  await expect(page.locator('.pscreen > .church-brand')).toHaveAttribute('data-brand-position', 'bottom-right')
+  await expectThemeStacked(page, 'bottom')
+  await expectGolden(page, 'projection-month-theme.png', false)
+})
+
+test('golden - projection — thème du mois : empilement sans recouvrir le texte ajusté', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await openStablePage(page, '/projection.html')
+  const theme = page.locator('.pscreen > img.month-theme')
+  const reference = { size: 'large', version: 'badge', transform: 'theme', colors: 'theme' }
+  // Verset long, grandes tailles, référence par défaut : pile en bas à droite.
+  await sendReferenceStyle(page, { ...reference, preset: 'badge', position: 'top-left', size: 'medium' })
+  await sendProjection(page, BRAND_LONG_VERSE)
+  await sendChurchBrand(page, { ...THEMED_BRAND, size: 'large', monthTheme: { ...MONTH_THEME, size: 'large' } })
+  await expect(theme).toHaveAttribute('data-theme-stacked', 'true')
+  await expectThemeStacked(page, 'bottom')
+  // Bandeau (tout le bas) : logo et thème montent ensemble en haut à droite, le thème sous le logo.
+  await sendReferenceStyle(page, { ...reference, preset: 'bandeau', position: 'top-left' })
+  await expect(page.locator('.pc.verse-content')).toHaveAttribute('data-ref-style', 'bandeau')
+  await expect(theme).toHaveAttribute('data-theme-position', 'top-right')
+  await expectThemeStacked(page, 'top')
+  // 1080p, texte libre (sans référence), pile en haut à gauche puis en bas à gauche.
+  await page.setViewportSize({ width: 1920, height: 1080 })
+  await sendProjection(page, { kind: 'text', text: BRAND_LONG_VERSE.text })
+  for (const position of ['top-left', 'bottom-left'] as const) {
+    await sendChurchBrand(page, { ...THEMED_BRAND, position, monthTheme: { ...MONTH_THEME, position } })
+    await expect(theme).toHaveAttribute('data-theme-position', position)
+    await expect(theme).toHaveAttribute('data-theme-stacked', 'true')
+    await expectThemeStacked(page, position.startsWith('top') ? 'top' : 'bottom')
+  }
+})
+
+test('golden - projection — thème du mois : sondage en 4:3 sans recouvrir la question ni les résultats', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await openStablePage(page, '/projection.html')
+  const options = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'].map((letter, index) => ({ label: `Chant ${letter} — Louange et adoration`, votes: 3, pct: 10 + index }))
+  const poll = { kind: 'poll', question: 'Quel chant voulez-vous entendre ce dimanche ?', options: options.slice(0, 6), total: 30 }
+  const theme = page.locator('.pscreen > img.month-theme')
+  // Chaque texte du sondage (question, libellés, pourcentages, total), chaque barre ou case d'option
+  // et le QR restent entiers à l'écran, à l'écart du logo et nom comme du thème.
+  const pollClear = (): Promise<unknown> => page.evaluate(() => {
+    const brand = document.querySelector('.pscreen > .church-brand')?.getBoundingClientRect()
+    const image = document.querySelector('.pscreen > .month-theme')?.getBoundingClientRect()
+    const content = document.querySelector('.pc.ppollc')
+    if (!brand || !image || !content) return 'absent'
+    const apart = (a: DOMRect, b: DOMRect): boolean =>
+      a.right <= b.left + 0.5 || b.right <= a.left + 0.5 || a.bottom <= b.top + 0.5 || b.bottom <= a.top + 0.5
+    const boxes = [...content.querySelectorAll('.poll-bar, .poll-question-options > span, .poll-join img')].map((element) => element.getBoundingClientRect())
+    const walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT)
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const range = document.createRange()
+      range.selectNodeContents(node)
+      boxes.push(...[...range.getClientRects()].filter((line) => line.width > 0))
+    }
+    return boxes.length >= 3 && boxes.every((box) => box.top >= 0 && box.bottom <= innerHeight + 0.5 && apart(box, brand) && apart(box, image))
+  })
+  // Réglages par défaut du thème (en haut à droite, taille moyenne), résultat final de six options.
+  await sendProjection(page, { ...poll, mode: 'final' })
+  await sendChurchBrand(page, THEMED_BRAND)
+  await expect(theme).toHaveAttribute('data-theme-position', 'top-right')
+  await expect.poll(pollClear).toBe(true)
+  // Grand thème, en haut puis empilé sur le logo en bas à droite ; huit options en direct.
+  await sendChurchBrand(page, { ...THEMED_BRAND, size: 'large', monthTheme: { ...MONTH_THEME, size: 'large' } })
+  await expect(theme).toHaveAttribute('data-theme-size', 'large')
+  await expect.poll(pollClear).toBe(true)
+  await sendChurchBrand(page, { ...THEMED_BRAND, size: 'large', monthTheme: { ...MONTH_THEME, size: 'large', position: 'bottom-right' } })
+  await expect(theme).toHaveAttribute('data-theme-stacked', 'true')
+  await expect.poll(pollClear).toBe(true)
+  await sendProjection(page, { ...poll, options, mode: 'live' })
+  await expect(page.locator('.poll-o')).toHaveCount(8)
+  await expect.poll(pollClear).toBe(true)
+  // Les autres présentations du sondage : options à l'écran, QR, compteur.
+  await sendProjection(page, { ...poll, options, mode: 'question' })
+  await expect(page.locator('.poll-question-options > span')).toHaveCount(8)
+  await expect.poll(pollClear).toBe(true)
+  const qrDataUrl = await QRCode.toDataURL('http://192.168.1.42:43120/p/demo-token', { errorCorrectionLevel: 'M', margin: 1, width: 420 })
+  await sendProjection(page, { ...poll, mode: 'qr', joinUrl: 'http://192.168.1.42:43120/p/demo-token', qrDataUrl })
+  await expect(page.locator('.poll-join img')).toBeVisible()
+  await expect.poll(pollClear).toBe(true)
+  await sendProjection(page, { ...poll, mode: 'counter' })
+  await expect(page.locator('.poll-counter')).toBeVisible()
+  await expect.poll(pollClear).toBe(true)
+})
+
+test('golden - régie compacte — thème du mois à côté du logo dans les moniteurs', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await openStablePage(page)
+  await page.locator('[data-tab="parametres"]').click()
+  const section = page.getByRole('region', { name: 'Identité de l’église', exact: true })
+  await section.getByRole('textbox', { name: /Nom de l’église/ }).fill('Église évangélique de la Grâce')
+  await section.getByRole('radiogroup', { name: 'Logo', exact: true }).getByRole('radio', { name: 'Logo église', exact: true }).click()
+  await section.getByRole('radiogroup', { name: 'Image du thème du mois', exact: true }).getByRole('radio', { name: 'Thème du mois', exact: true }).click()
+  await expect(section.getByText('Appliqué aux écrans et enregistré.')).toBeVisible()
+  await page.locator('[data-tab="bible"]').click()
+  await page.getByRole('combobox', { name: /Jean 3:16/ }).fill('Jean 3:16')
+  const verseResult = page.locator('.content-bible .res').filter({ hasText: 'Jean 3:16' }).first()
+  await expect(verseResult).toContainText('Car Dieu a tant aimé le monde')
+  await verseResult.getByRole('button', { name: 'Aperçu', exact: true }).click()
+  await verseResult.getByRole('button', { name: 'Projeter' }).click()
+  const dock = page.locator('.content-preview-grid > .monitor-dock .monitor-assembly')
+  // Référence en haut à gauche : le thème rejoint le logo en bas à droite.
+  await expect(dock.locator('.slidebox > img.month-theme[data-theme-stacked]')).toHaveCount(2)
+  // Cellules d'≈ 85 px : le thème se pose à côté du logo et nom, du côté du centre, sur la même ligne ; aucune
+  // ligne du verset ne croise l'une ou l'autre image, et le texte tient dans sa cellule.
+  await expect.poll(() => dock.evaluate((root) => [...root.querySelectorAll('.slidebox')].map((box) => {
+    const brand = box.querySelector(':scope > .church-brand')?.getBoundingClientRect()
+    const theme = box.querySelector(':scope > .month-theme')?.getBoundingClientRect()
+    const text = box.querySelector<HTMLElement>('.big.autofit')
+    if (!brand || !theme || !text) return false
+    const apart = (a: DOMRect, b: DOMRect): boolean =>
+      a.right <= b.left + 0.5 || b.right <= a.left + 0.5 || a.bottom <= b.top + 0.5 || b.bottom <= a.top + 0.5
+    const range = document.createRange()
+    range.selectNodeContents(text)
+    const lines = [...range.getClientRects()].filter((line) => line.width > 0)
+    return theme.right <= brand.left + 0.5 && Math.abs(theme.bottom - brand.bottom) <= 3
+      && lines.every((line) => apart(line, brand) && apart(line, theme))
+      && text.scrollHeight <= text.clientHeight + 1
+  }))).toEqual([true, true])
+  // Aperçu de l'écran Projection (cadre rembourré de 16 px) : le thème empilé sur le logo, puis le grand
+  // thème seul en bas à gauche, laissent le verset et sa référence entiers, comme en salle.
+  await page.locator('[data-tab="projection"]').click()
+  const slide = page.locator('.content-projection .pslide')
+  const slideClear = (): Promise<unknown> => slide.evaluate((box) => {
+    const brand = box.querySelector(':scope > .church-brand')?.getBoundingClientRect()
+    const theme = box.querySelector(':scope > .month-theme')
+    const themeBox = theme?.getBoundingClientRect()
+    const texts = [...box.querySelectorAll('.pc .big, .pc .sm')]
+    if (!brand || !theme || !themeBox || texts.length !== 2) return 'absent'
+    const apart = (a: DOMRect, b: DOMRect): boolean =>
+      a.right <= b.left + 0.5 || b.right <= a.left + 0.5 || a.bottom <= b.top + 0.5 || b.bottom <= a.top + 0.5
+    const lines = texts.flatMap((text) => {
+      const range = document.createRange()
+      range.selectNodeContents(text)
+      return [...range.getClientRects()].filter((line) => line.width > 0)
+    })
+    return { position: theme.getAttribute('data-theme-position'), clear: lines.length > 2 && lines.every((line) => apart(line, brand) && apart(line, themeBox)) }
+  })
+  await expect.poll(slideClear).toEqual({ position: 'bottom-right', clear: true })
+  await page.locator('[data-tab="parametres"]').click()
+  await section.getByRole('radiogroup', { name: 'Taille du thème du mois', exact: true }).getByRole('radio', { name: 'Grande', exact: true }).click()
+  await section.getByRole('radiogroup', { name: 'Position du thème du mois', exact: true }).getByRole('radio', { name: 'En haut à gauche', exact: true }).click()
+  await expect(section.getByText('Appliqué aux écrans et enregistré.')).toBeVisible()
+  await page.locator('[data-tab="projection"]').click()
+  await expect.poll(slideClear).toEqual({ position: 'bottom-left', clear: true })
+})
+
+test('golden - projection — thème du mois grand au centre de l’accueil', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 900 })
+  await openStablePage(page, '/projection.html')
+  const featured = { ...THEMED_BRAND, showOnHome: true, monthTheme: { ...MONTH_THEME, home: 'featured' } }
+  // « Bienvenue » au lancement : le thème tient lieu de message d'accueil, le logo et nom restent au coin.
+  await sendChurchBrand(page, featured)
+  const theme = page.locator('.pscreen > img.month-theme')
+  await expect(theme).toHaveAttribute('data-theme-mode', 'featured')
+  await expect(page.locator('.pwelcome')).toBeHidden()
+  await sendProjection(page, { kind: 'home' })
+  await expect(page.locator('.pscreen.home > img.month-theme')).toHaveAttribute('data-theme-mode', 'featured')
+  // Centré, proportions gardées (1,4:1), 70 % × 55 % de l'écran au plus, à l'écart du logo et nom.
+  await expect.poll(() => page.evaluate(() => {
+    const image = document.querySelector<HTMLImageElement>('.pscreen > img.month-theme')
+    const brand = document.querySelector('.pscreen > .church-brand')?.getBoundingClientRect()
+    if (!image?.naturalWidth || !brand) return 'absent'
+    const box = image.getBoundingClientRect()
+    const scale = Math.min(box.width / image.naturalWidth, box.height / image.naturalHeight)
+    const width = image.naturalWidth * scale
+    const height = image.naturalHeight * scale
+    const top = box.top + (box.height - height) / 2
+    return {
+      centred: Math.abs(box.left + box.width / 2 - innerWidth / 2) <= 1 && Math.abs(box.top + box.height / 2 - innerHeight / 2) <= 1,
+      bounded: width <= innerWidth * 0.7 + 1 && height <= innerHeight * 0.55 + 1,
+      large: Math.abs(width - innerWidth * 0.7) <= 1 || Math.abs(height - innerHeight * 0.55) <= 1,
+      ratio: Math.abs(width / height - 1.4) < 0.01,
+      apart: top + height <= brand.top + 0.5
+    }
+  })).toEqual({ centred: true, bounded: true, large: true, ratio: true, apart: true })
+  await expectGolden(page, 'projection-month-theme-home.png', false)
 })

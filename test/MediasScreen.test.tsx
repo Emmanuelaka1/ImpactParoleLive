@@ -2,6 +2,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import type { MediaItem } from '@shared/types'
+import { DEFAULT_MONTH_THEME } from '@shared/churchBrand'
 
 // Fixture définie via vi.hoisted (la factory vi.mock est hoistée au-dessus des imports).
 const { VIDEO } = vi.hoisted(() => ({
@@ -160,7 +161,7 @@ describe('MediasScreen — pilotage vidéo', () => {
 
   it('retire aussitôt des écrans le logo de l’église supprimé, et lui seul', async () => {
     const LOGO: MediaItem = { id: 4, type: 'logo', title: 'Logo église', category: 'Logos', color: '#000', src: 'media://m/4' }
-    const brand = { name: 'Église de la Grâce', logoMediaId: 4, display: 'both' as const, position: 'bottom-right' as const, size: 'medium' as const, showOnHome: false }
+    const brand = { name: 'Église de la Grâce', logoMediaId: 4, display: 'both' as const, position: 'bottom-right' as const, size: 'medium' as const, showOnHome: false, monthTheme: DEFAULT_MONTH_THEME }
     publishChurchBrand(brand, [LOGO])
     expect(getChurchBrand().logoSrc).toBe('media://m/4')
     mediaList.mockResolvedValue([VIDEO, LOGO])
@@ -178,6 +179,37 @@ describe('MediasScreen — pilotage vidéo', () => {
     fireEvent.click(screen.getByTitle('Supprimer Logo église'))
     await waitFor(() => expect(api.projection.setChurchBrand).toHaveBeenCalledWith({ ...brand, logoMediaId: null }))
     expect(getChurchBrand()).toEqual({ ...brand, logoMediaId: null })
+    confirm.mockRestore()
+  })
+
+  it('retire aussitôt des écrans le thème du mois supprimé en gardant le logo, et inversement', async () => {
+    const LOGO: MediaItem = { id: 4, type: 'logo', title: 'Logo église', category: 'Logos', color: '#000', src: 'media://m/4' }
+    const THEME: MediaItem = { id: 9, type: 'image', title: 'Thème du mois', category: 'Annonces', color: '#000', src: 'media://m/9' }
+    const brand = {
+      name: 'Église de la Grâce', logoMediaId: 4, display: 'both' as const, position: 'bottom-right' as const, size: 'medium' as const, showOnHome: false,
+      monthTheme: { ...DEFAULT_MONTH_THEME, mediaId: 9 }
+    }
+    publishChurchBrand(brand, [LOGO, THEME])
+    expect(getChurchBrand()).toMatchObject({ logoSrc: 'media://m/4', monthThemeSrc: 'media://m/9' })
+    mediaList.mockResolvedValue([VIDEO, LOGO, THEME])
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    render(<MediasScreen stage={fakeStage()} live={null} playing={false} onPlayingChange={vi.fn()} />)
+
+    fireEvent.click(await screen.findByTitle('Thème du mois'))
+    fireEvent.click(screen.getByTitle('Supprimer Thème du mois'))
+    const withoutTheme = { ...brand, logoSrc: 'media://m/4', monthTheme: { ...brand.monthTheme, mediaId: null } }
+    await waitFor(() => expect(api.projection.setChurchBrand).toHaveBeenCalledWith(withoutTheme))
+    expect(getChurchBrand()).toEqual(withoutTheme)
+    await waitFor(() => expect(screen.getByTitle('Supprimer Thème du mois')).not.toBeDisabled())
+
+    // Logo supprimé ensuite, le thème choisi entre-temps reste affiché.
+    act(() => { publishChurchBrand(brand, [LOGO, THEME]) })
+    vi.mocked(api.projection.setChurchBrand).mockClear()
+    fireEvent.click(await screen.findByTitle('Logo église'))
+    fireEvent.click(screen.getByTitle('Supprimer Logo église'))
+    const withoutLogo = { ...brand, logoMediaId: null, monthThemeSrc: 'media://m/9', monthThemeTitle: 'Thème du mois' }
+    await waitFor(() => expect(api.projection.setChurchBrand).toHaveBeenCalledWith(withoutLogo))
+    expect(getChurchBrand()).toEqual(withoutLogo)
     confirm.mockRestore()
   })
 })

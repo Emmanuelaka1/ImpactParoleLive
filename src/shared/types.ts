@@ -582,15 +582,35 @@ export interface ChurchBrand {
   size: ChurchBrandSize
   /** Aussi sur l'écran d'accueil (H), qui reste sinon sans texte. */
   showOnHome: boolean
+  /** Thème du mois : seconde image, placée par les mêmes règles que le logo. */
+  monthTheme: MonthTheme
+}
+
+/** Thème du mois affiché dès qu'une image est choisie, ou masqué sans l'oublier. */
+export type MonthThemeDisplay = 'shown' | 'hidden'
+/** Thème du mois sur l'écran d'accueil : absent, dans son coin, ou grand et centré. */
+export type MonthThemeHomeMode = 'hidden' | 'corner' | 'featured'
+
+/** Thème du mois (Paramètres › Identité de l'église) : image de la médiathèque dans un coin de la projection. */
+export interface MonthTheme {
+  /** Image choisie dans la médiathèque (image ou logo) ; null : pas de thème. */
+  mediaId: number | null
+  display: MonthThemeDisplay
+  position: ChurchBrandPosition
+  size: ChurchBrandSize
+  home: MonthThemeHomeMode
 }
 
 /**
  * Identité relayée aux sorties : leur preload restreint ne lit pas la médiathèque à chaque
  * relais, la régie leur transmet donc la source affichable déjà résolue (`media://m/<id>`),
- * jamais un chemin disque. Absente : logo introuvable ou non choisi.
+ * jamais un chemin disque. Absente : logo introuvable ou non choisi. De même pour l'image du
+ * thème du mois, accompagnée du titre de son média (texte alternatif).
  */
 export interface ProjectedChurchBrand extends ChurchBrand {
   logoSrc?: string
+  monthThemeSrc?: string
+  monthThemeTitle?: string
 }
 
 /** Jeu de variables CSS d'un thème (`--bg`, `--accent`, `--p-color`…), appliqué sur :root. */

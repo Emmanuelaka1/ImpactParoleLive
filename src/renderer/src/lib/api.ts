@@ -51,6 +51,7 @@ import { normalizeBibleBookLookup } from '@shared/bibleReferences'
 import { DEFAULT_REFERENCE_STYLE } from '@shared/referenceStyle'
 import { normalizeTimerStyle } from '@shared/timerStyle'
 import { DEFAULT_CHURCH_BRAND } from '@shared/churchBrand'
+import { MONTH_THEME_DEMO_SRC } from './demoMonthTheme'
 import {
   DEFAULT_BACKGROUND_ASSETS,
   DEFAULT_BACKGROUND_LICENSE,
@@ -156,7 +157,9 @@ const MEDIA: MediaItem[] = (
     { id: 5, type: 'video', title: 'Témoignage', category: 'Prédication', color: '#26384a' },
     { id: 6, type: 'logo', title: 'Logo église', category: 'Logos', color: '#1e1e28', src: `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><circle cx="100" cy="100" r="96" fill="#e5bf75"/><path d="M89 45h22v43h38v22h-38v45H89v-45H51V88h38z" fill="#172033"/></svg>')}`, usageRights: 'Exemple graphique local de démonstration' },
     { id: 7, type: 'image', title: 'Soirée prière', category: 'Événements', color: '#34253a' },
-    { id: 8, type: 'image', title: 'Fond sobre', category: 'Fonds', color: '#22323a' }
+    { id: 8, type: 'image', title: 'Fond sobre', category: 'Fonds', color: '#22323a' },
+    // Thème du mois de démonstration : typographie sur fond turquoise, plus large que haute (1,4:1).
+    { id: 9, type: 'image', title: 'Thème du mois', category: 'Annonces', color: '#128f8f', src: MONTH_THEME_DEMO_SRC, usageRights: 'Exemple graphique local de démonstration', tags: ['thème', 'mois'] }
   ] as MediaItem[]
 ).map((m) => ({ ...m, src: m.src ?? svgThumb(m.color, m.title), ...(m.type === 'video' ? { poster: m.poster ?? svgThumb(m.color, m.title) } : {}) }))
 

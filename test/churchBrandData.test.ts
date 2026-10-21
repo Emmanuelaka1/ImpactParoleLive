@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import type { ChurchBrand } from '../src/shared/types'
-import { DEFAULT_CHURCH_BRAND, projectChurchBrand } from '../src/shared/churchBrand'
+import { DEFAULT_CHURCH_BRAND, DEFAULT_MONTH_THEME, projectChurchBrand } from '../src/shared/churchBrand'
 import { DEFAULT_REFERENCE_STYLE } from '../src/shared/referenceStyle'
 
 // Identité de l'église enregistrée dans app_settings, sur une vraie base SQLite d'un profil temporaire.
@@ -22,7 +22,7 @@ vi.mock('node:sqlite', async () => {
 
 import { closeDb, getSettingsView, initDb, insertMedia, listMedia, removeMedia, saveSettings } from '../src/main/db'
 
-const grace: ChurchBrand = { name: 'Église de la Grâce', logoMediaId: 6, display: 'logo', position: 'top-right', size: 'large', showOnHome: true }
+const grace: ChurchBrand = { name: 'Église de la Grâce', logoMediaId: 6, display: 'logo', position: 'top-right', size: 'large', showOnHome: true, monthTheme: DEFAULT_MONTH_THEME }
 
 let root = ''
 let database: DatabaseSync
@@ -118,5 +118,63 @@ describe('identité de l’église : persistance', () => {
     expect(announcement.id).toBe(logo.id)
     reopen()
     expect(projectChurchBrand(getSettingsView().churchBrand, listMedia()).logoSrc).toBeUndefined()
+  })
+
+  it('reads an identity saved before the theme of the month with the default theme, and keeps the saved theme', () => {
+    // JSON écrit par la version précédente : aucun champ monthTheme.
+    const saved = { name: 'Église de la Grâce', logoMediaId: 6, display: 'logo', position: 'top-right', size: 'large', showOnHome: true }
+    store(JSON.stringify(saved))
+    expect(getSettingsView().churchBrand).toEqual({ ...saved, monthTheme: DEFAULT_MONTH_THEME })
+    // Un autre réglage ne réécrit pas l'identité ; la relecture reste complète.
+    saveSettings({ verseLineBreak: true })
+    expect(JSON.parse(String(stored()))).toEqual(saved)
+    reopen()
+    expect(getSettingsView().churchBrand).toEqual({ ...saved, monthTheme: DEFAULT_MONTH_THEME })
+
+    const monthTheme = { mediaId: 9, display: 'hidden', position: 'bottom-left', size: 'small', home: 'featured' } as const
+    expect(saveSettings({ churchBrand: { ...grace, monthTheme } }).churchBrand).toEqual({ ...grace, monthTheme })
+    expect(JSON.parse(String(stored())).monthTheme).toEqual(monthTheme)
+    reopen()
+    expect(getSettingsView().churchBrand?.monthTheme).toEqual(monthTheme)
+    store(JSON.stringify({ ...grace, monthTheme: { ...monthTheme, home: 'partout', mediaId: 'C:/theme.png' } }))
+    expect(getSettingsView().churchBrand?.monthTheme).toEqual({ ...monthTheme, home: 'hidden', mediaId: null })
+  })
+
+  it('forgets a removed theme image without touching the logo, and the other way round', () => {
+    const image = (name: string): { path: string; title: string } => {
+      const path = join(root, name)
+      writeFileSync(path, 'png')
+      return { path, title: name }
+    }
+    const [logo, theme, other] = insertMedia([image('logo.png'), image('theme.png'), image('autre.png')])
+    const monthTheme = { ...DEFAULT_MONTH_THEME, mediaId: theme.id, size: 'large' as const }
+    saveSettings({ churchBrand: { ...grace, logoMediaId: logo.id, monthTheme } })
+
+    expect(removeMedia(other.id)).toBe(true)
+    expect(getSettingsView().churchBrand).toEqual({ ...grace, logoMediaId: logo.id, monthTheme })
+
+    // Thème supprimé : le thème est oublié (ses autres réglages restent), le logo reste.
+    expect(removeMedia(theme.id)).toBe(true)
+    expect(getSettingsView().churchBrand).toEqual({ ...grace, logoMediaId: logo.id, monthTheme: { ...monthTheme, mediaId: null } })
+    // L'image importée ensuite reprend l'id du thème sans devenir le thème.
+    const [poster] = insertMedia([image('affiche.png')])
+    expect(poster.id).toBe(theme.id)
+    expect(projectChurchBrand(getSettingsView().churchBrand, listMedia()).monthThemeSrc).toBeUndefined()
+
+    // Puis le logo : le thème choisi depuis reste.
+    saveSettings({ churchBrand: { ...grace, logoMediaId: logo.id, monthTheme: { ...monthTheme, mediaId: poster.id } } })
+    expect(removeMedia(logo.id)).toBe(true)
+    expect(getSettingsView().churchBrand).toEqual({ ...grace, logoMediaId: null, monthTheme: { ...monthTheme, mediaId: poster.id } })
+    reopen()
+    expect(projectChurchBrand(getSettingsView().churchBrand, listMedia())).toMatchObject({ monthThemeSrc: `media://m/${poster.id}`, monthThemeTitle: 'affiche.png' })
+  })
+
+  it('forgets an image used as both logo and theme in one removal', () => {
+    const path = join(root, 'embleme.png')
+    writeFileSync(path, 'png')
+    const [emblem] = insertMedia([{ path, title: 'Emblème' }])
+    saveSettings({ churchBrand: { ...grace, logoMediaId: emblem.id, monthTheme: { ...DEFAULT_MONTH_THEME, mediaId: emblem.id } } })
+    expect(removeMedia(emblem.id)).toBe(true)
+    expect(getSettingsView().churchBrand).toEqual({ ...grace, logoMediaId: null, monthTheme: DEFAULT_MONTH_THEME })
   })
 })

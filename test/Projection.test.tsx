@@ -3,6 +3,7 @@ import { afterEach, describe, it, expect, vi } from 'vitest'
 import { render, screen, act, fireEvent, waitFor } from '@testing-library/react'
 import type { ChurchBrand, MediaItem, ProjectedChurchBrand, ProjectionPayload, ReferenceStyle, TimerDisplayStyle } from '@shared/types'
 import { DEFAULT_TIMER_STYLE } from '@shared/timerStyle'
+import { DEFAULT_MONTH_THEME } from '@shared/churchBrand'
 
 // Capture les callbacks branchés par la fenêtre de projection (mise à jour + contrôle).
 const h = vi.hoisted(() => ({
@@ -210,7 +211,7 @@ describe('Projection — rendu', () => {
 })
 
 const BRAND: ProjectedChurchBrand = {
-  name: 'Église de la Grâce', logoMediaId: 6, logoSrc: 'media://m/6', display: 'both', position: 'bottom-right', size: 'medium', showOnHome: false
+  name: 'Église de la Grâce', logoMediaId: 6, logoSrc: 'media://m/6', display: 'both', position: 'bottom-right', size: 'medium', showOnHome: false, monthTheme: DEFAULT_MONTH_THEME
 }
 const VERSE: ProjectionPayload = { kind: 'verse', text: 'Car Dieu a tant aimé le monde', reference: 'Jean 3:16 · LSG' }
 const relayBrand = (brand: Partial<ProjectedChurchBrand>): void => act(() => { h.churchBrand?.({ ...BRAND, ...brand }) })
@@ -350,5 +351,110 @@ describe('Projection — identité de l’église', () => {
     // Un autre logo relayé ensuite s'affiche.
     relayBrand({ logoMediaId: 7, logoSrc: 'media://m/7' })
     expect(container.querySelector('.church-brand img')).toHaveAttribute('src', 'media://m/7')
+  })
+})
+
+const THEME = { monthTheme: { ...DEFAULT_MONTH_THEME, mediaId: 9 }, monthThemeSrc: 'media://m/9', monthThemeTitle: 'Thème du mois' }
+const themeImage = (container: HTMLElement): Element | null => container.querySelector('.pscreen > img.month-theme')
+
+describe('Projection — thème du mois', () => {
+  afterEach(() => {
+    h.savedBrand = undefined
+    h.media = []
+  })
+
+  it('affiche l’image seule, nommée par son titre, dans son coin et à sa taille', () => {
+    const { container } = render(<Projection />)
+    send({ kind: 'song', title: 'Chant', text: 'Grâce et paix' })
+    relayBrand({ ...THEME, monthTheme: { ...THEME.monthTheme, size: 'large' } })
+    const theme = themeImage(container)
+    expect(theme).toHaveAttribute('src', 'media://m/9')
+    expect(screen.getByRole('img', { name: 'Thème du mois' })).toBe(theme)
+    expect(theme).toHaveAttribute('data-theme-mode', 'corner')
+    expect(theme).toHaveAttribute('data-theme-position', 'top-right')
+    expect(theme).toHaveAttribute('data-theme-size', 'large')
+    // Coins différents : rien à empiler.
+    expect(theme).not.toHaveAttribute('data-theme-stacked')
+    expect(container.querySelector('.pscreen > .church-brand')).toHaveAttribute('data-brand-position', 'bottom-right')
+    // Masqué, ou sans image : rien, le logo et le nom restent.
+    relayBrand({ ...THEME, monthTheme: { ...THEME.monthTheme, display: 'hidden' } })
+    expect(themeImage(container)).toBeNull()
+    relayBrand({ monthTheme: THEME.monthTheme })
+    expect(themeImage(container)).toBeNull()
+    expect(container.querySelector('.church-brand')).not.toBeNull()
+  })
+
+  it('change de bord face à la référence du verset et s’empile sur le logo du même coin, côté centre', () => {
+    const { container } = render(<Projection />)
+    send(VERSE)
+    // Référence par défaut en haut à gauche : le thème (haut à droite) descend sur le logo (bas à droite).
+    relayBrand(THEME)
+    expect(themeImage(container)).toHaveAttribute('data-theme-position', 'bottom-right')
+    expect(themeImage(container)).toHaveAttribute('data-theme-stacked', 'true')
+    expect(container.querySelector('.church-brand')).toHaveAttribute('data-brand-position', 'bottom-right')
+    // Bandeau : le logo monte en haut à droite, le thème y reste ; empilés en haut.
+    relayReference({ preset: 'bandeau', position: 'top-left' })
+    expect(container.querySelector('.church-brand')).toHaveAttribute('data-brand-position', 'top-right')
+    expect(themeImage(container)).toHaveAttribute('data-theme-position', 'top-right')
+    expect(themeImage(container)).toHaveAttribute('data-theme-stacked', 'true')
+    // Logo et nom à gauche : chacun son coin.
+    relayBrand({ ...THEME, position: 'bottom-left' })
+    expect(themeImage(container)).not.toHaveAttribute('data-theme-stacked')
+    // Identité masquée : le thème seul, sans empilement.
+    relayBrand({ ...THEME, display: 'hidden' })
+    expect(container.querySelector('.church-brand')).toBeNull()
+    expect(themeImage(container)).toHaveAttribute('data-theme-position', 'top-right')
+    expect(themeImage(container)).not.toHaveAttribute('data-theme-stacked')
+  })
+
+  it('suit le réglage de l’accueil (H et « Bienvenue ») : masqué, dans son coin ou grand au centre', () => {
+    const { container } = render(<Projection />)
+    // « Bienvenue » au lancement : masqué par défaut, le logo et le nom y sont.
+    relayBrand(THEME)
+    expect(container.querySelector('.church-brand')).not.toBeNull()
+    expect(themeImage(container)).toBeNull()
+    send({ kind: 'home' })
+    expect(themeImage(container)).toBeNull()
+    relayBrand({ ...THEME, monthTheme: { ...THEME.monthTheme, home: 'corner' } })
+    expect(container.querySelector('.pscreen.home > img.month-theme')).toHaveAttribute('data-theme-position', 'top-right')
+    relayBrand({ ...THEME, monthTheme: { ...THEME.monthTheme, home: 'featured' } })
+    const featured = container.querySelector('.pscreen.home > img.month-theme')
+    expect(featured).toHaveAttribute('data-theme-mode', 'featured')
+    expect(featured).not.toHaveAttribute('data-theme-position')
+    // Effacement (« Bienvenue ») : même règle ; le message reste dans le DOM, masqué par la feuille de style.
+    send({ kind: 'clear' })
+    expect(themeImage(container)).toHaveAttribute('data-theme-mode', 'featured')
+    expect(container.querySelector('.pscreen > .pc > .pwelcome')).not.toBeNull()
+    // Un contenu : de nouveau dans son coin.
+    send({ kind: 'text', text: 'Annonces' })
+    expect(themeImage(container)).toHaveAttribute('data-theme-mode', 'corner')
+  })
+
+  it('reste hors de l’écran noir, de l’écran vide et du partage de fenêtre', () => {
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia: vi.fn().mockResolvedValue({ getTracks: () => [{ stop: vi.fn() }] }) }
+    })
+    const { container } = render(<Projection />)
+    relayBrand({ ...THEME, monthTheme: { ...THEME.monthTheme, home: 'featured' } })
+    for (const payload of [{ kind: 'black' }, { kind: 'blank' }, { kind: 'liveCapture', sourceId: 'window:1:0', sourceName: 'Diapos' }] as ProjectionPayload[]) {
+      send(payload)
+      expect(themeImage(container), payload.kind).toBeNull()
+    }
+  })
+
+  it('résout au chargement le thème enregistré, et retire une image devenue illisible sans toucher au logo', async () => {
+    h.savedBrand = { ...BRAND, monthTheme: { ...DEFAULT_MONTH_THEME, mediaId: 9 } }
+    h.media = [
+      { id: 6, type: 'logo', title: 'Logo', category: 'Logos', color: '#000', src: 'media://m/6' },
+      { id: 9, type: 'image', title: 'Oint et consacré', category: 'Annonces', color: '#000', src: 'media://m/9' }
+    ]
+    const { container } = render(<Projection />)
+    send({ kind: 'text', text: 'Annonces' })
+    await waitFor(() => expect(themeImage(container)).toHaveAttribute('src', 'media://m/9'))
+    expect(themeImage(container)).toHaveAttribute('alt', 'Oint et consacré')
+    fireEvent.error(themeImage(container) as HTMLImageElement)
+    expect(themeImage(container)).toBeNull()
+    expect(container.querySelector('.church-brand img')).toHaveAttribute('src', 'media://m/6')
   })
 })

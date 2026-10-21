@@ -141,7 +141,7 @@
 .op .content-projection .bgtile.on { box-shadow: 0 0 0 2px var(--accent); }
 .op .content-projection .bgname { font-size: 11px; line-height: 1.35; }
 .op .content-projection .projection-preview-panel { min-width: 0; }
-.op .content-projection .pslide { min-height: 290px; padding: 28px; border-radius: 13px; }
+.op .content-projection .pslide { --pslide-pad: 28px; min-height: 290px; padding: var(--pslide-pad); border-radius: 13px; }
 .op .content-projection .pslide .pc .big { font-size: 22px; line-height: 1.5; overflow-wrap: anywhere; }
 .op .content-projection .projection-empty-content { padding: 0; }
 .op .content-projection .projection-empty-content strong { font-size: 16px; }
@@ -229,7 +229,7 @@
   .op .content-projection .ptool { padding: 10px 12px; gap: 8px; margin-bottom: 12px; }
   .op .content-projection .projection-target-controls { flex-basis: 100%; }
   .op .content-projection .ptool .seg { flex: 1; }
-  .op .content-projection .pslide { min-height: 170px; padding: 16px; }
+  .op .content-projection .pslide { --pslide-pad: 16px; min-height: 170px; padding: var(--pslide-pad); }
   .op .content-projection .projection-empty-content { min-height: 130px; }
   .op .content-projection .pslide .pc .big { font-size: 18px; }
   .op .content-projection .bgpick { max-height: 340px; }

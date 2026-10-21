@@ -52,7 +52,7 @@ vi.mock('@/lib/api', () => ({
 
 import ProjectionScreen from '@/operator/screens/ProjectionScreen'
 import { publishChurchBrand } from '@/lib/churchBrandBus'
-import { DEFAULT_CHURCH_BRAND } from '@shared/churchBrand'
+import { DEFAULT_CHURCH_BRAND, DEFAULT_MONTH_THEME } from '@shared/churchBrand'
 
 const stage: Stage = {
   preview: vi.fn(),
@@ -311,7 +311,7 @@ describe('ProjectionScreen - fonds par ecran', () => {
 
   it('montre l’identité de l’église dans l’aperçu de la projection assemblée, jamais pour le pasteur ni l’accueil', async () => {
     act(() => {
-      publishChurchBrand({ name: 'Église de la Grâce', logoMediaId: 1, display: 'both', position: 'top-left', size: 'small', showOnHome: true }, h.media as never)
+      publishChurchBrand({ name: 'Église de la Grâce', logoMediaId: 1, display: 'both', position: 'top-left', size: 'small', showOnHome: true, monthTheme: DEFAULT_MONTH_THEME }, h.media as never)
     })
     try {
       const verse: ProjectionPayload = { kind: 'verse', text: 'Car Dieu a tant aimé le monde', reference: 'Jean 3:16' }

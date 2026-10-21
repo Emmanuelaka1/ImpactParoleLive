@@ -58,6 +58,7 @@ export default defineConfig({
         'src/renderer/src/lib/churchBrandBus.ts',
         'src/renderer/src/components/ChurchBrandMark.tsx',
         'src/renderer/src/operator/settings/ChurchBrandSettings.tsx',
+        'src/renderer/src/operator/settings/BrandImagePicker.tsx',
         'src/main/backgroundUsage.ts',
         'src/shared/deroule.ts',
         'src/main/derouleRepository.ts',

@@ -1,19 +1,27 @@
 import { describe, expect, it } from 'vitest'
-import type { ChurchBrand, MediaItem, ProjectedChurchBrand } from '../src/shared/types'
+import type { ChurchBrand, MediaItem, MonthTheme, ProjectedChurchBrand } from '../src/shared/types'
 import {
   CHURCH_BRAND_DISPLAYS,
   CHURCH_BRAND_POSITIONS,
   CHURCH_BRAND_SIZES,
   CHURCH_NAME_MAX_LENGTH,
   DEFAULT_CHURCH_BRAND,
+  DEFAULT_MONTH_THEME,
+  MONTH_THEME_DISPLAYS,
+  MONTH_THEME_HOME_MODES,
+  MONTH_THEME_TITLE_MAX_LENGTH,
   churchBrandLayout,
+  churchBrandMarks,
   churchBrandParts,
   churchBrandPlacement,
   churchBrandShownOn,
+  churchBrandWithoutMedia,
   findChurchLogo,
   isChurchLogoCandidate,
+  monthThemeMode,
   normalizeChurchBrand,
   normalizeChurchName,
+  normalizeMonthTheme,
   normalizeProjectedChurchBrand,
   projectChurchBrand,
   sameChurchBrand
@@ -21,7 +29,7 @@ import {
 import { DEFAULT_REFERENCE_STYLE } from '../src/shared/referenceStyle'
 import { churchBrand, projectedChurchBrand } from '../src/main/ipc/churchBrandValidation'
 
-const grace: ChurchBrand = { name: 'Église de la Grâce', logoMediaId: 6, display: 'both', position: 'top-left', size: 'large', showOnHome: true }
+const grace: ChurchBrand = { name: 'Église de la Grâce', logoMediaId: 6, display: 'both', position: 'top-left', size: 'large', showOnHome: true, monthTheme: DEFAULT_MONTH_THEME }
 const media: MediaItem[] = [
   { id: 5, type: 'video', title: 'Clip', category: 'Fonds', color: '#000', src: 'media://m/5' },
   { id: 6, type: 'logo', title: 'Logo église', category: 'Logos', color: '#000', src: 'media://m/6' },
@@ -31,8 +39,15 @@ const media: MediaItem[] = [
 
 describe('identité de l’église : modèle partagé', () => {
   it('shows nothing by default, at the historic bottom-right corner, never on the home screen', () => {
-    expect(DEFAULT_CHURCH_BRAND).toEqual({ name: '', logoMediaId: null, display: 'both', position: 'bottom-right', size: 'medium', showOnHome: false })
+    expect(DEFAULT_CHURCH_BRAND).toEqual({
+      name: '', logoMediaId: null, display: 'both', position: 'bottom-right', size: 'medium', showOnHome: false, monthTheme: DEFAULT_MONTH_THEME
+    })
+    // Thème du mois : sans image, rien ; une image choisie s'affiche en haut à droite, pas à l'accueil.
+    expect(DEFAULT_MONTH_THEME).toEqual({ mediaId: null, display: 'shown', position: 'top-right', size: 'medium', home: 'hidden' })
     expect(Object.isFrozen(DEFAULT_CHURCH_BRAND)).toBe(true)
+    expect(Object.isFrozen(DEFAULT_MONTH_THEME)).toBe(true)
+    expect(MONTH_THEME_DISPLAYS).toEqual(['shown', 'hidden'])
+    expect(MONTH_THEME_HOME_MODES).toEqual(['hidden', 'corner', 'featured'])
     expect(CHURCH_BRAND_DISPLAYS).toEqual(['both', 'name', 'logo', 'hidden'])
     expect(CHURCH_BRAND_POSITIONS).toEqual(['bottom-right', 'bottom-left', 'top-right', 'top-left'])
     expect(CHURCH_BRAND_SIZES).toEqual(['small', 'medium', 'large'])
@@ -134,6 +149,117 @@ describe('identité de l’église : modèle partagé', () => {
   })
 })
 
+// Thème du mois : la photo (7) choisie, grande, en haut à droite et grande au centre de l'accueil.
+const theme: MonthTheme = { mediaId: 7, display: 'shown', position: 'top-right', size: 'large', home: 'featured' }
+const withTheme: ChurchBrand = { ...grace, monthTheme: theme }
+// Logo et nom en bas à droite, thème moyen en haut à droite : les réglages par défaut d'une église.
+const both: ProjectedChurchBrand = {
+  ...grace, position: 'bottom-right', size: 'medium', showOnHome: false, logoSrc: 'media://m/6',
+  monthTheme: { ...theme, size: 'medium', home: 'hidden' }, monthThemeSrc: 'media://m/7', monthThemeTitle: 'Photo'
+}
+
+describe('thème du mois : modèle partagé', () => {
+  it('gives an identity saved before the theme of the month the default theme, and normalizes each theme field', () => {
+    const saved = { name: 'Église de la Grâce', logoMediaId: 6, display: 'both', position: 'top-left', size: 'large', showOnHome: true }
+    expect(normalizeChurchBrand(JSON.parse(JSON.stringify(saved)))).toEqual({ ...saved, monthTheme: DEFAULT_MONTH_THEME })
+    const brand = normalizeChurchBrand(withTheme)
+    expect(brand).toEqual(withTheme)
+    expect(brand.monthTheme).not.toBe(theme)
+    expect(normalizeChurchBrand(saved).monthTheme).not.toBe(DEFAULT_MONTH_THEME)
+    for (const value of [null, 42, 'thème', []]) expect(normalizeChurchBrand({ ...grace, monthTheme: value }).monthTheme, String(value)).toEqual(DEFAULT_MONTH_THEME)
+    expect(normalizeMonthTheme({ mediaId: 'C:/theme.png', display: 'flash', position: 'center', size: 'xl', home: 'partout', futur: true })).toEqual(DEFAULT_MONTH_THEME)
+    expect(normalizeMonthTheme({ ...theme, display: 'hidden', home: 'corner' })).toEqual({ ...theme, display: 'hidden', home: 'corner' })
+    for (const mediaId of [0, -1, 2.5, Number.NaN]) expect(normalizeMonthTheme({ ...theme, mediaId }).mediaId).toBeNull()
+  })
+
+  it('resolves the theme image like the logo, relays its title, and compares the theme field by field', () => {
+    expect(projectChurchBrand(withTheme, media)).toEqual({ ...withTheme, logoSrc: 'media://m/6', monthThemeSrc: 'media://m/7', monthThemeTitle: 'Photo' })
+    // Vidéo, fichier introuvable, média supprimé : pas de thème, le logo reste.
+    for (const mediaId of [5, 8, 99]) {
+      const projected = projectChurchBrand({ ...withTheme, monthTheme: { ...theme, mediaId } }, media)
+      expect(projected, String(mediaId)).toEqual({ ...withTheme, monthTheme: { ...theme, mediaId }, logoSrc: 'media://m/6' })
+    }
+    const projected: ProjectedChurchBrand = { ...withTheme, monthThemeSrc: 'media://m/7', monthThemeTitle: 'Photo' }
+    expect(normalizeProjectedChurchBrand(projected)).toEqual(projected)
+    expect(normalizeProjectedChurchBrand({ ...projected, monthTheme: { ...theme, mediaId: null } })).toEqual({ ...withTheme, monthTheme: { ...theme, mediaId: null } })
+    expect(normalizeProjectedChurchBrand({ ...projected, monthThemeSrc: '  ' })).toEqual(withTheme)
+    expect(normalizeProjectedChurchBrand({ ...projected, monthThemeTitle: 42 })).toEqual({ ...withTheme, monthThemeSrc: 'media://m/7' })
+    expect(normalizeProjectedChurchBrand({ ...projected, monthThemeTitle: 'é'.repeat(300) }).monthThemeTitle).toHaveLength(MONTH_THEME_TITLE_MAX_LENGTH)
+    expect(sameChurchBrand(projected, { ...projected, monthTheme: { ...theme } })).toBe(true)
+    expect(sameChurchBrand(projected, { ...projected, monthTheme: { ...theme, size: 'small' } })).toBe(false)
+    expect(sameChurchBrand(projected, { ...projected, monthThemeTitle: 'Autre' })).toBe(false)
+    expect(sameChurchBrand(withTheme, projected)).toBe(false)
+  })
+
+  it('shows the theme only with an image, never on the bare screens, and on the home screens as asked', () => {
+    const shown = { monthTheme: theme, monthThemeSrc: 'media://m/7' }
+    for (const screen of ['verse', 'song', 'text', 'image', 'timer', 'poll'] as const) expect(monthThemeMode(shown, screen), screen).toBe('corner')
+    for (const screen of ['black', 'blank', 'liveCapture'] as const) expect(monthThemeMode(shown, screen), screen).toBe('hidden')
+    // Accueil (H), « Bienvenue » au lancement et après un effacement : le réglage de l'accueil.
+    for (const home of MONTH_THEME_HOME_MODES) {
+      for (const screen of ['home', 'welcome', 'clear'] as const) expect(monthThemeMode({ ...shown, monthTheme: { ...theme, home } }, screen), `${home} ${screen}`).toBe(home)
+    }
+    expect(monthThemeMode({ monthTheme: theme }, 'verse')).toBe('hidden')
+    expect(monthThemeMode({ ...shown, monthTheme: { ...theme, display: 'hidden' } }, 'verse')).toBe('hidden')
+    expect(monthThemeMode({ ...shown, monthTheme: { ...theme, display: 'hidden' } }, 'home')).toBe('hidden')
+  })
+
+  it('stacks the theme on the logo of the same corner, each image moving away from the reference on its own', () => {
+    const logoAndName = { position: 'bottom-right', size: 'medium', logo: true, name: true }
+    // Sans référence : chacun son coin.
+    expect(churchBrandMarks(both, 'text')).toEqual({ brand: logoAndName, theme: { mode: 'corner', position: 'top-right', size: 'medium', stacked: false } })
+    // Référence par défaut en haut à gauche : le thème descend en bas à droite et s'empile sur le logo, resté en bas.
+    expect(churchBrandMarks(both, 'verse', DEFAULT_REFERENCE_STYLE)).toEqual({
+      brand: logoAndName, theme: { mode: 'corner', position: 'bottom-right', size: 'medium', stacked: true }
+    })
+    // Bandeau (tout le bas) : le logo monte en haut à droite, le thème y reste, empilé.
+    expect(churchBrandMarks(both, 'verse', { preset: 'bandeau', position: 'top-left' })).toMatchObject({
+      brand: { position: 'top-right' }, theme: { position: 'top-right', stacked: true }
+    })
+    // Référence en bas à droite : le logo monte, le thème reste en haut ; empilés.
+    expect(churchBrandMarks(both, 'verse', { preset: 'capsule', position: 'bottom-right' })).toMatchObject({
+      brand: { position: 'top-right' }, theme: { position: 'top-right', stacked: true }
+    })
+    // Coins différents d'un même bord : côte à côte, sans empilement.
+    expect(churchBrandMarks({ ...both, position: 'top-left' }, 'text').theme).toMatchObject({ position: 'top-right', stacked: false })
+    // Logo et nom absents de l'écran (accueil sans identité, identité masquée) : rien sur quoi s'empiler.
+    const sameCorner: ProjectedChurchBrand = { ...both, monthTheme: { ...both.monthTheme, position: 'bottom-right', home: 'corner' } }
+    expect(churchBrandMarks(sameCorner, 'home')).toEqual({ brand: null, theme: { mode: 'corner', position: 'bottom-right', size: 'medium', stacked: false } })
+    expect(churchBrandMarks({ ...sameCorner, display: 'hidden' }, 'text').theme).toMatchObject({ stacked: false })
+    expect(churchBrandMarks(sameCorner, 'text').theme).toMatchObject({ stacked: true })
+    // Grand au centre de l'accueil, identité comprise : jamais empilé.
+    const featured: ProjectedChurchBrand = { ...both, showOnHome: true, monthTheme: { ...both.monthTheme, home: 'featured' } }
+    expect(churchBrandMarks(featured, 'home')).toEqual({ brand: logoAndName, theme: { mode: 'featured' } })
+    expect(churchBrandMarks(featured, 'welcome').theme).toEqual({ mode: 'featured' })
+    expect(churchBrandMarks(featured, 'verse', DEFAULT_REFERENCE_STYLE).theme).toMatchObject({ mode: 'corner', position: 'bottom-right' })
+    expect(churchBrandMarks(both, 'home')).toEqual({ brand: null, theme: null })
+    expect(churchBrandMarks(both, 'black')).toEqual({ brand: null, theme: null })
+  })
+
+  it('restarts the text fit when the theme takes, leaves or stacks on an edge', () => {
+    expect(churchBrandLayout(both, 'text')).toBe('bottom-right:medium:logo|theme:top-right:medium')
+    expect(churchBrandLayout(both, 'verse', DEFAULT_REFERENCE_STYLE)).toBe('bottom-right:medium:logo|theme:bottom-right:medium:stacked')
+    expect(churchBrandLayout({ ...both, monthTheme: { ...both.monthTheme, size: 'large' } }, 'text')).toBe('bottom-right:medium:logo|theme:top-right:large')
+    expect(churchBrandLayout({ ...both, display: 'hidden' }, 'text')).toBe('|theme:top-right:medium')
+    expect(churchBrandLayout({ ...both, monthThemeSrc: undefined }, 'text')).toBe('bottom-right:medium:logo')
+    expect(churchBrandLayout({ ...both, monthTheme: { ...both.monthTheme, display: 'hidden' } }, 'text')).toBe('bottom-right:medium:logo')
+    // Grand au centre de l'accueil : aucun texte ajusté à écarter.
+    expect(churchBrandLayout({ ...both, monthTheme: { ...both.monthTheme, home: 'featured' } }, 'home')).toBe('')
+  })
+
+  it('forgets only a removed media: its image leaves, the other one stays resolved', () => {
+    const projected = projectChurchBrand(withTheme, media)
+    expect(churchBrandWithoutMedia(projected, 7)).toEqual({ ...withTheme, logoSrc: 'media://m/6', monthTheme: { ...theme, mediaId: null } })
+    expect(churchBrandWithoutMedia(projected, 6)).toEqual({ ...withTheme, logoMediaId: null, monthThemeSrc: 'media://m/7', monthThemeTitle: 'Photo' })
+    const shared = projectChurchBrand({ ...withTheme, logoMediaId: 7 }, media)
+    expect(churchBrandWithoutMedia(shared, 7)).toEqual({ ...withTheme, logoMediaId: null, monthTheme: { ...theme, mediaId: null } })
+    expect(churchBrandWithoutMedia(projected, 99)).toEqual(projected)
+    // Copie détachée : l'identité courante n'est pas modifiée.
+    expect(projected.monthTheme.mediaId).toBe(7)
+    expect(projected.monthThemeSrc).toBe('media://m/7')
+  })
+})
+
 describe('identité de l’église : validation IPC', () => {
   it('accepts a complete identity as a detached copy without unknown fields', () => {
     expect(churchBrand({ ...grace, futur: 1 }, 'Identité')).toEqual(grace)
@@ -154,5 +280,26 @@ describe('identité de l’église : validation IPC', () => {
     for (const logoSrc of ['C:\\logos\\eglise.png', 'file:///C:/eglise.png', 'media://m/', 'media://poster/6', 'data:image/png;base64,AAAA', 6]) {
       expect(() => projectedChurchBrand({ ...grace, logoSrc }, 'Identité'), String(logoSrc)).toThrow('Identité, champ « logoSrc » invalide')
     }
+  })
+
+  it('requires the complete theme of the month, designated by its media id', () => {
+    expect(churchBrand({ ...withTheme, monthTheme: { ...theme, futur: 1 } }, 'Identité')).toEqual(withTheme)
+    expect(churchBrand({ ...withTheme, monthTheme: { ...theme, mediaId: null } }, 'Identité')).toEqual({ ...withTheme, monthTheme: { ...theme, mediaId: null } })
+    // Identité de l'ancienne forme : la régie envoie toujours une identité normalisée, donc complète.
+    const saved = { name: 'Église de la Grâce', logoMediaId: 6, display: 'both', position: 'top-left', size: 'large', showOnHome: true }
+    expect(() => churchBrand(saved, 'Identité')).toThrow('Identité, champ « monthTheme » invalide : objet attendu')
+    expect(() => churchBrand({ ...withTheme, monthTheme: { mediaId: 7 } }, 'Identité')).toThrow('Identité, champ « monthTheme », champ « display » invalide')
+    expect(() => churchBrand({ ...withTheme, monthTheme: { ...theme, home: 'partout' } }, 'Identité')).toThrow('Identité, champ « monthTheme », champ « home » invalide')
+    expect(() => churchBrand({ ...withTheme, monthTheme: { ...theme, position: 'center' } }, 'Identité')).toThrow('champ « position » invalide')
+    expect(() => churchBrand({ ...withTheme, monthTheme: { ...theme, mediaId: 'C:/theme.png' } }, 'Identité')).toThrow('entier positif attendu')
+  })
+
+  it('relays only a media:// theme source to the outputs, with a bounded title', () => {
+    const projected = { ...withTheme, logoSrc: 'media://m/6', monthThemeSrc: 'media://m/7', monthThemeTitle: 'Thème du mois' }
+    expect(projectedChurchBrand(projected, 'Identité')).toEqual(projected)
+    for (const monthThemeSrc of ['C:\\themes\\mois.png', 'file:///C:/mois.png', 'media://m/', 'media://poster/7', 'https://exemple.org/mois.png', 'data:image/png;base64,AAAA', 7]) {
+      expect(() => projectedChurchBrand({ ...projected, monthThemeSrc }, 'Identité'), String(monthThemeSrc)).toThrow('Identité, champ « monthThemeSrc » invalide')
+    }
+    expect(() => projectedChurchBrand({ ...projected, monthThemeTitle: 'a'.repeat(MONTH_THEME_TITLE_MAX_LENGTH + 1) }, 'Identité')).toThrow('Identité, champ « monthThemeTitle » invalide')
   })
 })

@@ -2,14 +2,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, render } from '@testing-library/react'
 import type { ChurchBrand, MediaItem, ProjectedChurchBrand } from '@shared/types'
-import { DEFAULT_CHURCH_BRAND } from '@shared/churchBrand'
+import { DEFAULT_CHURCH_BRAND, DEFAULT_MONTH_THEME } from '@shared/churchBrand'
 
 const h = vi.hoisted(() => ({ setChurchBrand: vi.fn<(brand: ProjectedChurchBrand) => Promise<void>>() }))
 vi.mock('@/lib/api', () => ({ api: { projection: { setChurchBrand: h.setChurchBrand } } }))
 
 import { applyChurchBrand, getChurchBrand, publishChurchBrand, subscribeChurchBrand, useChurchBrand } from '@/lib/churchBrandBus'
 
-const grace: ChurchBrand = { name: 'Église de la Grâce', logoMediaId: 6, display: 'both', position: 'top-left', size: 'large', showOnHome: false }
+const grace: ChurchBrand = { name: 'Église de la Grâce', logoMediaId: 6, display: 'both', position: 'top-left', size: 'large', showOnHome: false, monthTheme: DEFAULT_MONTH_THEME }
 const media: MediaItem[] = [{ id: 6, type: 'logo', title: 'Logo', category: 'Logos', color: '#000', src: 'media://m/6' }]
 
 function Probe(): JSX.Element {

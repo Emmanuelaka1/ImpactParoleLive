@@ -1,15 +1,20 @@
 import { useId, useMemo, useRef, useState } from 'react'
-import type { ChurchBrand, ChurchBrandDisplayMode, ChurchBrandPosition, ChurchBrandSize, MediaItem } from '@shared/types'
+import type {
+  ChurchBrand, ChurchBrandDisplayMode, ChurchBrandPosition, ChurchBrandSize, MediaItem, MonthTheme, MonthThemeDisplay, MonthThemeHomeMode
+} from '@shared/types'
 import {
   CHURCH_BRAND_DISPLAYS,
   CHURCH_BRAND_SIZES,
   CHURCH_NAME_MAX_LENGTH,
   DEFAULT_CHURCH_BRAND,
+  DEFAULT_MONTH_THEME,
+  MONTH_THEME_DISPLAYS,
+  MONTH_THEME_HOME_MODES,
   churchBrandParts,
   findChurchLogo,
-  isChurchLogoCandidate,
   normalizeChurchBrand,
-  projectChurchBrand
+  projectChurchBrand,
+  type ChurchBrandScreen
 } from '@shared/churchBrand'
 import { effectiveReferencePosition } from '@shared/referenceStyle'
 import { api } from '@/lib/api'
@@ -18,6 +23,7 @@ import { applyChurchBrand, publishChurchBrand } from '@/lib/churchBrandBus'
 import { useReferenceStyle } from '@/lib/referenceStyleBus'
 import { ChurchBrandMark } from '@/components/ChurchBrandMark'
 import { VerseReference } from '@/components/VerseReference'
+import { BrandImagePicker, brandImageCandidates } from './BrandImagePicker'
 import { RadioChoices } from './RadioChoices'
 import { useLiveStyle } from './useLiveStyle'
 import './referenceStyleSettings.css'
@@ -28,57 +34,55 @@ export const CHURCH_BRAND_COMMIT_DELAY = 300
 
 /** Ordre de lecture (et des flèches) : rangée du haut, puis rangée du bas. */
 const POSITION_ORDER: readonly ChurchBrandPosition[] = ['top-left', 'top-right', 'bottom-left', 'bottom-right']
-/** Choix « Aucun logo » parmi les vignettes (les autres choix : `media-<id>`). */
-const NO_LOGO = 'none'
-/** Logo choisi mais introuvable : valeur hors des choix, aucun n'est coché et « Aucun logo » reste activable. */
-const MISSING_LOGO = 'missing'
-const logoKey = (id: number): string => `media-${id}`
 
-type ImportState = { busy: boolean; message: string; tone: 'info' | 'danger' }
+/** Logos proposés : les médias de type « logo » d'abord, puis les autres images (fonds compris). */
+const logoRank = (item: MediaItem): number => (item.type === 'logo' ? 0 : 1)
+/**
+ * Thèmes proposés : les images qui ne sont pas des fonds (annonces, événements…) d'abord, puis les
+ * fonds, puis les logos. Un thème importé ici est de toute façon en tête.
+ */
+const themeRank = (item: MediaItem): number => (item.type === 'logo' ? 2 : item.category === 'Fonds' ? 1 : 0)
 
 /**
- * Médias proposés comme logo : images et logos dont le fichier est lisible ; les logos tout juste
- * importés en tête, puis les médias de type « logo », puis les autres images (fonds compris).
+ * Petit écran de projection : verset d'exemple (référence au style courant) ou accueil, avec
+ * l'identité de l'église et le thème du mois tels qu'ils y seraient placés.
  */
-function logoCandidates(imported: readonly MediaItem[], media: readonly MediaItem[]): MediaItem[] {
-  const seen = new Set<number>()
-  const logosFirst = [...media.filter((item) => item.type === 'logo'), ...media.filter((item) => item.type !== 'logo')]
-  return [...imported, ...logosFirst].filter((item) => {
-    if (seen.has(item.id) || !isChurchLogoCandidate(item) || !item.src) return false
-    seen.add(item.id)
-    return true
-  })
-}
-
-/** Petit écran de projection : verset d'exemple, référence au style courant et identité de l'église. */
-function BrandScreen({ brand, media, t }: { brand: ChurchBrand; media: readonly MediaItem[]; t: Translator }): JSX.Element {
+function BrandScreen({ brand, media, screen, t }: {
+  brand: ChurchBrand
+  media: readonly MediaItem[]
+  screen: Extract<ChurchBrandScreen, 'verse' | 'home'>
+  t: Translator
+}): JSX.Element {
   const referenceStyle = useReferenceStyle()
   return (
-    <span className="refstyle-screen refstyle-screen-large brand-screen" aria-hidden="true">
-      <span className="refstyle-stage" data-ref-style={referenceStyle.preset} data-ref-position={effectiveReferencePosition(referenceStyle)}>
-        <VerseReference className="sref" reference={t('refstyle.sampleReference')} referenceStyle={referenceStyle} />
-        <span className="refstyle-verse">{t('refstyle.sampleText')}</span>
-      </span>
-      <ChurchBrandMark brand={projectChurchBrand(brand, media)} screen="verse" reference={referenceStyle} />
+    <span className={`refstyle-screen refstyle-screen-large brand-screen${screen === 'home' ? ' brand-screen-home' : ''}`} aria-hidden="true">
+      {screen === 'verse' && (
+        <span className="refstyle-stage" data-ref-style={referenceStyle.preset} data-ref-position={effectiveReferencePosition(referenceStyle)}>
+          <VerseReference className="sref" reference={t('refstyle.sampleReference')} referenceStyle={referenceStyle} />
+          <span className="refstyle-verse">{t('refstyle.sampleText')}</span>
+        </span>
+      )}
+      <ChurchBrandMark brand={projectChurchBrand(brand, media)} screen={screen} reference={screen === 'verse' ? referenceStyle : null} />
     </span>
   )
 }
 
 /**
  * Paramètres › Identité de l'église : nom, logo de la médiathèque (ou importé ici), affichage,
- * coin, taille et accueil. Enregistrement immédiat et relais en direct aux sorties, comme la
- * section « Référence biblique » (voir useLiveStyle) ; le logo est relayé déjà résolu en source
- * affichable, les sorties n'ayant qu'un preload restreint.
+ * coin, taille et accueil, puis le thème du mois (image, affichage, coin, taille, accueil).
+ * Enregistrement immédiat et relais en direct aux sorties, comme la section « Référence biblique »
+ * (voir useLiveStyle) ; les images sont relayées déjà résolues en sources affichables, les sorties
+ * n'ayant qu'un preload restreint.
  */
 export function ChurchBrandSettings({ initial, media }: { initial?: ChurchBrand; media: readonly MediaItem[] }): JSX.Element {
   const t = useT()
   const ids = useId()
   const [imported, setImported] = useState<MediaItem[]>([])
-  const [importState, setImportState] = useState<ImportState>({ busy: false, message: '', tone: 'info' })
-  const candidates = useMemo(() => logoCandidates(imported, media), [imported, media])
-  // Médiathèque lue au moment du relais (un logo tout juste importé compris).
-  const library = useRef<readonly MediaItem[]>(candidates)
-  library.current = candidates
+  const logoCandidates = useMemo(() => brandImageCandidates(imported, media, logoRank), [imported, media])
+  const themeCandidates = useMemo(() => brandImageCandidates(imported, media, themeRank), [imported, media])
+  // Médiathèque lue au moment du relais (une image tout juste importée comprise).
+  const library = useRef<readonly MediaItem[]>(logoCandidates)
+  library.current = logoCandidates
   const { style: brand, status, error, change: changeBrand } = useLiveStyle<ChurchBrand>({
     initial,
     normalize: normalizeChurchBrand,
@@ -97,31 +101,22 @@ export function ChurchBrandSettings({ initial, media }: { initial?: ChurchBrand;
     latest.current = next
     changeBrand(next, immediate)
   }
+  const changeTheme = (patch: Partial<MonthTheme>, immediate = false): void => {
+    change({ monthTheme: { ...latest.current.monthTheme, ...patch } }, immediate)
+  }
+  // Images importées ici : proposées en tête des deux grilles et résolues dès le relais suivant.
+  const addImported = (images: MediaItem[]): void => {
+    setImported((current) => [...images, ...current])
+    library.current = brandImageCandidates(images, library.current, logoRank)
+  }
   // Saisie en cours : le nom enregistré est rogné, le champ garde les espaces tapés jusqu'à la sortie.
   const [nameDraft, setNameDraft] = useState(brand.name)
 
-  const logo = findChurchLogo(candidates, brand.logoMediaId)
-  const logoMissing = brand.logoMediaId !== null && !logo
-  const logoOptions = useMemo(() => [NO_LOGO, ...candidates.map((item) => logoKey(item.id))], [candidates])
+  const logo = findChurchLogo(logoCandidates, brand.logoMediaId)
   const parts = churchBrandParts({ ...brand, logoSrc: logo?.src })
-  const optionMedia = (key: string): MediaItem | undefined => candidates.find((item) => logoKey(item.id) === key)
-
-  const importLogo = async (): Promise<void> => {
-    setImportState({ busy: true, message: '', tone: 'info' })
-    try {
-      const added = await api.media.import()
-      // Import annulé : rien à signaler.
-      if (!added.length) return setImportState({ busy: false, message: '', tone: 'info' })
-      const images = added.filter((item) => isChurchLogoCandidate(item) && !!item.src)
-      if (!images.length) return setImportState({ busy: false, message: t('brand.importNoImage'), tone: 'danger' })
-      setImported((current) => [...images, ...current])
-      library.current = logoCandidates(images, library.current)
-      change({ logoMediaId: images[0].id }, true)
-      setImportState({ busy: false, message: t('brand.imported'), tone: 'info' })
-    } catch (reason) {
-      setImportState({ busy: false, message: t('brand.importError', { message: reason instanceof Error ? reason.message : String(reason) }), tone: 'danger' })
-    }
-  }
+  const theme = brand.monthTheme
+  const themeImage = findChurchLogo(themeCandidates, theme.mediaId)
+  const themeShown = !!themeImage && theme.display === 'shown'
 
   return (
     <section className="card settings-section refstyle brandset" aria-labelledby="settings-brand-title">
@@ -129,13 +124,23 @@ export function ChurchBrandSettings({ initial, media }: { initial?: ChurchBrand;
       <p className="refstyle-intro">{t('brand.hint')}</p>
 
       <div className="refstyle-body">
-        <figure className="refstyle-preview">
-          <figcaption>{t('refstyle.preview')}</figcaption>
-          <BrandScreen brand={brand} media={candidates} t={t} />
-          {!parts.logo && !parts.name && (
-            <p className="brandset-preview-note">{brand.display === 'hidden' ? t('brand.previewHidden') : t('brand.previewEmpty')}</p>
+        {/* Colonne collante : une figure (et sa seule légende) par écran d'aperçu. */}
+        <div className="refstyle-preview">
+          <figure className="brandset-preview">
+            <figcaption>{t('refstyle.preview')}</figcaption>
+            <BrandScreen brand={brand} media={logoCandidates} screen="verse" t={t} />
+            {!parts.logo && !parts.name && !themeShown && (
+              <p className="brandset-preview-note">{brand.display === 'hidden' ? t('brand.previewHidden') : t('brand.previewEmpty')}</p>
+            )}
+          </figure>
+          {/* Accueil : seulement quand le thème y figure (l'identité seule y est rare et sans surprise). */}
+          {themeShown && theme.home !== 'hidden' && (
+            <figure className="brandset-preview">
+              <figcaption>{t('brand.theme.previewHome')}</figcaption>
+              <BrandScreen brand={brand} media={logoCandidates} screen="home" t={t} />
+            </figure>
           )}
-        </figure>
+        </div>
 
         <div className="refstyle-controls">
           <div className="frow">
@@ -156,44 +161,21 @@ export function ChurchBrandSettings({ initial, media }: { initial?: ChurchBrand;
           </div>
           <div className="frow brandset-logo-row">
             <div className="lb">{t('brand.logo')}<small>{t('brand.logoHint')}</small></div>
-            <div className="brandset-logo">
-              <RadioChoices<string>
-                label={t('brand.logo')}
-                options={logoOptions}
-                // Logo introuvable : rien n'est coché, « Aucun logo » garde l'arrêt de tabulation et efface le choix.
-                value={logo ? logoKey(logo.id) : logoMissing ? MISSING_LOGO : NO_LOGO}
-                onChange={(key) => change({ logoMediaId: optionMedia(key)?.id ?? null })}
-                className="brandset-logos"
-                optionClassName="brandset-logo-tile"
-                titleOf={(key) => optionMedia(key)?.title ?? t('brand.noLogo')}
-                renderOption={(key) => {
-                  const item = optionMedia(key)
-                  return item ? (
-                    <>
-                      <span className="brandset-logo-thumb"><img src={item.src} alt="" loading="lazy" /></span>
-                      <span className="brandset-logo-name">{item.title}</span>
-                    </>
-                  ) : (
-                    <>
-                      <span className="brandset-logo-thumb brandset-logo-none"><i className="ti ti-ban" aria-hidden="true" /></span>
-                      <span className="brandset-logo-name">{t('brand.noLogo')}</span>
-                    </>
-                  )
-                }}
-              />
-              {!candidates.length && <p className="brandset-note">{t('brand.noMedia')}</p>}
-              {logoMissing && <p className="brandset-note brandset-warn" role="status"><i className="ti ti-alert-triangle" aria-hidden="true" /> {t('brand.logoMissing')}</p>}
-              <div className="brandset-import">
-                <button type="button" className="btn" disabled={importState.busy} onClick={() => { void importLogo() }}>
-                  <i className="ti ti-upload" aria-hidden="true" /> {importState.busy ? t('brand.importing') : t('brand.importLogo')}
-                </button>
-                {importState.message && (
-                  <span className={`brandset-import-message${importState.tone === 'danger' ? ' brandset-warn' : ''}`} role={importState.tone === 'danger' ? 'alert' : 'status'}>
-                    {importState.message}
-                  </span>
-                )}
-              </div>
-            </div>
+            <BrandImagePicker
+              label={t('brand.logo')}
+              candidates={logoCandidates}
+              value={brand.logoMediaId}
+              onChange={(logoMediaId) => change({ logoMediaId })}
+              onImported={(images) => {
+                addImported(images)
+                change({ logoMediaId: images[0].id }, true)
+              }}
+              noneLabel={t('brand.noLogo')}
+              emptyNote={t('brand.noMedia')}
+              missingNote={t('brand.logoMissing')}
+              importLabel={t('brand.importLogo')}
+              importedMessage={t('brand.imported')}
+            />
           </div>
           <div className="frow">
             <div className="lb">{t('brand.display')}</div>
@@ -206,21 +188,7 @@ export function ChurchBrandSettings({ initial, media }: { initial?: ChurchBrand;
           </div>
           <div className="frow">
             <div className="lb">{t('brand.position')}<small>{t('brand.positionHint')}</small></div>
-            <RadioChoices<ChurchBrandPosition>
-              label={t('brand.position')}
-              options={POSITION_ORDER}
-              value={brand.position}
-              onChange={(position) => change({ position })}
-              className="refstyle-pad brandset-pad"
-              optionClassName="refstyle-pad-spot"
-              titleOf={(option) => t(`brand.pos.${option}`)}
-              renderOption={(option) => (
-                <>
-                  <span className="refstyle-pad-mark" aria-hidden="true" />
-                  <span className="sr-only">{t(`brand.pos.${option}`)}</span>
-                </>
-              )}
-            />
+            <PositionPad label={t('brand.position')} value={brand.position} onChange={(position) => change({ position })} t={t} />
           </div>
           <div className="frow">
             <div className="lb">{t('brand.size')}</div>
@@ -243,9 +211,68 @@ export function ChurchBrandSettings({ initial, media }: { initial?: ChurchBrand;
             />
             <span className="sel setting-state">{t(brand.showOnHome ? 'brand.showOnHomeOn' : 'brand.showOnHomeOff')}</span>
           </div>
+
+          <div className="brandset-theme" role="group" aria-labelledby={`${ids}-theme-title`}>
+            <div className="brandset-subtitle" id={`${ids}-theme-title`}><i className="ti ti-calendar-star" aria-hidden="true" /> {t('brand.theme.title')}</div>
+            <p className="brandset-note">{t('brand.theme.hint')}</p>
+            <div className="frow brandset-logo-row">
+              <div className="lb">{t('brand.theme.image')}<small>{t('brand.logoHint')}</small></div>
+              <BrandImagePicker
+                label={t('brand.theme.imageLabel')}
+                candidates={themeCandidates}
+                value={theme.mediaId}
+                // Le thème change souvent : une vignette choisie part aussitôt sur les écrans.
+                onChange={(mediaId) => changeTheme({ mediaId }, true)}
+                onImported={(images) => {
+                  addImported(images)
+                  changeTheme({ mediaId: images[0].id }, true)
+                }}
+                noneLabel={t('brand.theme.none')}
+                emptyNote={t('brand.theme.noMedia')}
+                missingNote={t('brand.theme.missing')}
+                importLabel={t('brand.theme.import')}
+                importedMessage={t('brand.theme.imported')}
+              />
+            </div>
+            <div className="frow">
+              <div className="lb">{t('brand.display')}</div>
+              <RadioChoices<MonthThemeDisplay>
+                label={t('brand.theme.displayLabel')} options={MONTH_THEME_DISPLAYS} value={theme.display}
+                onChange={(display) => changeTheme({ display })}
+                className="refstyle-seg" optionClassName="refstyle-seg-option"
+                renderOption={(option) => t(`brand.theme.display.${option}`)}
+              />
+            </div>
+            <div className="frow">
+              <div className="lb">{t('brand.position')}<small>{t('brand.theme.positionHint')}</small></div>
+              <PositionPad label={t('brand.theme.positionLabel')} value={theme.position} onChange={(position) => changeTheme({ position })} t={t} />
+            </div>
+            <div className="frow">
+              <div className="lb">{t('brand.size')}</div>
+              <RadioChoices<ChurchBrandSize>
+                label={t('brand.theme.sizeLabel')} options={CHURCH_BRAND_SIZES} value={theme.size}
+                onChange={(size) => changeTheme({ size })}
+                className="refstyle-seg" optionClassName="refstyle-seg-option"
+                renderOption={(option) => t(`refstyle.size.${option}`)}
+              />
+            </div>
+            <div className="frow">
+              <div className="lb">{t('brand.theme.home')}<small>{t('brand.theme.homeHint')}</small></div>
+              <RadioChoices<MonthThemeHomeMode>
+                label={t('brand.theme.homeLabel')} options={MONTH_THEME_HOME_MODES} value={theme.home}
+                onChange={(home) => changeTheme({ home })}
+                className="refstyle-seg" optionClassName="refstyle-seg-option"
+                renderOption={(option) => t(`brand.theme.home.${option}`)}
+              />
+            </div>
+          </div>
           <div className="refstyle-actions">
-            <button type="button" className="btn" onClick={() => { setNameDraft(''); change({ ...DEFAULT_CHURCH_BRAND }, true) }}>
+            {/* Chacun son bouton : retirer l'identité garde le thème du mois, et inversement. */}
+            <button type="button" className="btn" onClick={() => { setNameDraft(''); change({ ...DEFAULT_CHURCH_BRAND, monthTheme: latest.current.monthTheme }, true) }}>
               <i className="ti ti-eraser" aria-hidden="true" /> {t('brand.reset')}
+            </button>
+            <button type="button" className="btn" onClick={() => changeTheme({ ...DEFAULT_MONTH_THEME }, true)}>
+              <i className="ti ti-calendar-x" aria-hidden="true" /> {t('brand.theme.reset')}
             </button>
             <p className="refstyle-status" aria-live="polite">
               {status === 'saving' ? t('refstyle.saving') : status === 'saved' ? <><i className="ti ti-check" aria-hidden="true" /> {t('refstyle.saved')}</> : null}
@@ -255,5 +282,31 @@ export function ChurchBrandSettings({ initial, media }: { initial?: ChurchBrand;
         </div>
       </div>
     </section>
+  )
+}
+
+/** Les quatre coins d'un petit écran (groupe radio), pour le logo et nom comme pour le thème. */
+function PositionPad({ label, value, onChange, t }: {
+  label: string
+  value: ChurchBrandPosition
+  onChange: (position: ChurchBrandPosition) => void
+  t: Translator
+}): JSX.Element {
+  return (
+    <RadioChoices<ChurchBrandPosition>
+      label={label}
+      options={POSITION_ORDER}
+      value={value}
+      onChange={onChange}
+      className="refstyle-pad brandset-pad"
+      optionClassName="refstyle-pad-spot"
+      titleOf={(option) => t(`brand.pos.${option}`)}
+      renderOption={(option) => (
+        <>
+          <span className="refstyle-pad-mark" aria-hidden="true" />
+          <span className="sr-only">{t(`brand.pos.${option}`)}</span>
+        </>
+      )}
+    />
   )
 }
