@@ -151,6 +151,100 @@ describe('BibleBrowser — changement de version', () => {
   })
 })
 
+describe('BibleBrowser — fin de l’import des Bibles (refreshKey)', () => {
+  const threeVerses = async (_version: number, _book: number, chapter: number): Promise<VerseResult[]> =>
+    [verse(chapter), verse(chapter, 2), verse(chapter, 3)]
+  const selectedOptions = (): (string | null)[] =>
+    screen.getAllByRole('option', { selected: true }).map((option) => option.textContent)
+  const actes: BibleBook = { id: 44, name: 'Actes', osis: 'Acts', chapters: 28, group: 'evangiles' }
+
+  it('relit les livres sans perdre le livre, le chapitre ni les versets sélectionnés quand refreshKey change', async () => {
+    vi.mocked(api.bible.chapterVerses).mockImplementation(threeVerses)
+    const controls = stage()
+    const view = render(<BibleBrowser versionId={1} stage={controls} refreshKey={false} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Jean' }))
+    chooseChapter(view.container, 3)
+    fireEvent.click(await screen.findByText(verse(3, 2).text))
+    fireEvent.click(screen.getByText(verse(3, 3).text), { shiftKey: true })
+    expect(selectedOptions()).toEqual(['2', '3'])
+    expect(api.bible.books).toHaveBeenCalledTimes(1)
+
+    // L'import vient de finir : un livre de plus est disponible pour la version affichée.
+    vi.mocked(api.bible.books).mockResolvedValue([...books, actes])
+    view.rerender(<BibleBrowser versionId={1} stage={controls} refreshKey />)
+
+    expect(await screen.findByRole('button', { name: 'Actes' })).toBeInTheDocument()
+    expect(api.bible.books).toHaveBeenCalledTimes(2)
+    expect(api.bible.books).toHaveBeenLastCalledWith(1)
+    expect(await screen.findByText(verse(3, 2).text)).toBeInTheDocument()
+    expect(api.bible.chapterVerses).toHaveBeenLastCalledWith(1, 43, 3)
+    expect(screen.getByRole('button', { name: 'Jean' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: '3' })).toBeInTheDocument()
+    expect(selectedOptions()).toEqual(['2', '3'])
+    expect(screen.queryByText('Choisis un chapitre.')).not.toBeInTheDocument()
+  })
+
+  it('relit aussi le chapitre ouvert et laisse le focus clavier sur la grille des versets', async () => {
+    vi.mocked(api.bible.chapterVerses).mockImplementation(threeVerses)
+    const view = render(<BibleBrowser versionId={1} stage={stage()} refreshKey={false} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Jean' }))
+    chooseChapter(view.container, 2)
+    fireEvent.click(await screen.findByText(verse(2).text))
+    const grid = await screen.findByRole('listbox', { name: 'Verset' })
+    await vi.waitFor(() => expect(grid).toHaveFocus())
+    expect(api.bible.chapterVerses).toHaveBeenCalledTimes(1)
+
+    view.rerender(<BibleBrowser versionId={1} stage={stage()} refreshKey />)
+    await vi.waitFor(() => expect(api.bible.chapterVerses).toHaveBeenCalledTimes(2))
+    expect(api.bible.chapterVerses).toHaveBeenLastCalledWith(1, 43, 2)
+    expect(await screen.findByText(verse(2, 3).text)).toBeInTheDocument()
+    await vi.waitFor(() => expect(screen.getByRole('listbox', { name: 'Verset' })).toHaveFocus())
+    expect(selectedOptions()).toEqual(['1'])
+  })
+
+  it('ne relit pas les livres tant que refreshKey ne change pas', async () => {
+    const view = render(<BibleBrowser versionId={1} stage={stage()} refreshKey={false} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Jean' }))
+    chooseChapter(view.container, 1)
+    expect(await screen.findByText(verse(1).text)).toBeInTheDocument()
+
+    view.rerender(<BibleBrowser versionId={1} stage={stage()} refreshKey={false} />)
+    expect(api.bible.books).toHaveBeenCalledTimes(1)
+    expect(api.bible.chapterVerses).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('button', { name: 'Jean' })).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('affiche les nouveaux livres sans rien ouvrir quand aucun livre n’était ouvert', async () => {
+    const view = render(<BibleBrowser versionId={1} stage={stage()} refreshKey={false} />)
+    expect(await screen.findByRole('button', { name: 'Jean' })).toBeInTheDocument()
+
+    vi.mocked(api.bible.books).mockResolvedValue([...books, actes])
+    view.rerender(<BibleBrowser versionId={1} stage={stage()} refreshKey />)
+
+    expect(await screen.findByRole('button', { name: 'Actes' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Jean' })).toHaveAttribute('aria-pressed', 'false')
+    expect(api.bible.chapterVerses).not.toHaveBeenCalled()
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+  })
+
+  it('permet de réessayer après un échec de la relecture sans perdre la position', async () => {
+    vi.mocked(api.bible.chapterVerses).mockImplementation(threeVerses)
+    const view = render(<BibleBrowser versionId={1} stage={stage()} refreshKey={false} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Jean' }))
+    chooseChapter(view.container, 3)
+    fireEvent.click(await screen.findByText(verse(3, 2).text))
+
+    vi.mocked(api.bible.books).mockRejectedValueOnce(new Error('database busy'))
+    view.rerender(<BibleBrowser versionId={1} stage={stage()} refreshKey />)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Impossible de charger')
+    fireEvent.click(screen.getByRole('button', { name: 'Réessayer' }))
+
+    expect(await screen.findByText(verse(3, 2).text)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Jean' })).toHaveAttribute('aria-pressed', 'true')
+    expect(selectedOptions()).toEqual(['2'])
+  })
+})
+
 describe('BibleBrowser — accessibilité et retours', () => {
   it('expose les versets comme une listbox nommée à un seul arrêt de tabulation', async () => {
     vi.mocked(api.bible.chapterVerses).mockImplementation(async (_version, _book, chapter) => [verse(chapter), verse(chapter, 2)])

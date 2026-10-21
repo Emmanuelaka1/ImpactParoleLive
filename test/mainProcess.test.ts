@@ -747,6 +747,40 @@ describe('processus principal : validation des arguments IPC', () => {
     await flush()
     expect(pageWindows('return')).toEqual([])
   })
+
+  it('place projection, retour pasteur et miroir sur des écrans aux identifiants X11 au-delà des entiers sûrs', async () => {
+    // Linux/X11 : identifiants dérivés de l'EDID, supérieurs à 2^53 (arrondis, mais stables).
+    const base = Number('21442238669925630')
+    expect(Number.isSafeInteger(base)).toBe(false)
+    const projector = display(base, 5760)
+    const pastor = display(base + 1024, 7680)
+    const mirrored = display(base + 2048, 9600)
+    fake.screen.displays = [PRIMARY, projector, pastor, mirrored]
+    await boot({ projectionScreen: '2' })
+    const projection = only('projection')
+    expect(pageWindows('return')).toEqual([])
+
+    invoke('screens:setProjection', projector.id)
+    expect(projection.bounds).toEqual(projector.bounds)
+    invoke('screens:setReturn', pastor.id)
+    expect(only('return').bounds).toEqual(pastor.bounds)
+    invoke('screens:setMirror', [mirrored.id])
+    expect(pageWindows('projection').map((win) => win.bounds)).toContainEqual(mirrored.bounds)
+  })
+
+  it('laisse les sorties en place pour un identifiant d’écran inconnu, même au-delà des entiers sûrs', async () => {
+    await boot({ projectionScreen: '2' })
+    const projection = only('projection')
+    const before = fake.FakeWindow.getAllWindows().length
+    const unknown = Number('21442238669925630')
+
+    invoke('screens:setProjection', unknown)
+    invoke('screens:setReturn', unknown)
+    invoke('screens:setMirror', [unknown])
+    expect(projection.bounds).toEqual(PROJECTOR.bounds)
+    expect(fake.FakeWindow.getAllWindows()).toHaveLength(before)
+    expect(pageWindows('return')).toEqual([])
+  })
 })
 
 describe('processus principal : utilitaires extraits', () => {
