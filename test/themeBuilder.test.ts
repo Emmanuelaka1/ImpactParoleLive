@@ -6,7 +6,7 @@ import { contrastRatio, hueDistance, relativeLuminance, rgbToOklch } from '@/lib
 import { THEMES, themeOverrides } from '@/lib/theme'
 import {
   auditThemeContrast, buildThemeFromPalette, extractPalette, GENERATED_THEME_BASE, loadImagePixels, projectionShadow,
-  repairThemeContrast, themeFromImage, themeFromMedia, type ImagePalette
+  repairThemeContrast, themeFromBackground, themeFromDataUrl, themeFromImage, themeFromMedia, themeFromPoster, type ImagePalette
 } from '@/lib/themeBuilder'
 import { customTheme, themePayload } from '../src/main/ipc/themeValidation'
 import { COLOR_TOKENS, themeConformanceFailures } from './themeConformance'
@@ -357,5 +357,30 @@ describe('chargement d’une image', () => {
     imageData.mockRejectedValueOnce(new Error('Une image source est introuvable.'))
     expect(await themeFromMedia(8)).toBeNull()
     expect(sources).toHaveLength(1)
+  })
+
+  it('génère un thème depuis la vignette d’une vidéo relue en data: URL, et seulement depuis une data: URL', async () => {
+    const poster = 'data:image/png;base64,iVBORw0KGgo='
+    const posterData = vi.spyOn(api.media, 'posterData').mockResolvedValue(poster)
+    const imageData = vi.spyOn(api.ai, 'imageData')
+    stubImage(320, 180)
+    stubCanvas((x) => (x < 4 ? [40, 200, 210] : [6, 30, 40]))
+    const result = await themeFromBackground({ id: 9, type: 'video' }, { mode: 'light' })
+    expect(posterData).toHaveBeenCalledWith(9)
+    expect(imageData).not.toHaveBeenCalled()
+    expect(sources).toEqual([poster])
+    expect(result?.vars['--color-scheme']).toBe('light')
+    // Vidéo sans vignette, canal en échec ou adresse qui n'est pas une data: URL : rien n'est chargé.
+    posterData.mockResolvedValueOnce(null)
+    expect(await themeFromPoster(10)).toBeNull()
+    posterData.mockRejectedValueOnce(new Error('Identifiant du média invalide'))
+    expect(await themeFromPoster(11)).toBeNull()
+    expect(await themeFromDataUrl('media://poster/9')).toBeNull()
+    expect(await themeFromDataUrl(undefined)).toBeNull()
+    expect(sources).toHaveLength(1)
+    // Une image passe, elle, par la lecture du main.
+    imageData.mockResolvedValueOnce(poster)
+    expect(await themeFromBackground({ id: 12, type: 'image' })).not.toBeNull()
+    expect(imageData).toHaveBeenCalledWith(12)
   })
 })

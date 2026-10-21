@@ -119,6 +119,12 @@ export interface Api {
      * (`poster`). null si la médiathèque n'en contient aucun.
      */
     mostUsedBackground: () => Promise<MediaItem | null>
+    /**
+     * Vignette d'une vidéo en data: URL PNG, lisible dans un canvas (contrairement à `media://`,
+     * d'une autre origine que les fenêtres) : sert à tirer un thème de ses couleurs. null si la
+     * vidéo n'a pas (encore) de vignette ou si le média n'est pas une vidéo.
+     */
+    posterData: (id: number) => Promise<string | null>
   }
   ai: {
     status: () => Promise<AiStatus>

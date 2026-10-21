@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { createHash, randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, realpathSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 
 export interface PosterRecord {
@@ -60,6 +60,29 @@ export function inspectPoster(record: PosterRecord, directory: string): { path?:
     if (record.error) return { status: 'unavailable' }
     return {}
   } catch { return { status: 'unavailable' } }
+}
+
+const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
+/** Taille maximale d'une vignette acceptée à l'écriture (cf. createVideoPosterService). */
+const MAX_POSTER_BYTES = 2_000_000
+
+/**
+ * Vignette PNG en data: URL (palette d'un thème tirée d'une vidéo), ou null : chemin absent,
+ * fichier illisible, trop grand ou qui n'est pas un PNG. Le chemin vient de `inspectPoster`
+ * (dossier des vignettes géré par l'application), jamais du renderer.
+ */
+export function posterDataUrl(path: string | null | undefined): string | null {
+  if (!path) return null
+  try {
+    // Taille contrôlée avant la lecture : un fichier démesuré n'est jamais chargé en mémoire.
+    const { size } = statSync(path)
+    if (size < 24 || size > MAX_POSTER_BYTES) return null
+    const png = readFileSync(path)
+    if (png.length > MAX_POSTER_BYTES || !png.subarray(0, 8).equals(PNG_SIGNATURE)) return null
+    return `data:image/png;base64,${png.toString('base64')}`
+  } catch {
+    return null
+  }
 }
 
 function removeManagedPoster(path: string | null, directory: string): void {

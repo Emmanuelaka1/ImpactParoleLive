@@ -250,6 +250,8 @@ button { font-family: inherit; color: inherit; cursor: pointer; }
 .themesel:focus-within { color: var(--txt); border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent); }
 .themesel i { font-size: 16px; }
 .themesel select { field-sizing: content; background: transparent; border: none; outline: none; color: var(--txt); font-family: inherit; font-size: 12.5px; padding: 7px 2px; cursor: pointer; }
+/* Noms de thèmes personnels parfois longs (« Thème Bordeaux Lueur Sphérique ») : l'entête ne déborde pas. */
+.top .themesel select { max-width: 13em; text-overflow: ellipsis; }
 .themesel select option { background: var(--bg2); color: var(--txt); }
 .seg { display: flex; background: var(--bg); border: 1px solid var(--line); border-radius: 9px; overflow: hidden; font-size: 12px; }
 .seg span { padding: 7px 11px; color: var(--muted); display: flex; align-items: center; gap: 6px; }

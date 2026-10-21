@@ -482,7 +482,12 @@ function createBrowserMock(): Api {
         MEDIA.splice(i, 1)
         return true
       },
-      mostUsedBackground: async (): Promise<MediaItem | null> => mockMostUsedBackground(MEDIA, SETTINGS)
+      mostUsedBackground: async (): Promise<MediaItem | null> => mockMostUsedBackground(MEDIA, SETTINGS),
+      // Vignettes de démonstration : data: URL SVG, lisibles dans un canvas comme le PNG du main.
+      posterData: async (id: number): Promise<string | null> => {
+        const item = MEDIA.find((media) => media.id === id)
+        return item?.type === 'video' ? item.poster ?? null : null
+      }
     },
     ai: {
       ...imageStudio,

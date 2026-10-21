@@ -4,7 +4,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { AppSettingsView } from '@shared/types'
 
 const mocks = vi.hoisted(() => ({
-  get: vi.fn(), save: vi.fn(), versions: vi.fn(), screens: vi.fn(), media: vi.fn(),
+  get: vi.fn(), save: vi.fn(), versions: vi.fn(), screens: vi.fn(), media: vi.fn(), mostUsed: vi.fn(),
   setProjection: vi.fn(), setReturn: vi.fn(), importBible: vi.fn(), backup: vi.fn(), restore: vi.fn()
 }))
 vi.mock('@/lib/api', () => ({
@@ -12,7 +12,7 @@ vi.mock('@/lib/api', () => ({
     settings: { get: mocks.get, save: mocks.save },
     bible: { versions: mocks.versions, import: mocks.importBible },
     screens: { list: mocks.screens, setProjection: mocks.setProjection, setReturn: mocks.setReturn },
-    media: { list: mocks.media },
+    media: { list: mocks.media, mostUsedBackground: mocks.mostUsed },
     backup: { create: mocks.backup, restore: mocks.restore }
   }
 }))
@@ -43,6 +43,7 @@ describe('ParametresScreen', () => {
     mocks.versions.mockResolvedValue([{ id: 1, code: 'LSG', name: 'Louis Segond', language: 'fr' }])
     mocks.screens.mockResolvedValue([{ id: 2, label: 'Projection', width: 1920, height: 1080, primary: false }])
     mocks.media.mockResolvedValue([])
+    mocks.mostUsed.mockResolvedValue(null)
     mocks.setProjection.mockResolvedValue(undefined)
     mocks.setReturn.mockResolvedValue(undefined)
   })
@@ -186,10 +187,10 @@ describe('ParametresScreen', () => {
     const onThemeChange = vi.fn()
     render(<ParametresScreen onThemeChange={onThemeChange} />)
     const save = await screen.findByRole('button', { name: 'Enregistrer les paramètres' })
-    fireEvent.change(screen.getByRole('combobox', { name: 'Thème' }), { target: { value: 'Daylight' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Daylight' }))
     expect(onThemeChange).toHaveBeenCalledWith('Daylight')
     expect(mocks.save).toHaveBeenCalledWith({ theme: 'Daylight' })
-    expect(screen.getByRole('combobox', { name: 'Thème' })).toHaveValue('Daylight')
+    expect(screen.getByRole('button', { name: 'Daylight' })).toHaveAttribute('aria-pressed', 'true')
     fireEvent.click(save)
     await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(2))
     expect(mocks.save).toHaveBeenLastCalledWith({})
@@ -324,9 +325,10 @@ describe('ParametresScreen', () => {
     ])
     render(<ParametresScreen />)
     const save = await screen.findByRole('button', { name: 'Enregistrer les paramètres' })
-    for (const name of ["Langue de l'application", 'Langue biblique par défaut', 'Version par défaut', 'Thème', 'Fenêtre de projection', 'Écran de retour pasteur']) {
+    for (const name of ["Langue de l'application", 'Langue biblique par défaut', 'Version par défaut', 'Fenêtre de projection', 'Écran de retour pasteur']) {
       expect(screen.getByRole('combobox', { name })).toBeInTheDocument()
     }
+    expect(screen.getByRole('region', { name: 'Thèmes' })).toHaveAccessibleDescription(/Cliquez sur un thème pour l’appliquer partout/)
     expect(screen.getByRole('switch', { name: 'Retour à la ligne par verset' })).toHaveAttribute('aria-checked', 'false')
     const homeScrim = screen.getByRole('slider', { name: 'Voile — Accueil assemblée' })
     expect(homeScrim).toHaveAttribute('aria-valuetext', '45 %')
