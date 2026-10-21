@@ -50,6 +50,20 @@ export default function OutputSelector({ returnId: controlledReturnId, onReturnC
     return () => { active = false }
   }, [])
 
+  // À chaque ouverture, écrans et projection sont relus : Paramètres a pu les changer entre-temps
+  // (le retour, lui, est partagé en direct par la régie via `returnId`).
+  useEffect(() => {
+    if (!open) return
+    let active = true
+    Promise.all([api.screens.list(), api.settings.get()]).then(([m, settings]) => {
+      if (!active) return
+      setMonitors(m)
+      const saved = Number(settings.projectionScreen)
+      if (m.some((x) => x.id === saved)) setProjectionId(saved)
+    }).catch(reportScreenError)
+    return () => { active = false }
+  }, [open])
+
   useEffect(() => {
     const onDoc = (e: MouseEvent): void => {
       if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false)
@@ -68,6 +82,9 @@ export default function OutputSelector({ returnId: controlledReturnId, onReturnC
   const projLabel = monitors.find((m) => m.id === projectionId)?.label ?? t('output.none')
   const returnLabel = monitors.find((m) => m.id === returnId)?.label ?? t('output.none')
   const returnOptions = returnScreenOptions(monitors, projectionId)
+  // Un retour choisi dans Paramètres sur l'écran principal (permis là-bas) reste affiché ici.
+  const currentReturn = monitors.find((m) => m.id === returnId)
+  const returnChoices = currentReturn && !returnOptions.some((m) => m.id === currentReturn.id) ? [currentReturn, ...returnOptions] : returnOptions
 
   const applyMirror = (next: Set<number>): void => {
     setMirror(next)
@@ -182,7 +199,7 @@ export default function OutputSelector({ returnId: controlledReturnId, onReturnC
               onChange={(e) => chooseReturn(e.target.value)}
             >
               <option value="">{t('output.none')}</option>
-              {returnOptions.map((m) => <option key={m.id} value={m.id.toString()}>{m.label}</option>)}
+              {returnChoices.map((m) => <option key={m.id} value={m.id.toString()}>{m.label}</option>)}
             </select>
           </div>
           <div className="popnote">{t('output.hint')}</div>

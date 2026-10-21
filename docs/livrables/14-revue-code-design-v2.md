@@ -1,0 +1,146 @@
+# Revue du code et du design — branche `develop_v2`
+
+Lot **ACT-123**, 20-21 octobre 2026. Version applicative inchangée : `2.0.0-alpha.5`.
+Branche `develop_v2`, créée depuis `main` (`e7d5deb`), non poussée.
+
+## Démarche
+
+1. **Audit** de 9 zones en parallèle : processus principal, services, coquille du renderer,
+   écrans de contenu, écrans IA, écrans de direct, CSS, rendu réel dans le navigateur et
+   outillage. Chaque constat a été soumis à un vérificateur chargé de le réfuter :
+   **129 constats retenus**, 1 réfuté.
+2. **Implémentation** en 9 lots isolés (un worktree git par lot), chacun relu et corrigé par
+   un second agent, puis fusionnés dans `develop_v2`, avec raccords entre lots.
+3. **Revue finale** du résultat fusionné : 7 relecteurs, dont un consacré aux contrats entre
+   lots. **14 constats confirmés** (11 distincts), tous corrigés. Une relecture indépendante de ces
+   correctifs a ajouté trois ajustements, couverts par **31 tests de régression** : chacun échoue si
+   l'on neutralise son correctif.
+
+## Principaux correctifs
+
+### Fiabilité du direct
+
+- **Restauration de sauvegarde sûre** : le fichier choisi est validé (`quick_check`, tables
+  attendues), une copie de sécurité est faite, la base est fermée puis remplacée et
+  l'application redémarre. Avant, la copie sur la base ouverte en WAL pouvait annuler la
+  restauration ou corrompre la base. La sauvegarde utilise `VACUUM INTO`.
+- **Projecteur débranché** : la sortie plein écran ne recouvre plus la console. Elle est
+  masquée, puis réaffichée sur son écran quand il revient. Les fenêtres de sortie se
+  rechargent après un plantage du renderer, avec rejeu de l'état.
+- **Instance unique** et gestion d'erreur au démarrage. Un fichier glissé hors des zones
+  prévues ne remplace plus la console.
+- **Moniteurs fidèles** : l'aperçu « En direct » suit l'écran noir/vide/accueil et les fonds
+  propres du déroulé. Le badge pasteur signale « Non assigné » quand aucun écran de retour
+  n'existe. L'écran de retour choisi dans Paramètres est partagé immédiatement avec la régie, et
+  le sélecteur de sorties relit écrans et projection à chaque ouverture.
+- **Déroulé** : le panneau de l'écran Bible ne peut plus effacer un élément ajouté ailleurs.
+  Une suppression est annulable pendant 6 s, avec son état EN DIRECT. Un fond propre ne
+  change le direct que pour l'élément réellement projeté.
+- **Sondages** : rouvrir un vote ne permet plus de revoter. Brouillons, sélection, mode et
+  lien de projection survivent au changement d'onglet. La page mobile ne reste plus figée
+  après l'arrêt.
+- **Minuteurs** : durée saisissable et bornée. Confirmation avant d'interrompre un décompte
+  affiché au pasteur. Heure cible signée : un dépassement n'est montré que dans les 3 h qui
+  suivent l'heure cible.
+
+### IA et captation
+
+- IA Audio : l'historique n'est plus dupliqué à chaque modification du texte transcrit.
+  Les 8 références **citées en dernier** sont recherchées. Les livres à majuscule accentuée
+  (Ésaïe, Éphésiens, Ézéchiel) sont reconnus. La session Realtime (micro, AudioContext,
+  WebRTC) est libérée si le canal se ferme.
+- TTS local : statut mis en cache, exclusion mutuelle et annulation, processus Python
+  arrêté à la fermeture, clés API retirées de son environnement.
+- Captation : changer d'onglet pendant un enregistrement demande confirmation.
+- Erreurs signalées en rouge et annoncées aux lecteurs d'écran, au lieu d'apparaître
+  comme des succès.
+
+### Sécurité et robustesse du processus principal
+
+- Fenêtres durcies : `sandbox`, `will-navigate`, `setWindowOpenHandler`. **CSP injectée au
+  build**, qui tient compte de `OPENAI_BASE_URL`.
+- Serveurs de sondage et de diffusion : taille de corps bornée, exceptions gérées, arrêt
+  sans blocage, bonne adresse IP du réseau local sous Windows.
+- Appels OpenAI/ElevenLabs avec délai maximal. Plage HTTP suffixe (`bytes=-N`) correcte.
+  Entités OpenLyrics décodées.
+- Recherche de chants **insensible aux accents** (fonction SQL `ipl_norm`) : **BL-047 livré**.
+- **Electron 41.10.7** : correctifs de sécurité de la même majeure. `npm audit --omit=dev` :
+  0 vulnérabilité.
+
+### Design
+
+- **La police de marque Archivo est enfin appliquée.** Le CSS demandait `'Archivo'` alors
+  que les paquets embarqués déclarent `'Archivo Variable'` et `'JetBrains Mono Variable'` :
+  toute l'interface, projection comprise, s'affichait en police système.
+- Contrastes **WCAG AA** dans les 7 thèmes. Nouveaux jetons `--danger-ink`, `--focus-ring`,
+  `--pastor`, `--highlight`, `--p-accent/--p-warn/--p-danger` et `color-scheme` par thème.
+  Les thèmes clairs ne reçoivent plus de couleurs prévues pour un fond sombre.
+- **Focus visible** partout : anneau intérieur dans les listes qui rognent leur contenu.
+- Cascade nettoyée : environ 35 règles mortes ou écrasées supprimées, indicateurs d'état
+  rétablis, `@container` sur la zone de travail au lieu de `@media` sur la fenêtre.
+- **Dock des sorties repliable** (préférence mémorisée), plafonné sur les écrans bas.
+- Troncatures corrigées (sélecteur de thème, date du culte, durée du minuteur), rangée de
+  versions avec fondu et version active toujours visible, menu latéral sans défilement
+  inutile.
+- Libellés traduits : sorties assemblée/pasteur et moteur de minuteur en anglais, « Synthèse
+  vocale », « Poste opérateur ».
+- Icône d'application (`build/icon.png`) pour l'installateur, l'exécutable et la fenêtre.
+
+### Accessibilité
+
+Sélecteur de sorties utilisable au clavier (vrais boutons, Échap). Menus contextuels de la
+Bible au clavier (touche Menu, Maj+F10). Listes de versets navigables. Champs, curseurs et
+boutons ±1 nommés. Onglets ARIA complets. Icônes décoratives masquées aux lecteurs d'écran.
+
+### Code et outillage
+
+- Coquille découpée : `monitors.tsx`, `useNavLayout`, `useFlash`, `RootBoundary`,
+  `OutputLayers`, bus des fonds de sortie. Frontières d'erreur racine sur les 3 fenêtres.
+- `tests/`, `e2e/` et `golden/` sont désormais typés : `tsconfig.test.json`, inclus dans
+  `npm run typecheck` et donc dans le hook. 97 erreurs latentes ont été corrigées.
+- Options strictes `noUnused*`, `noImplicitOverride`, `noImplicitReturns` et
+  `noFallthroughCasesInSwitch`.
+- `app.asar` allégé (dépendances du renderer en `devDependencies`, fonds par défaut non
+  dupliqués). Configuration Vitest en ESM. `localStorage` jsdom réel sous Node 25.
+  Couverture élargie à 16 nouveaux modules.
+- Contrat Node : **24 recommandé, sinon 22.16+**, à cause de `isOpen`/`isTransaction` de
+  `node:sqlite`.
+
+## Vérifications
+
+| Contrôle | Résultat |
+|---|---|
+| `npm run typecheck` (node, web, tests) | 0 erreur |
+| Vitest avec couverture | **839 tests / 88 fichiers**, 98,03 % lignes, 91,34 % branches |
+| Goldens Playwright | **50 scénarios** régénérés après inspection, stables sur deux exécutions |
+| E2E Electron (41.10.7) | **5/5**, dont un nouveau parcours de sauvegarde/restauration |
+| `npm audit --omit=dev` | 0 vulnérabilité |
+
+Les références visuelles de `main` étaient en partie périmées avant ce lot : l'entête sur
+deux lignes et le raccourci « V » ne correspondaient plus au code. Les 50 captures ont été
+régénérées et inspectées, notamment Bible en direct, Chants en Daylight et Contraste,
+Minuteurs, Sondages compact, Paramètres et la sortie pasteur.
+
+## Reportés (décision ou chantier dédié)
+
+- **Licences** : 7 des 14 Bibles embarquées et importées automatiquement sont marquées
+  `licensed` (S21, BDS, CLB, FRC97, NBS, PDV, TOB). Le §6.4 du cahier des charges l'interdit
+  sans autorisation. L'ajout est délibéré (commit 9a48666) : il faut documenter
+  l'autorisation ou retirer ces versions du paquet. La décision revient au commanditaire
+  (ACT-001/003).
+- **Premier lancement** : environ 41 s sans fenêtre pendant l'import synchrone des Bibles.
+  À déplacer dans un worker avec écran d'attente.
+- `src/main/index.ts` reste monolithique : 92 handlers IPC sans validation d'arguments.
+  Prévoir un découpage par domaine, la validation des arguments et un preload restreint
+  pour les sorties.
+- Migrations SQLite éparpillées dans 4 modules. Écrans miroir non recréés au retour d'un
+  écran.
+- Flash du thème Studio au démarrage avant lecture des réglages. Reste de l'échelle
+  typographique sous 11 px. Migration générale des styles en ligne. Refonte éventuelle des
+  thèmes Contraste/Studio Vert.
+- Composants encore volumineux (IA Audio, TTS) : extractions possibles (sélecteur de voix,
+  panneau micro). Vague de Captation décorative, sans lien avec le niveau réel.
+- Outillage de développement : electron-builder 26, puis electron-vite 3, vite 6+ et
+  vitest 3+ (alertes `npm audit` limitées au poste de développement).
+- Le type `Api` du preload importe `electron` : les types Node restent visibles dans le
+  renderer.

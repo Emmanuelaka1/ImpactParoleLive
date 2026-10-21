@@ -6,7 +6,11 @@ Ce dossier consolide les livrables de pilotage pour les 16 objectifs principaux 
 
 ## Documents
 
-Dernier lot **ACT-121** : [brouillons et longues strophes](13-chants-brouillons-pagination.md).
+Dernier lot **ACT-123** : [revue du code et du design](14-revue-code-design-v2.md) sur la branche
+`develop_v2` — audit vérifié, 9 lots fusionnés, revue finale, police Archivo appliquée et
+contrastes AA. **839 tests / 88 fichiers, 50 comparaisons visuelles et 5 parcours Electron réussis.**
+
+Lot précédent **ACT-121** : [brouillons et longues strophes](13-chants-brouillons-pagination.md).
 Les brouillons restent disponibles entre onglets pendant la session ; les
 pages de projection conservent les strophes et leur surlignage. **517 tests
 dans 61 fichiers, 38 comparaisons visuelles et 4 parcours Electron réussis** ;
@@ -43,6 +47,7 @@ figurent au livrable 07.
 | [11-atelier-visuels.md](11-atelier-visuels.md) | Références, retouche, variantes, composition texte/logo, historique et limites de validation. |
 | [12-revue-fonctionnelle.md](12-revue-fonctionnelle.md) | Revue des 13 écrans du 20 octobre, corrections ACT-120, contrôles exécutés et limites restantes. |
 | [13-chants-brouillons-pagination.md](13-chants-brouillons-pagination.md) | Brouillons entre onglets, conflits de sauvegarde, pages de longues strophes, ajustement des sorties et limites ACT-121. |
+| [14-revue-code-design-v2.md](14-revue-code-design-v2.md) | Revue du code et du design de `develop_v2` : démarche, correctifs, vérifications et reports. |
 
 ## Lecture rapide
 

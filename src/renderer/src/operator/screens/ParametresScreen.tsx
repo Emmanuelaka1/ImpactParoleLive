@@ -199,6 +199,12 @@ export default function ParametresScreen({ onSaved, onThemeChange, onReturnScree
         dirty.current = {}
       }
       onSaved?.(next)
+      // Le retour enregistré ici est réappliqué : la régie le reprend, même si le bandeau en a choisi
+      // un autre entre-temps (écran débranché depuis : aucun retour).
+      if ('returnScreen' in patch) {
+        const id = patch.returnScreen ? Number(patch.returnScreen) : null
+        onReturnScreenChange?.(id !== null && screens.some((m) => m.id === id) ? id : null)
+      }
       await applyScreens(patch)
       if (!mounted.current) return
       setSaved(revision === editRevision.current)
