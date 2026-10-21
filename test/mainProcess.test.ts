@@ -604,6 +604,18 @@ describe('processus principal : contrat IPC', () => {
     ])
   })
 
+  it('gives the restricted preload argument to the output windows only', async () => {
+    const { OUTPUT_WINDOW_ARGUMENT } = await import('../src/shared/api')
+    await boot({ projectionScreen: '2', returnScreen: '3' })
+    invoke('screens:setMirror', [PRIMARY.id])
+    const windows = fake.FakeWindow.getAllWindows()
+    expect(windows).toHaveLength(4)
+    for (const win of windows) {
+      const args = win.options.webPreferences.additionalArguments
+      if (win === only('index')) expect(args).toBeUndefined()
+      else expect(args).toEqual([OUTPUT_WINDOW_ARGUMENT])
+    }
+  })
 })
 
 describe('processus principal : validation des arguments IPC', () => {

@@ -50,7 +50,7 @@ import type {
   TtsVoice,
   TtsVoiceSample
 } from '../shared/types'
-import type { Api } from '../shared/api'
+import { OUTPUT_WINDOW_ARGUMENT, type Api, type OutputApi } from '../shared/api'
 
 /** Émetteur opérateur → main pour un canal projection (invoke). */
 const send = <T>(channel: string) => (payload: T): Promise<void> => ipcRenderer.invoke(channel, payload)
@@ -233,6 +233,24 @@ const api: Api = {
   }
 }
 
-contextBridge.exposeInMainWorld('api', api)
+// Fenêtres de sortie (projection, miroirs, retour pasteur), désignées par le main via
+// additionalArguments : abonnements au direct et lectures d'affichage seulement.
+const outputApi: OutputApi = {
+  projection: {
+    onUpdate: api.projection.onUpdate,
+    onControl: api.projection.onControl,
+    onBackground: api.projection.onBackground,
+    onTheme: api.projection.onTheme
+  },
+  returnScreen: {
+    onTimer: api.returnScreen.onTimer,
+    onContent: api.returnScreen.onContent,
+    onBackground: api.returnScreen.onBackground
+  },
+  settings: { get: api.settings.get },
+  media: { list: api.media.list }
+}
+
+contextBridge.exposeInMainWorld('api', process.argv.includes(OUTPUT_WINDOW_ARGUMENT) ? outputApi : api)
 
 export type { Api }

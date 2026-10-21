@@ -1,5 +1,6 @@
 import { app, BrowserWindow, screen } from 'electron'
 import { join } from 'path'
+import { OUTPUT_WINDOW_ARGUMENT } from '../shared/api'
 import type { AppSettingsView, DisplayInfo, ProjectionBackground, ProjectionPayload, ReturnTimer } from '../shared/types'
 
 type Page = 'index' | 'projection' | 'return'
@@ -104,6 +105,8 @@ const alive = (win: BrowserWindow | null | undefined): win is BrowserWindow => !
 
 export function createWindowManager(options: WindowManagerOptions): WindowManager {
   const webPreferences = secureWebPreferences(options.preload)
+  // Sorties : preload restreint aux abonnements et lectures d'affichage (OutputApi).
+  const outputWebPreferences = { ...webPreferences, additionalArguments: [OUTPUT_WINDOW_ARGUMENT] }
   let operatorWin: BrowserWindow | null = null
   let projectionWin: BrowserWindow | null = null
   let projectionDisplayId: number | null = null
@@ -132,7 +135,7 @@ export function createWindowManager(options: WindowManagerOptions): WindowManage
       fullscreen,
       backgroundColor: '#06070e',
       autoHideMenuBar: true,
-      webPreferences: { ...webPreferences, autoplayPolicy: 'no-user-gesture-required' }
+      webPreferences: { ...outputWebPreferences, autoplayPolicy: 'no-user-gesture-required' }
     })
     hardenWindow(win)
     autoRecover(win, 'projection')
@@ -206,7 +209,7 @@ export function createWindowManager(options: WindowManagerOptions): WindowManage
       fullscreen: true,
       backgroundColor: '#06070e',
       autoHideMenuBar: true,
-      webPreferences: { ...webPreferences, backgroundThrottling: false }
+      webPreferences: { ...outputWebPreferences, backgroundThrottling: false }
     })
     hardenWindow(win)
     autoRecover(win, 'écran de retour')

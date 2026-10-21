@@ -55,6 +55,12 @@ import type {
  * (tsconfig.web, types « vite/client » seulement) ne voit ainsi aucun type Node.
  */
 
+/**
+ * Argument ajouté par le main au processus des fenêtres de sortie (projection, miroirs, retour
+ * pasteur) : leur preload n'expose alors que `OutputApi`, jamais les écritures de la régie.
+ */
+export const OUTPUT_WINDOW_ARGUMENT = '--ipl-output-window'
+
 /** Abonnement à un canal poussé par le main ; renvoie la fonction de désabonnement. */
 export type Subscribe<T> = (callback: (payload: T) => void) => () => void
 /** Envoi opérateur → sorties, relayé par le main. */
@@ -205,4 +211,16 @@ export interface Api {
     setMirror: (displayIds: number[]) => Promise<void>
     setReturn: (displayId: number | null) => Promise<void>
   }
+}
+
+/**
+ * Sous-ensemble exposé aux fenêtres de sortie : le direct (abonnements) et les lectures dont
+ * l'affichage a besoin (thème, langue, fonds par défaut). Une page de sortie compromise ne peut
+ * ainsi ni écrire en base, ni ouvrir de boîte de dialogue, ni piloter les écrans.
+ */
+export interface OutputApi {
+  projection: Pick<Api['projection'], 'onUpdate' | 'onControl' | 'onBackground' | 'onTheme'>
+  returnScreen: Pick<Api['returnScreen'], 'onTimer' | 'onContent' | 'onBackground'>
+  settings: Pick<Api['settings'], 'get'>
+  media: Pick<Api['media'], 'list'>
 }

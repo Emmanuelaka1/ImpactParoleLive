@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { subscribeLatest } from '../src/preload/subscribeLatest'
-import type { Api } from '../src/shared/api'
+import type { Api, OutputApi } from '../src/shared/api'
 
 type Listener = (event: unknown, payload: unknown) => void
 const bridge = vi.hoisted(() => ({
@@ -191,5 +191,53 @@ describe('state channels exposed by the real preload', () => {
     api.projection.onUpdate(remounted)
     api.returnScreen.onContent(remounted)
     expect(remounted).toHaveBeenLastCalledWith(null)
+  })
+})
+
+describe('restricted preload of the output windows', () => {
+  let exposed: Record<string, Record<string, unknown>>
+  const argv = process.argv
+
+  beforeEach(async () => {
+    vi.resetModules()
+    bridge.listeners.clear()
+    bridge.expose.mockClear()
+    bridge.invoke.mockClear()
+    const { OUTPUT_WINDOW_ARGUMENT } = await import('../src/shared/api')
+    // Comme additionalArguments côté main : l'argument arrive dans process.argv du renderer.
+    process.argv = [...argv, OUTPUT_WINDOW_ARGUMENT]
+    try {
+      await import('../src/preload')
+    } finally {
+      process.argv = argv
+    }
+    exposed = bridge.expose.mock.calls[0][1] as Record<string, Record<string, unknown>>
+  })
+
+  it('exposes only live subscriptions and the reads needed to display', () => {
+    const shape = Object.fromEntries(Object.entries(exposed).map(([domain, methods]) => [domain, Object.keys(methods).sort()]))
+    expect(shape).toEqual({
+      projection: ['onBackground', 'onControl', 'onTheme', 'onUpdate'],
+      returnScreen: ['onBackground', 'onContent', 'onTimer'],
+      settings: ['get'],
+      media: ['list']
+    })
+  })
+
+  it('keeps the state replay and the allowed reads working', async () => {
+    const output = exposed as unknown as OutputApi
+    for (const [channel, payload] of [['projection:update', { kind: 'black' }], ['return:content', null], ['return:timer', { text: '01:00' }]] as const) {
+      for (const listener of [...(bridge.listeners.get(channel) ?? [])]) listener({}, payload)
+    }
+    const update = vi.fn(), content = vi.fn(), timer = vi.fn()
+    output.projection.onUpdate(update)
+    output.returnScreen.onContent(content)
+    output.returnScreen.onTimer(timer)
+    expect(update).toHaveBeenCalledWith({ kind: 'black' })
+    expect(content).toHaveBeenCalledWith(null)
+    expect(timer).toHaveBeenCalledWith({ text: '01:00' })
+    await output.settings.get()
+    await output.media.list('Tous')
+    expect(bridge.invoke.mock.calls).toEqual([['settings:get'], ['media:list', 'Tous']])
   })
 })
