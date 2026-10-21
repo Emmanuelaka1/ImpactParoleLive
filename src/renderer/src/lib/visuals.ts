@@ -11,6 +11,15 @@ export type Ratio = VisualRatio
 export const VISUAL_STYLES = ['Sobre', 'Lumineux', 'Nature', 'Abstrait', 'Calligraphie'] as const
 export type VisualStyle = (typeof VISUAL_STYLES)[number]
 
+/**
+ * Style de la variante locale n° `index` (0 = style choisi) : les variantes suivantes
+ * font tourner la palette dans l'ordre de VISUAL_STYLES. Un style inconnu part du premier.
+ */
+export function variantStyle(style: string, index: number): VisualStyle {
+  const start = Math.max(0, VISUAL_STYLES.indexOf(style as VisualStyle))
+  return VISUAL_STYLES[(start + index) % VISUAL_STYLES.length]
+}
+
 const PALETTES: Record<string, [string, string]> = {
   Sobre: ['#243049', '#0a0c11'],
   Lumineux: ['#ffce6b', '#ff7a6b'],
