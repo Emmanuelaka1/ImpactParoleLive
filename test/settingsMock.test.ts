@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { AppSettingsView, CustomTheme, MediaItem } from '@shared/types'
-import { createMockSettings, mockMostUsedBackground, MOCK_CUSTOM_THEMES_KEY, MOCK_REFERENCE_STYLE_KEY, MOCK_TIMER_STYLE_KEY } from '@/lib/settingsMock'
+import { createMockSettings, mockMostUsedBackground, MOCK_CHURCH_BRAND_KEY, MOCK_CUSTOM_THEMES_KEY, MOCK_REFERENCE_STYLE_KEY, MOCK_TIMER_STYLE_KEY } from '@/lib/settingsMock'
 import { DEFAULT_REFERENCE_STYLE } from '@shared/referenceStyle'
 import { DEFAULT_TIMER_STYLE } from '@shared/timerStyle'
+import { DEFAULT_CHURCH_BRAND, projectChurchBrand } from '@shared/churchBrand'
 import { customThemeId, customThemeRef, themeAfterCustomThemes } from '@shared/customThemeSettings'
 
 const bordeaux: CustomTheme = { id: 'a1', name: 'Bordeaux', base: 'Studio', vars: { '--accent': '#c2185b' }, source: { mediaId: 3, title: 'Bordeaux' } }
@@ -168,6 +169,47 @@ describe('styles de l’horloge et des minuteurs du mode navigateur', () => {
     storage.setItem.mockImplementation(() => { throw new DOMException('quota', 'QuotaExceededError') })
     await expect(settings.save({ timerStyle: DEFAULT_TIMER_STYLE })).resolves.toMatchObject({ timerStyle: DEFAULT_TIMER_STYLE })
   })
+})
+
+describe('identité de l’église du mode navigateur', () => {
+  const grace = { name: 'Église de la Grâce', logoMediaId: 6, display: 'both', position: 'top-left', size: 'large', showOnHome: true } as const
+
+  it('reads an empty identity, or the one stored by another tab (normalized)', async () => {
+    expect((await createMockSettings(baseSettings(), memoryStorage()).get()).churchBrand).toEqual(DEFAULT_CHURCH_BRAND)
+    const storage = memoryStorage()
+    storage.values.set(MOCK_CHURCH_BRAND_KEY, JSON.stringify({ ...grace, name: ' Église de la Grâce ', size: 'géant' }))
+    expect((await createMockSettings(baseSettings(), storage).get()).churchBrand).toEqual({ ...grace, size: 'medium' })
+    storage.values.set(MOCK_CHURCH_BRAND_KEY, '{oops')
+    expect((await createMockSettings({ ...baseSettings(), churchBrand: grace }, storage).get()).churchBrand).toEqual(grace)
+  })
+
+  it('stores the identity only when the patch carries it, and survives a blocked storage', async () => {
+    const storage = memoryStorage()
+    const settings = createMockSettings(baseSettings(), storage)
+    expect((await settings.save({ churchBrand: { ...grace, name: 'Église de la Grâce\n' } })).churchBrand).toEqual(grace)
+    expect(JSON.parse(storage.values.get(MOCK_CHURCH_BRAND_KEY) ?? 'null')).toEqual(grace)
+    storage.setItem.mockClear()
+    expect((await settings.save({ referenceStyle: DEFAULT_REFERENCE_STYLE })).churchBrand).toEqual(grace)
+    expect(storage.setItem).not.toHaveBeenCalledWith(MOCK_CHURCH_BRAND_KEY, expect.anything())
+    expect((await createMockSettings(baseSettings(), storage).get()).churchBrand).toEqual(grace)
+
+    storage.setItem.mockImplementation(() => { throw new DOMException('quota', 'QuotaExceededError') })
+    await expect(settings.save({ churchBrand: DEFAULT_CHURCH_BRAND })).resolves.toMatchObject({ churchBrand: DEFAULT_CHURCH_BRAND })
+  })
+
+  it('is wired into the browser API: empty identity, demo logo, relay channel', async () => {
+    const { api } = await import('@/lib/api')
+    expect((await api.settings.get()).churchBrand).toEqual(DEFAULT_CHURCH_BRAND)
+    // Le logo de démonstration de la médiathèque se résout en source affichable (data: SVG).
+    const logo = (await api.media.list('Logos')).find((item) => item.title === 'Logo église')
+    expect(logo?.type).toBe('logo')
+    expect(projectChurchBrand({ ...grace, logoMediaId: logo?.id }, await api.media.list('Tous')).logoSrc).toMatch(/^data:image\/svg\+xml,/)
+    // Sans BroadcastChannel (Node), le relais et l'abonnement restent sans effet et sans erreur.
+    await expect(api.projection.setChurchBrand({ ...grace })).resolves.toBeUndefined()
+    const unsubscribe = api.projection.onChurchBrand(() => {})
+    expect(typeof unsubscribe).toBe('function')
+    unsubscribe()
+  }, 30_000)
 })
 
 describe('fond le plus utilisé du mode navigateur', () => {

@@ -9,6 +9,7 @@ import { returnAfterProjectionChange, returnScreenOptions } from '@/lib/outputSc
 import ThemeSection from './settings/ThemeSection'
 import { ReferenceStyleSettings } from '../settings/ReferenceStyleSettings'
 import { TimerStyleSettings } from '../settings/TimerStyleSettings'
+import { ChurchBrandSettings } from '../settings/ChurchBrandSettings'
 
 const BACKGROUND_ROWS: { target: BackgroundTarget; labelKey: string }[] = [
   { target: 'projection', labelKey: 'set.defaultProjectionBg' },
@@ -61,6 +62,8 @@ export default function ParametresScreen({ activeTheme, onSaved, onThemeChange, 
   const [versions, setVersions] = useState<BibleVersion[]>([])
   const [screens, setScreens] = useState<DisplayInfo[]>([])
   const [backgrounds, setBackgrounds] = useState<MediaItem[]>([])
+  // Médiathèque complète : logos proposés par la section « Identité de l'église ».
+  const [mediaItems, setMediaItems] = useState<MediaItem[]>([])
   const [saved, setSaved] = useState(false)
   const [msg, setMsg] = useState('')
   const [error, setError] = useState('')
@@ -93,6 +96,7 @@ export default function ParametresScreen({ activeTheme, onSaved, onThemeChange, 
         setVersions(orderBibleVersions(availableVersions))
         setScreens(displays)
         setBackgrounds(media.filter((item) => item.type === 'image' || item.type === 'video'))
+        setMediaItems(media)
       })
       .catch((reason) => { if (!cancelled) setError(reason instanceof Error ? reason.message : String(reason)) })
     return () => { cancelled = true }
@@ -316,6 +320,7 @@ export default function ParametresScreen({ activeTheme, onSaved, onThemeChange, 
         <span className="sel setting-state">{s.verseLineBreak ? t('set.verseLineBreakOn') : t('set.verseLineBreakOff')}</span>
       </div>
       </section>
+      <ChurchBrandSettings initial={s.churchBrand} media={mediaItems} />
       <ReferenceStyleSettings initial={s.referenceStyle} />
       <TimerStyleSettings initial={s.timerStyle} />
       <section className="card settings-section" aria-labelledby="settings-backgrounds-title">

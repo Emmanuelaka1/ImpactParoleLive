@@ -5,6 +5,7 @@ import { anyNumber, boolean, finite, nullable, object, oneOf, optional, record, 
 import { themePayload } from './themeValidation'
 import { referenceStyle } from './referenceStyleValidation'
 import { timerStyle } from './timerStyleValidation'
+import { projectedChurchBrand } from './churchBrandValidation'
 
 const PAYLOAD_KINDS = ['verse', 'song', 'image', 'timer', 'poll', 'text', 'liveCapture', 'home', 'black', 'blank', 'clear'] as const
 
@@ -58,6 +59,9 @@ export function registerProjectionIpc(windows: WindowManager): void {
   // Styles de l'horloge, du minuteur pasteur et du compte à rebours : même mémorisation et rejeu.
   ipcMain.handle('projection:timerStyle', (_e, style: unknown) =>
     windows.setTimerStyle(timerStyle(style, 'Style des minuteurs')))
+  // Identité de l'église (nom, logo déjà résolu en media://m/<id>) : même mémorisation et rejeu.
+  ipcMain.handle('projection:churchBrand', (_e, brand: unknown) =>
+    windows.setChurchBrand(projectedChurchBrand(brand, 'Identité de l’église')))
   ipcMain.handle('projection:background', (_e, background: unknown) =>
     windows.setProjectionBackground(projectionBackground(background, 'Fond de projection')))
   ipcMain.handle('return:timer', (_e, timer: unknown) => windows.setReturnTimer(returnTimer(timer, 'Décompteur pasteur')))

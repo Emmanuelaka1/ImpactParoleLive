@@ -15,12 +15,13 @@ import { readStored, writeStored } from '@/lib/safeStorage'
 import { projectionBackgroundBus, returnBackgroundBus, setProjectionBackground, setReturnBackground } from '@/lib/outputBackgrounds'
 import { applyReferenceStyle } from '@/lib/referenceStyleBus'
 import { applyTimerStyle } from '@/lib/timerStyleBus'
+import { applyChurchBrand } from '@/lib/churchBrandBus'
 import type { AppSettingsView, DerouleItem, MediaItem, ProjectionBackground, VerseLine, ProjectionPayload } from '@shared/types'
 import { slideFromPayload, type Slide, type Stage, type SongNavigator } from './stage'
 import BibleScreen from './screens/BibleScreen'
 import { deferredScreen, ScreenBoundary } from './DeferredScreen'
 import OutputSelector from './OutputSelector'
-import { ProjectionMonitorFrame, ReturnPreview, SlideBox, slideContent } from './monitors'
+import { MonitorChurchBrand, ProjectionMonitorFrame, ReturnPreview, SlideBox, slideContent } from './monitors'
 import { NAV_WIDTH_EXPANDED_MIN, NAV_WIDTH_MAX, useNavLayout } from './useNavLayout'
 import { useFlash } from './useFlash'
 
@@ -224,6 +225,10 @@ export default function App(): JSX.Element {
       void applyReferenceStyle(s.referenceStyle).catch(reportOutputError)
       // Styles de l'horloge et des minuteurs enregistrés : de même (moniteurs, moteur, sorties).
       void applyTimerStyle(s.timerStyle).catch(reportOutputError)
+      // Identité de l'église enregistrée, logo résolu dans la médiathèque : moniteurs et sorties.
+      void api.media.list('Tous').catch((): MediaItem[] => [])
+        .then((media) => applyChurchBrand(s.churchBrand, media))
+        .catch(reportOutputError)
     }).catch((error: unknown) => {
       // Réglages illisibles : la régie garde ses valeurs par défaut et reste utilisable.
       console.error('[réglages]', error)
@@ -675,6 +680,8 @@ export default function App(): JSX.Element {
   // Référence biblique en miniature dans les moniteurs : seulement pour un verset, comme les sorties.
   const previewReference = previewPayload?.kind === 'verse' ? previewDisplay?.title : undefined
   const liveReference = livePayload?.kind === 'verse' ? live?.title : undefined
+  // Identité de l'église en miniature : mêmes écrans que la salle (rien tant que rien n'est préparé ou projeté).
+  const previewBrandScreen = previewDisplay ? previewPayload?.kind ?? (previewDisplay.media ? 'image' : 'text') : null
   const pastorReference = pastorPayload?.kind === 'verse' ? pastorLiveContent?.ref : undefined
   const verseLayoutClassFor = (slide: Slide | null | undefined): string =>
     slide?.verses?.length ? (verseLineBreak ? ' verse-lines' : ' verse-inline') : ''
@@ -961,7 +968,8 @@ export default function App(): JSX.Element {
           >
             <div className={`monitor-panel monitor-preview${previewDisplay ? ' has-signal' : ' is-idle'}`}>
               <div className="mh"><i className="ti ti-eye" /> {t('mon.preview')}</div>
-              <ProjectionMonitorFrame background={previewDisplay?.media ? undefined : projectionBg} className={`${verseLayoutClassFor(previewDisplay)}${emphMode ? ' emph' : ''}`} style={{ '--emph': emphColor } as React.CSSProperties}>
+              <ProjectionMonitorFrame background={previewDisplay?.media ? undefined : projectionBg} className={`${verseLayoutClassFor(previewDisplay)}${emphMode ? ' emph' : ''}`} style={{ '--emph': emphColor } as React.CSSProperties}
+                overlay={previewBrandScreen && <MonitorChurchBrand screen={previewBrandScreen} verse={!!previewReference} />}>
                 {previewDisplay ? <SlideBox slide={previewDisplay} reference={previewReference} emphasis={previewSongPage ? new Set(previewSongPage.emphasis ?? []) : emphasis} onToggle={emphMode ? toggleVisibleToken : undefined} /> : (<div className="sm">{t('mon.previewEmpty')}</div>)}
               </ProjectionMonitorFrame>
             </div>
@@ -972,6 +980,7 @@ export default function App(): JSX.Element {
                 background={liveAssemblyBackground(livePayload, live, projectionBg)}
                 className={`${verseLayoutClassFor(live)}${liveKind === 'black' ? ' black' : ''}`}
                 style={{ '--emph': live?.emphasisColor ?? EMPH_COLORS[0], ...(liveKind === 'black' ? { background: '#000' } : {}) } as React.CSSProperties}
+                overlay={liveKind && <MonitorChurchBrand screen={liveKind} verse={!!liveReference} />}
               >
                 {liveKind === 'black' || liveKind === 'home'
                   ? null

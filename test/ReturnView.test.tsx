@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi } from 'vitest'
 import { act, render } from '@testing-library/react'
-import type { ProjectionBackground, ProjectionPayload, ReferenceStyle, ReturnTimer, TimerDisplayStyle } from '@shared/types'
+import type { ProjectedChurchBrand, ProjectionBackground, ProjectionPayload, ReferenceStyle, ReturnTimer, TimerDisplayStyle } from '@shared/types'
 import { DEFAULT_TIMER_STYLE } from '@shared/timerStyle'
 
 const h = vi.hoisted(() => ({
@@ -10,7 +10,8 @@ const h = vi.hoisted(() => ({
   returnTimer: null as ((t: ReturnTimer) => void) | null,
   returnBackground: null as ((b: ProjectionBackground) => void) | null,
   referenceStyle: null as ((style: ReferenceStyle) => void) | null,
-  timerStyle: null as ((style: TimerDisplayStyle) => void) | null
+  timerStyle: null as ((style: TimerDisplayStyle) => void) | null,
+  churchBrand: null as ((brand: ProjectedChurchBrand) => void) | null
 }))
 
 vi.mock('@/lib/api', () => ({
@@ -19,7 +20,8 @@ vi.mock('@/lib/api', () => ({
       onUpdate: (cb: (p: ProjectionPayload) => void) => { h.projectionUpdate = cb; return () => {} },
       onTheme: () => () => {},
       onReferenceStyle: (cb: (style: ReferenceStyle) => void) => { h.referenceStyle = cb; return () => {} },
-      onTimerStyle: (cb: (style: TimerDisplayStyle) => void) => { h.timerStyle = cb; return () => {} }
+      onTimerStyle: (cb: (style: TimerDisplayStyle) => void) => { h.timerStyle = cb; return () => {} },
+      onChurchBrand: (cb: (brand: ProjectedChurchBrand) => void) => { h.churchBrand = cb; return () => {} }
     },
     returnScreen: {
       onContent: (cb: (p: ProjectionPayload | null) => void) => { h.returnContent = cb; return () => {} },
@@ -49,6 +51,16 @@ vi.mock('@/lib/api', () => ({
 import ReturnView from '@/return/ReturnView'
 
 describe('ReturnView', () => {
+  it('n’affiche jamais l’identité de l’église, même relayée par la régie', () => {
+    const { container } = render(<ReturnView />)
+    act(() => {
+      h.churchBrand?.({ name: 'Église de la Grâce', logoMediaId: 6, logoSrc: 'media://m/6', display: 'both', position: 'top-left', size: 'large', showOnHome: true })
+      h.projectionUpdate?.({ kind: 'verse', text: 'Car Dieu a tant aimé le monde', reference: 'Jean 3:16' })
+    })
+    expect(container.querySelector('.church-brand')).toBeNull()
+    expect(container).not.toHaveTextContent('Église de la Grâce')
+  })
+
   it('n’affiche pas de message d’attente quand aucun contenu pasteur n’est actif', () => {
     const { container } = render(<ReturnView />)
     expect(container.querySelector('.ridle')).toBeNull()

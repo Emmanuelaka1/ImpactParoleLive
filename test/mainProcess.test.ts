@@ -161,6 +161,8 @@ const PASTOR = display(3, 3840)
 const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0))
 /** Style de référence complet, tel que la régie le relaie. */
 const REFERENCE = { preset: 'capsule', position: 'bottom-right', size: 'large', version: 'text', transform: 'none', colors: 'custom', accent: '#e8607a', background: 0.4 }
+/** Identité de l'église telle que la régie la relaie (logo résolu en media://m/<id>). */
+const CHURCH_BRAND = { name: 'Église de la Grâce', logoMediaId: 6, logoSrc: 'media://m/6', display: 'both', position: 'bottom-right', size: 'medium', showOnHome: false }
 /** Styles de l'horloge, du minuteur pasteur et du compte à rebours, complets, tels que la régie les relaie. */
 const TIMER_STYLE = {
   clock: { preset: 'segments', format: 'hh:mm', hour12: true, size: 'large', colors: 'custom', accent: '#e8607a', background: 0.5 },
@@ -607,7 +609,7 @@ describe('processus principal : contrat IPC', () => {
     // Abonnements : seulement les canaux que le main pousse aux fenêtres.
     const listened = new Set(fake.ipcRenderer.on.mock.calls.map((args: unknown[]) => args[0] as string))
     expect([...listened].sort()).toEqual([
-      'bible:importStatus', 'projection:background', 'projection:control', 'projection:referenceStyle', 'projection:theme',
+      'bible:importStatus', 'projection:background', 'projection:churchBrand', 'projection:control', 'projection:referenceStyle', 'projection:theme',
       'projection:timerStyle', 'projection:update', 'return:background', 'return:content', 'return:timer'
     ])
   })
@@ -662,6 +664,18 @@ describe('processus principal : validation des arguments IPC', () => {
       channel: 'settings:save',
       args: [{ referenceStyle: { preset: 'capsule', position: 'top-left', size: 'medium', version: 'badge', transform: 'theme', colors: 'custom', accent: 'red' } }],
       message: 'Réglages, champ « referenceStyle », champ « accent » invalide : couleur #rrggbb attendue.',
+      untouched: (m) => m.db.saveSettings
+    },
+    {
+      channel: 'settings:save',
+      args: [{ churchBrand: { ...CHURCH_BRAND, logoMediaId: 'C:/logos/eglise.png' } }],
+      message: 'Réglages, champ « churchBrand », champ « logoMediaId » invalide : entier positif attendu.',
+      untouched: (m) => m.db.saveSettings
+    },
+    {
+      channel: 'settings:save',
+      args: [{ churchBrand: { ...CHURCH_BRAND, name: 'É'.repeat(81) } }],
+      message: 'Réglages, champ « churchBrand », champ « name » invalide : 80 caractères au plus.',
       untouched: (m) => m.db.saveSettings
     },
     { channel: 'deroule:save', args: [[], null], message: 'Identifiant du culte invalide : entier positif attendu.', untouched: (m) => m.db.saveDeroule },
@@ -725,6 +739,11 @@ describe('processus principal : validation des arguments IPC', () => {
     expect(() => invoke('return:background', 'noir')).toThrow('Fond pasteur invalide : objet attendu.')
     expect(() => invoke('projection:referenceStyle', { preset: 'néon' })).toThrow('Style de référence, champ « preset » invalide')
     expect(() => invoke('projection:referenceStyle', { ...REFERENCE, background: 2 })).toThrow('Style de référence, champ « background » invalide')
+    // Le logo n'atteint les sorties que servi par media:// : jamais un chemin disque ni une autre URL.
+    for (const logoSrc of ['C:/logos/eglise.png', 'file:///C:/logos/eglise.png', 'media://m/6/../../x', 'https://exemple.test/logo.png']) {
+      expect(() => invoke('projection:churchBrand', { ...CHURCH_BRAND, logoSrc }), logoSrc).toThrow('Identité de l’église, champ « logoSrc » invalide')
+    }
+    expect(() => invoke('projection:churchBrand', { ...CHURCH_BRAND, position: 'center' })).toThrow('Identité de l’église, champ « position » invalide')
     expect(() => invoke('projection:timerStyle', { ...TIMER_STYLE, clock: { ...TIMER_STYLE.clock, format: 'hh' } })).toThrow('Style des minuteurs, champ « clock », champ « format » invalide')
     expect(() => invoke('projection:timerStyle', { ...TIMER_STYLE, timer: { ...TIMER_STYLE.timer, progress: 'oui' } })).toThrow('Style des minuteurs, champ « timer », champ « progress » invalide : booléen attendu.')
     expect(() => invoke('return:timer', { text: '09:58', progress: 1.5 })).toThrow('Décompteur pasteur, champ « progress » invalide : nombre attendu.')
@@ -930,6 +949,25 @@ describe('processus principal : usage des fonds', () => {
 })
 
 describe('processus principal : relais vers les sorties', () => {
+  it('relays the church identity like the display styles, and replays it to a mirror or a reloaded output', async () => {
+    await boot({ projectionScreen: '2', returnScreen: '3' })
+    const projection = only('projection')
+    const pastor = only('return')
+    // Copie validée : un champ inconnu n'atteint pas les sorties.
+    invoke('projection:churchBrand', { ...CHURCH_BRAND, cheminDisque: 'C:/logos/eglise.png' })
+    expect(projection.webContents.send).toHaveBeenCalledWith('projection:churchBrand', CHURCH_BRAND)
+    const withoutLogo = { ...CHURCH_BRAND, logoMediaId: null }
+    delete (withoutLogo as { logoSrc?: string }).logoSrc
+    invoke('projection:churchBrand', withoutLogo)
+    invoke('screens:setMirror', [PRIMARY.id])
+    const mirror = pageWindows('projection').find((win) => win !== projection)!
+    for (const win of [projection, mirror, pastor]) {
+      win.webContents.send.mockClear()
+      win.webContents.emit('did-finish-load')
+      expect(win.webContents.send.mock.calls, win.webContents.url).toEqual([['projection:churchBrand', withoutLogo]])
+    }
+  })
+
   it('relays the clock and timer styles like the reference style, and replays both to an output that (re)loads', async () => {
     await boot({ projectionScreen: '2', returnScreen: '3' })
     const projection = only('projection')

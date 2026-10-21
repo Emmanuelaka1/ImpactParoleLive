@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, render, renderHook, waitFor } from '@testing-library/react'
-import type { AppSettingsView, MediaItem, ProjectionBackground, ReferenceStyle, ThemePayload, TimerDisplayStyle } from '@shared/types'
+import type { AppSettingsView, ChurchBrand, MediaItem, ProjectedChurchBrand, ProjectionBackground, ReferenceStyle, ThemePayload, TimerDisplayStyle } from '@shared/types'
 import Projection from '@/projection/Projection'
 import ReturnView from '@/return/ReturnView'
 import { setCustomThemes, THEMES } from '@/lib/theme'
 import { useOutputSettings } from '@/lib/useOutputSettings'
 import { DEFAULT_REFERENCE_STYLE } from '@shared/referenceStyle'
 import { DEFAULT_TIMER_STYLE } from '@shared/timerStyle'
+import { DEFAULT_CHURCH_BRAND } from '@shared/churchBrand'
 
 const h = vi.hoisted(() => ({
   settings: vi.fn<() => Promise<AppSettingsView>>(),
@@ -20,10 +21,13 @@ const h = vi.hoisted(() => ({
   replayReferenceStyle: null as ReferenceStyle | null,
   timerStyle: null as ((style: TimerDisplayStyle) => void) | null,
   replayTimerStyle: null as TimerDisplayStyle | null,
+  churchBrand: null as ((brand: ProjectedChurchBrand) => void) | null,
+  replayChurchBrand: null as ProjectedChurchBrand | null,
   unsubscribeBackground: vi.fn(),
   unsubscribeTheme: vi.fn(),
   unsubscribeReferenceStyle: vi.fn(),
-  unsubscribeTimerStyle: vi.fn()
+  unsubscribeTimerStyle: vi.fn(),
+  unsubscribeChurchBrand: vi.fn()
 }))
 vi.mock('@/lib/api', () => {
   const onBackground = (cb: (bg: ProjectionBackground) => void): (() => void) => {
@@ -49,6 +53,11 @@ vi.mock('@/lib/api', () => {
         h.timerStyle = cb
         if (h.replayTimerStyle) cb(h.replayTimerStyle)
         return h.unsubscribeTimerStyle
+      },
+      onChurchBrand: (cb: (brand: ProjectedChurchBrand) => void) => {
+        h.churchBrand = cb
+        if (h.replayChurchBrand) cb(h.replayChurchBrand)
+        return h.unsubscribeChurchBrand
       }
     },
     returnScreen: { onContent: () => () => {}, onTimer: () => () => {}, onBackground }
@@ -186,6 +195,7 @@ describe.each([
     expect(h.unsubscribeTheme).toHaveBeenCalledTimes(1)
     expect(h.unsubscribeReferenceStyle).toHaveBeenCalledTimes(1)
     expect(h.unsubscribeTimerStyle).toHaveBeenCalledTimes(1)
+    expect(h.unsubscribeChurchBrand).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -280,5 +290,58 @@ describe('styles de l’horloge et des minuteurs des sorties', () => {
     const replayed = renderHook(() => useOutputSettings('projection'))
     await act(async () => {})
     expect(replayed.result.current.timerStyle).toEqual(live)
+  })
+})
+
+describe('identité de l’église des sorties', () => {
+  const saved: ChurchBrand = { name: 'Église de la Grâce', logoMediaId: 6, display: 'both', position: 'top-left', size: 'large', showOnHome: true }
+  const logo = { id: 6, type: 'logo', src: 'media://m/6', title: 'Logo' } as MediaItem
+  const live: ProjectedChurchBrand = { ...saved, name: 'Église relayée', position: 'bottom-left', logoSrc: 'media://m/7', logoMediaId: 7 }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    h.replay = null
+    h.replayTheme = null
+    h.replayReferenceStyle = null
+    h.replayTimerStyle = null
+    h.replayChurchBrand = null
+    h.media.mockResolvedValue([logo])
+  })
+
+  it('starts empty, then reads the saved identity with its logo resolved in the media library', async () => {
+    h.settings.mockResolvedValue({ ...settings, churchBrand: { ...saved, name: '  Église de la Grâce  ' } })
+    const { result } = renderHook(() => useOutputSettings('projection'))
+    expect(result.current.churchBrand).toEqual(DEFAULT_CHURCH_BRAND)
+    await waitFor(() => expect(result.current.churchBrand).toEqual({ ...saved, logoSrc: 'media://m/6' }))
+  })
+
+  it('shows no logo for a missing media, and nothing for older settings without an identity', async () => {
+    h.settings.mockResolvedValue({ ...settings, churchBrand: { ...saved, logoMediaId: 99 } })
+    const { result } = renderHook(() => useOutputSettings('projection'))
+    await waitFor(() => expect(result.current.churchBrand.name).toBe('Église de la Grâce'))
+    expect(result.current.churchBrand.logoSrc).toBeUndefined()
+
+    h.settings.mockResolvedValue(settings)
+    h.media.mockRejectedValue(new Error('médiathèque indisponible'))
+    const older = renderHook(() => useOutputSettings('projection'))
+    await waitFor(() => expect(h.settings).toHaveBeenCalledTimes(2))
+    await act(async () => {})
+    expect(older.result.current.churchBrand).toEqual(DEFAULT_CHURCH_BRAND)
+  })
+
+  it('keeps the identity relayed live (or replayed by the main) over the saved one read later', async () => {
+    const pending = deferred<AppSettingsView>()
+    h.settings.mockReturnValueOnce(pending.promise)
+    const { result } = renderHook(() => useOutputSettings('projection'))
+    act(() => { h.churchBrand?.({ ...live, size: 'géant' } as unknown as ProjectedChurchBrand) })
+    expect(result.current.churchBrand).toEqual({ ...live, size: 'medium' })
+    await act(async () => { pending.resolve({ ...settings, churchBrand: saved }) })
+    expect(result.current.churchBrand.name).toBe('Église relayée')
+
+    h.replayChurchBrand = live
+    h.settings.mockResolvedValueOnce({ ...settings, churchBrand: saved })
+    const replayed = renderHook(() => useOutputSettings('projection'))
+    await act(async () => {})
+    expect(replayed.result.current.churchBrand).toEqual(live)
   })
 })

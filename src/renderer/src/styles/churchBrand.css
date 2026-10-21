@@ -1,0 +1,88 @@
+/*
+ * Identité de l'église (logo et/ou nom) — projection assemblée, miroirs, moniteurs de la régie,
+ * aperçu de l'écran Projection et des Paramètres. ChurchBrandMark pose data-brand-position (coin
+ * réellement occupé, référence biblique évitée) et data-brand-size.
+ * Chaque contexte ne fixe que --brand-fs (taille du nom), --brand-logo (hauteur du logo) et
+ * --brand-x / --brand-y (marges au bord). Couleur, police et ombre viennent du thème de
+ * projection (--p-color, --p-font, --p-shadow) : le nom reste lisible sur un fond clair comme sombre.
+ */
+
+/* ---------- socle commun ---------- */
+.church-brand {
+  position: absolute; z-index: 2;
+  display: flex; align-items: center; gap: .6em;
+  max-width: 44%; pointer-events: none;
+  font-family: var(--p-font, var(--font)); font-size: var(--brand-fs, 16px); line-height: 1.2;
+  color: var(--p-color, #ffffff); text-align: left;
+}
+.church-brand[data-brand-position$="left"] { left: var(--brand-x, 2vw); }
+.church-brand[data-brand-position$="right"] { right: var(--brand-x, 2vw); flex-direction: row-reverse; text-align: right; }
+.church-brand[data-brand-position^="top"] { top: var(--brand-y, 2.2vh); }
+.church-brand[data-brand-position^="bottom"] { bottom: var(--brand-y, 2.2vh); }
+.church-brand-logo {
+  display: block; flex: none; width: auto; height: var(--brand-logo, 7vh); max-width: calc(var(--brand-logo, 7vh) * 3);
+  object-fit: contain;
+  /* Halo discret : un logo sombre reste visible sur un fond sombre, et inversement. */
+  filter: drop-shadow(0 1px 4px rgba(0, 0, 0, .45));
+}
+.church-brand-name {
+  min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  font-weight: 600; letter-spacing: .02em;
+  /* Ombre du thème + contour serré : lisible sur une image claire. */
+  text-shadow: 0 0 2px rgba(0, 0, 0, .55), var(--p-shadow, 0 2px 18px rgba(0, 0, 0, .6));
+}
+
+/*
+ * Projection assemblée, miroirs et moniteurs : les variables sont posées sur l'écran (héritées par
+ * l'identité) pour que le texte ajusté lui laisse son bord. --brand-h : hauteur de l'identité (une
+ * ligne de nom, ou le logo s'il est affiché) ; --brand-reserve : distance au bord de l'écran que le
+ * texte ne franchit pas (marge, identité, écart).
+ */
+:is(.pscreen, .slidebox):has(> .church-brand) {
+  --brand-h: calc(var(--brand-fs) * 1.2);
+  --brand-reserve: calc(var(--brand-y) + var(--brand-h) + var(--brand-gap));
+}
+:is(.pscreen, .slidebox):has(> .church-brand > .church-brand-logo) { --brand-h: max(var(--brand-logo), calc(var(--brand-fs) * 1.2)); }
+
+/* ---------- Projection assemblée et miroirs ---------- */
+.pscreen:has(> .church-brand) { --brand-x: 2vw; --brand-y: 2.2vh; --brand-gap: 1.5vh; }
+/* Taille « petite » = l'ancien libellé « Église » (12–18 px). */
+.pscreen:has(> .church-brand[data-brand-size="small"]) { --brand-fs: clamp(12px, 1.2vw, 18px); --brand-logo: 5vh; }
+.pscreen:has(> .church-brand[data-brand-size="medium"]) { --brand-fs: clamp(14px, 1.55vw, 24px); --brand-logo: 7.5vh; }
+.pscreen:has(> .church-brand[data-brand-size="large"]) { --brand-fs: clamp(17px, 2.1vw, 32px); --brand-logo: 10.5vh; }
+/* Texte ajusté (verset, chant, texte libre) : il s'arrête avant le bord occupé par l'identité. Son
+   cadre (94vh, centré) commence à 3vh du bord de l'écran ; celui du bandeau occupe tout l'écran. */
+.pscreen:has(> .church-brand[data-brand-position^="top"]) > .pc.text-fit { padding-top: max(4vh, calc(var(--brand-reserve) - 3vh)); }
+.pscreen:has(> .church-brand[data-brand-position^="bottom"]) > .pc.text-fit { padding-bottom: max(4vh, calc(var(--brand-reserve) - 3vh)); }
+.pscreen:has(> .church-brand[data-brand-position^="top"]) > .pc.verse-content[data-ref-style="bandeau"] { padding-top: max(4vh, var(--brand-reserve)); }
+
+/* ---------- Moniteurs de la régie (Aperçu / En direct) : même place, en miniature ---------- */
+/* --brand-pad : rembourrage du cadre, déjà laissé libre au bord du texte. */
+.slidebox:has(> .church-brand) { --brand-x: 9px; --brand-y: 7px; --brand-gap: 3px; --brand-pad: 22px; }
+.slidebox:has(> .church-brand[data-brand-size="small"]) { --brand-fs: 8px; --brand-logo: 14px; }
+.slidebox:has(> .church-brand[data-brand-size="medium"]) { --brand-fs: 9.5px; --brand-logo: 19px; }
+.slidebox:has(> .church-brand[data-brand-size="large"]) { --brand-fs: 11.5px; --brand-logo: 26px; }
+/* Comme en salle, le texte ajusté (useAutoFitFont déduit ce rembourrage) laisse son bord à l'identité. */
+.slidebox:has(> .church-brand[data-brand-position^="top"]) > .slidebox-main { padding-top: max(0px, calc(var(--brand-reserve) - var(--brand-pad))); }
+.slidebox:has(> .church-brand[data-brand-position^="bottom"]) > .slidebox-main { padding-bottom: max(0px, calc(var(--brand-reserve) - var(--brand-pad))); }
+/* Dock compact (sous les écrans de contenu) : cadre moins rembourré. */
+.content-preview-grid > .monitor-dock .slidebox:has(> .church-brand) { --brand-pad: 12px; }
+/* Fenêtre basse : les cellules du dock n'ont plus que ≈ 85 px (1024 × 768). Comme la référence,
+   l'identité y reste à sa place mais en petit (taille réglée ignorée), au plus près du bord. */
+@media (max-height: 820px) {
+  .content-preview-grid > .monitor-dock .slidebox:has(> .church-brand) {
+    --brand-x: 6px; --brand-y: 4px; --brand-gap: 2px; --brand-fs: 7px; --brand-logo: 12px;
+  }
+}
+
+/* ---------- Aperçu de l'écran Projection ---------- */
+.pslide .church-brand { --brand-x: 18px; --brand-y: 14px; }
+.pslide .church-brand[data-brand-size="small"] { --brand-fs: 11px; --brand-logo: 20px; }
+.pslide .church-brand[data-brand-size="medium"] { --brand-fs: 12.5px; --brand-logo: 28px; }
+.pslide .church-brand[data-brand-size="large"] { --brand-fs: 15px; --brand-logo: 38px; }
+
+/* ---------- Aperçu des Paramètres (écran 16:9 en unités de conteneur) ---------- */
+.refstyle-screen .church-brand { --brand-x: 2cqw; --brand-y: 1.3cqw; }
+.refstyle-screen .church-brand[data-brand-size="small"] { --brand-fs: max(7px, 1.25cqw); --brand-logo: 2.8cqw; }
+.refstyle-screen .church-brand[data-brand-size="medium"] { --brand-fs: max(8px, 1.6cqw); --brand-logo: 4.2cqw; }
+.refstyle-screen .church-brand[data-brand-size="large"] { --brand-fs: max(9px, 2.1cqw); --brand-logo: 5.9cqw; }

@@ -472,6 +472,11 @@ export interface AppSettingsView {
    * Toujours renseigné à la lecture (main et maquette, normalisé) ; facultatif comme referenceStyle.
    */
   timerStyle?: TimerDisplayStyle
+  /**
+   * Identité de l'église (nom, logo, place) sur la projection assemblée. Toujours renseignée à la
+   * lecture (main et maquette, normalisée) ; facultative comme referenceStyle.
+   */
+  churchBrand?: ChurchBrand
 }
 
 /** Modèle visuel de l'horloge et du minuteur pasteur (panneau actuel, capsule « verre », afficheur à segments…). */
@@ -558,6 +563,34 @@ export interface ReferenceStyle {
   accent?: string
   /** Opacité du fond du style (0–1) ; absente : opacité propre au style. */
   background?: number
+}
+
+/** Identité de l'église sur la projection : logo et nom, nom seul, logo seul, ou rien. */
+export type ChurchBrandDisplayMode = 'both' | 'name' | 'logo' | 'hidden'
+/** Coin de la projection assemblée où se pose l'identité de l'église. */
+export type ChurchBrandPosition = 'bottom-right' | 'bottom-left' | 'top-right' | 'top-left'
+export type ChurchBrandSize = 'small' | 'medium' | 'large'
+
+/** Identité de l'église (Paramètres › Identité de l'église), enregistrée dans les réglages. */
+export interface ChurchBrand {
+  /** Nom affiché sur une ligne (espaces rognés, 80 caractères au plus) ; vide : pas de nom. */
+  name: string
+  /** Logo choisi dans la médiathèque (image ou logo) ; null : pas de logo. */
+  logoMediaId: number | null
+  display: ChurchBrandDisplayMode
+  position: ChurchBrandPosition
+  size: ChurchBrandSize
+  /** Aussi sur l'écran d'accueil (H), qui reste sinon sans texte. */
+  showOnHome: boolean
+}
+
+/**
+ * Identité relayée aux sorties : leur preload restreint ne lit pas la médiathèque à chaque
+ * relais, la régie leur transmet donc la source affichable déjà résolue (`media://m/<id>`),
+ * jamais un chemin disque. Absente : logo introuvable ou non choisi.
+ */
+export interface ProjectedChurchBrand extends ChurchBrand {
+  logoSrc?: string
 }
 
 /** Jeu de variables CSS d'un thème (`--bg`, `--accent`, `--p-color`…), appliqué sur :root. */

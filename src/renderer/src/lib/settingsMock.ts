@@ -2,6 +2,7 @@ import type { AppSettingsView, CustomTheme, MediaItem } from '@shared/types'
 import { themeAfterCustomThemes } from '@shared/customThemeSettings'
 import { normalizeReferenceStyle } from '@shared/referenceStyle'
 import { normalizeTimerStyle } from '@shared/timerStyle'
+import { normalizeChurchBrand } from '@shared/churchBrand'
 
 type Storage = { getItem: (key: string) => string | null; setItem: (key: string, value: string) => void }
 
@@ -11,6 +12,8 @@ export const MOCK_CUSTOM_THEMES_KEY = 'ipl.settings.customThemes.v1'
 export const MOCK_REFERENCE_STYLE_KEY = 'ipl.settings.referenceStyle.v1'
 /** Styles de l'horloge et des minuteurs du mode navigateur : relus de même par les onglets de sortie. */
 export const MOCK_TIMER_STYLE_KEY = 'ipl.settings.timerStyle.v1'
+/** Identité de l'église du mode navigateur : relue de même par les onglets de sortie. */
+export const MOCK_CHURCH_BRAND_KEY = 'ipl.settings.churchBrand.v1'
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -73,8 +76,8 @@ export interface MockSettings {
 /**
  * Réglages du mode navigateur, même contrat que SQLite : `customThemes` remplace la liste
  * seulement s'il est fourni, et un thème de l'utilisateur absent de la liste (retiré, ou
- * demandé sans y figurer) revient au thème par défaut. `referenceStyle` et `timerStyle` sont toujours
- * renseignés, normalisés, et mémorisés dans le navigateur pour les onglets de sortie.
+ * demandé sans y figurer) revient au thème par défaut. `referenceStyle`, `timerStyle` et `churchBrand`
+ * sont toujours renseignés, normalisés, et mémorisés dans le navigateur pour les onglets de sortie.
  * L'objet `settings` est modifié sur place (les lectures renvoient toujours le même objet).
  */
 export function createMockSettings(settings: AppSettingsView, storage?: Storage): MockSettings {
@@ -83,10 +86,11 @@ export function createMockSettings(settings: AppSettingsView, storage?: Storage)
   settings.theme = themeAfterCustomThemes(settings.theme, themes)
   settings.referenceStyle = readStoredStyle(storage, MOCK_REFERENCE_STYLE_KEY, settings.referenceStyle, normalizeReferenceStyle)
   settings.timerStyle = readStoredStyle(storage, MOCK_TIMER_STYLE_KEY, settings.timerStyle, normalizeTimerStyle)
+  settings.churchBrand = readStoredStyle(storage, MOCK_CHURCH_BRAND_KEY, settings.churchBrand, normalizeChurchBrand)
   return {
     get: async () => settings,
     save: async (patch) => {
-      const { customThemes, referenceStyle, timerStyle, ...rest } = patch
+      const { customThemes, referenceStyle, timerStyle, churchBrand, ...rest } = patch
       Object.assign(settings, rest)
       if (referenceStyle !== undefined) {
         settings.referenceStyle = normalizeReferenceStyle(referenceStyle)
@@ -95,6 +99,10 @@ export function createMockSettings(settings: AppSettingsView, storage?: Storage)
       if (timerStyle !== undefined) {
         settings.timerStyle = normalizeTimerStyle(timerStyle)
         storeStyle(storage, MOCK_TIMER_STYLE_KEY, settings.timerStyle)
+      }
+      if (churchBrand !== undefined) {
+        settings.churchBrand = normalizeChurchBrand(churchBrand)
+        storeStyle(storage, MOCK_CHURCH_BRAND_KEY, settings.churchBrand)
       }
       if (customThemes !== undefined) {
         themes = cleanThemes(customThemes)

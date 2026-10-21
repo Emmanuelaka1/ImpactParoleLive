@@ -8,6 +8,9 @@ import { BackgroundLayer, TimerOrClock, VerseRows } from '@/components/OutputLay
 import { VerseReference } from '@/components/VerseReference'
 import { useReferenceStyle } from '@/lib/referenceStyleBus'
 import { useTimerStyle } from '@/lib/timerStyleBus'
+import { useChurchBrand } from '@/lib/churchBrandBus'
+import { ChurchBrandMark } from '@/components/ChurchBrandMark'
+import type { ChurchBrandScreen } from '@shared/churchBrand'
 import type { Slide } from './stage'
 
 /**
@@ -72,8 +75,11 @@ function useAutoFitFont<T extends HTMLElement>(active: boolean, watchKey: string
       const el = ref.current
       if (!el) return
       const box = el.closest<HTMLElement>('.slidebox-main, .rprev-main') ?? el.parentElement
-      // La référence en miniature, posée dans le flux à côté du texte, lui retire sa hauteur.
-      const availableHeight = Math.max(0, (box?.clientHeight ?? el.clientHeight) - siblingsHeight(el, box) - 2)
+      // La référence en miniature, posée dans le flux à côté du texte, lui retire sa hauteur ; le
+      // rembourrage de la cellule, la place réservée à l'identité de l'église (styles/churchBrand.css).
+      const boxStyle = box ? getComputedStyle(box) : null
+      const reserved = boxStyle ? (Number.parseFloat(boxStyle.paddingTop) || 0) + (Number.parseFloat(boxStyle.paddingBottom) || 0) : 0
+      const availableHeight = Math.max(0, (box?.clientHeight ?? el.clientHeight) - reserved - siblingsHeight(el, box) - 2)
       const availableWidth = Math.max(0, (box?.clientWidth ?? el.clientWidth) - 2)
       if (!availableHeight || !availableWidth) return
 
@@ -147,22 +153,36 @@ export function SlideBox({ slide, emphasis, onToggle, reference }: { slide: Slid
   return miniReference ? <>{text}{miniReference}</> : text
 }
 
+/**
+ * Identité de l'église en miniature dans un moniteur assemblée, aux mêmes règles que la projection :
+ * écran affiché (`screen`), coin évitant la référence d'un verset (`verse`).
+ */
+export function MonitorChurchBrand({ screen, verse = false }: { screen: ChurchBrandScreen; verse?: boolean }): JSX.Element | null {
+  const brand = useChurchBrand()
+  const referenceStyle = useReferenceStyle()
+  return <ChurchBrandMark brand={brand} screen={screen} reference={verse ? referenceStyle : null} />
+}
+
 /** Cadre 16:9 d'un moniteur assemblée : fond de projection (image/vidéo + voile) sous le contenu. */
 export function ProjectionMonitorFrame({
   background,
   children,
   className = '',
-  style
+  style,
+  overlay
 }: {
   background?: ProjectionBackground
   children: React.ReactNode
   className?: string
   style?: React.CSSProperties
+  /** Posé dans un coin du cadre, hors de la cellule ajustée du contenu (identité de l'église). */
+  overlay?: React.ReactNode
 }): JSX.Element {
   return (
     <div className={`slidebox${className}`} style={style}>
       <BackgroundLayer bg={background} className="slidebox-bg" scrimClassName="slidebox-scrim" />
       <div className="slidebox-main">{children}</div>
+      {overlay}
     </div>
   )
 }

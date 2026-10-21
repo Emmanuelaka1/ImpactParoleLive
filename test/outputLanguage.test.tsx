@@ -18,7 +18,8 @@ vi.mock('@/lib/api', () => ({
       onBackground: () => () => {},
       onTheme: (cb: (theme: ThemePayload) => void) => { h.theme = cb; return () => {} },
       onReferenceStyle: () => () => {},
-      onTimerStyle: () => () => {}
+      onTimerStyle: () => () => {},
+      onChurchBrand: () => () => {}
     },
     returnScreen: { onBackground: () => () => {} }
   }

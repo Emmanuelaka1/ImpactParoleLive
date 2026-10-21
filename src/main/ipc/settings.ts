@@ -5,6 +5,7 @@ import { anyNumber, boolean, finite, list, nullable, object, optional, text } fr
 import { customThemes } from './themeValidation'
 import { referenceStyle } from './referenceStyleValidation'
 import { timerStyle } from './timerStyleValidation'
+import { churchBrand } from './churchBrandValidation'
 
 const backgroundId = optional(nullable(finite()))
 /** Voile : saveSettings le borne entre 0 et 1 (une valeur non finie retombe sur la valeur par défaut). */
@@ -37,7 +38,9 @@ export const settingsPatch = object<Partial<AppSettingsView>>({
   // Style de la référence biblique : complet et validé (énumérations, #rrggbb, opacité 0–1).
   referenceStyle: optional(referenceStyle),
   // Styles de l'horloge, du minuteur pasteur et du compte à rebours : complets et validés.
-  timerStyle: optional(timerStyle)
+  timerStyle: optional(timerStyle),
+  // Identité de l'église : complète et validée (énumérations, nom borné, identifiant du logo).
+  churchBrand: optional(churchBrand)
 })
 
 export function registerSettingsIpc(): void {

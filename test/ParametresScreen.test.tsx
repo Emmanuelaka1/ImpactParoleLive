@@ -6,7 +6,7 @@ import type { AppSettingsView } from '@shared/types'
 const mocks = vi.hoisted(() => ({
   get: vi.fn(), save: vi.fn(), versions: vi.fn(), screens: vi.fn(), media: vi.fn(), mostUsed: vi.fn(),
   setProjection: vi.fn(), setReturn: vi.fn(), importBible: vi.fn(), backup: vi.fn(), restore: vi.fn(),
-  setReferenceStyle: vi.fn(), setTimerStyle: vi.fn()
+  setReferenceStyle: vi.fn(), setTimerStyle: vi.fn(), setChurchBrand: vi.fn()
 }))
 vi.mock('@/lib/api', () => ({
   api: {
@@ -15,7 +15,7 @@ vi.mock('@/lib/api', () => ({
     screens: { list: mocks.screens, setProjection: mocks.setProjection, setReturn: mocks.setReturn },
     media: { list: mocks.media, mostUsedBackground: mocks.mostUsed },
     backup: { create: mocks.backup, restore: mocks.restore },
-    projection: { setReferenceStyle: mocks.setReferenceStyle, setTimerStyle: mocks.setTimerStyle }
+    projection: { setReferenceStyle: mocks.setReferenceStyle, setTimerStyle: mocks.setTimerStyle, setChurchBrand: mocks.setChurchBrand }
   }
 }))
 import ParametresScreen from '@/operator/screens/ParametresScreen'
@@ -51,6 +51,7 @@ describe('ParametresScreen', () => {
     mocks.setReturn.mockResolvedValue(undefined)
     mocks.setReferenceStyle.mockResolvedValue(undefined)
     mocks.setTimerStyle.mockResolvedValue(undefined)
+    mocks.setChurchBrand.mockResolvedValue(undefined)
   })
 
   it('affiche un échec de chargement et permet une nouvelle tentative', async () => {
@@ -337,6 +338,28 @@ describe('ParametresScreen', () => {
     await waitFor(() => expect(mocks.save).toHaveBeenLastCalledWith({}))
     // L'enregistrement global renvoie l'ancien style : la section garde le sien.
     expect(within(section).getByRole('radio', { name: /Capsule/ })).toHaveAttribute('aria-checked', 'true')
+  })
+
+  it('montre la section Identité de l’église avant la référence, avec les logos de la médiathèque, enregistrée seule', async () => {
+    const brand = { name: 'Église de la Grâce', logoMediaId: null, display: 'both', position: 'bottom-right', size: 'medium', showOnHome: false } as const
+    mocks.get.mockResolvedValue({ ...settings, churchBrand: brand })
+    mocks.media.mockResolvedValue([
+      { id: 4, type: 'video', title: 'Boucle', category: 'Fonds', color: '#000', src: 'media://m/4' },
+      { id: 6, type: 'logo', title: 'Logo église', category: 'Logos', color: '#000', src: 'media://m/6' }
+    ])
+    render(<ParametresScreen />)
+    const save = await screen.findByRole('button', { name: 'Enregistrer les paramètres' })
+    const section = screen.getByRole('region', { name: 'Identité de l’église' })
+    expect(section.nextElementSibling).toBe(screen.getByRole('region', { name: 'Référence biblique' }))
+    expect(within(section).getByRole('textbox', { name: /Nom de l’église/ })).toHaveValue('Église de la Grâce')
+    const logos = within(section).getByRole('radiogroup', { name: 'Logo' })
+    expect(within(logos).getAllByRole('radio').map((tile) => tile.textContent)).toEqual(['Aucun logo', 'Logo église'])
+    fireEvent.click(within(logos).getByRole('radio', { name: 'Logo église' }))
+    await waitFor(() => expect(mocks.save).toHaveBeenCalledWith({ churchBrand: { ...brand, logoMediaId: 6 } }))
+    expect(mocks.setChurchBrand).toHaveBeenCalledWith({ ...brand, logoMediaId: 6, logoSrc: 'media://m/6' })
+    fireEvent.click(save)
+    await waitFor(() => expect(mocks.save).toHaveBeenLastCalledWith({}))
+    expect(within(logos).getByRole('radio', { name: 'Logo église' })).toHaveAttribute('aria-checked', 'true')
   })
 
   it('montre la section Horloge et minuteurs à côté de la référence, enregistrée seule elle aussi', async () => {

@@ -3,7 +3,7 @@ import { join } from 'path'
 import { createBackgroundUsageTracker } from './backgroundUsage'
 import { recordBackgroundUse } from './db'
 import { OUTPUT_WINDOW_ARGUMENT } from '../shared/api'
-import type { AppSettingsView, DisplayInfo, ProjectionBackground, ProjectionPayload, ReferenceStyle, ReturnTimer, TimerDisplayStyle } from '../shared/types'
+import type { AppSettingsView, DisplayInfo, ProjectedChurchBrand, ProjectionBackground, ProjectionPayload, ReferenceStyle, ReturnTimer, TimerDisplayStyle } from '../shared/types'
 
 type Page = 'index' | 'projection' | 'return'
 
@@ -41,6 +41,8 @@ export interface WindowManager {
   setReferenceStyle(style: ReferenceStyle): void
   /** Styles de l'horloge, du minuteur pasteur et du compte à rebours : comme le style de la référence. */
   setTimerStyle(style: TimerDisplayStyle): void
+  /** Identité de l'église (logo déjà résolu par la régie) : comme le style de la référence. */
+  setChurchBrand(brand: ProjectedChurchBrand): void
 }
 
 // Le preload compilé ne requiert que 'electron' (contextBridge + ipcRenderer) : le
@@ -126,7 +128,7 @@ export function createWindowManager(options: WindowManagerOptions): WindowManage
   // Un envoi dédié reste prioritaire jusqu'à la prochaine projection assemblée.
   let lastReturnContent: ProjectionPayload | null | undefined
   let lastReturnBackground: ProjectionBackground | null = null
-  // Styles d'affichage (référence biblique, horloge et minuteurs) : dernier relais de la régie par
+  // Styles d'affichage (référence biblique, horloge et minuteurs, identité de l'église) : dernier relais de la régie par
   // canal, rejoué aux sorties qui (re)chargent ; avant le premier relais, elles lisent les réglages.
   const displayStyles = new Map<string, unknown>()
 
@@ -425,6 +427,10 @@ export function createWindowManager(options: WindowManagerOptions): WindowManage
     // Horloge et minuteur pasteur (écran de retour), compte à rebours projeté (projection, miroirs).
     setTimerStyle(style) {
       setDisplayStyle('projection:timerStyle', style)
+    },
+    // Identité de l'église : projection et miroirs l'affichent, l'écran pasteur l'ignore.
+    setChurchBrand(brand) {
+      setDisplayStyle('projection:churchBrand', brand)
     }
   }
 }

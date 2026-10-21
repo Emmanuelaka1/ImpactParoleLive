@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
-import type { ProjectionBackground, ReferenceStyle, TimerDisplayStyle } from '@shared/types'
+import type { ProjectedChurchBrand, ProjectionBackground, ReferenceStyle, TimerDisplayStyle } from '@shared/types'
 import { normalizeReferenceStyle } from '@shared/referenceStyle'
 import { normalizeTimerStyle } from '@shared/timerStyle'
+import { normalizeProjectedChurchBrand, projectChurchBrand } from '@shared/churchBrand'
 import { api } from './api'
 import { backgroundFromSettings } from './backgrounds'
 import { toLang, type Lang } from './i18n'
@@ -16,12 +17,15 @@ export function useOutputSettings(target: 'projection' | 'return'): {
   referenceStyle: ReferenceStyle
   /** Styles de l'horloge, du minuteur pasteur et du compte à rebours : même règle. */
   timerStyle: TimerDisplayStyle
+  /** Identité de l'église (logo résolu) : relais de la régie, sinon réglages et médiathèque relus. */
+  churchBrand: ProjectedChurchBrand
 } {
   const [bg, setBg] = useState<ProjectionBackground>({ scrim: 0.45 })
   const [verseLineBreak, setVerseLineBreak] = useState(false)
   const [lang, setLang] = useState<Lang>('fr')
   const [referenceStyle, setReferenceStyle] = useState<ReferenceStyle>(() => normalizeReferenceStyle(null))
   const [timerStyle, setTimerStyle] = useState<TimerDisplayStyle>(() => normalizeTimerStyle(null))
+  const [churchBrand, setChurchBrand] = useState<ProjectedChurchBrand>(() => normalizeProjectedChurchBrand(null))
 
   useEffect(() => {
     let active = true
@@ -29,6 +33,7 @@ export function useOutputSettings(target: 'projection' | 'return'): {
     let receivedTheme = false
     let receivedReferenceStyle = false
     let receivedTimerStyle = false
+    let receivedChurchBrand = false
     // Seule la dernière lecture de la langue compte (lecture initiale ou relecture après un thème).
     let langRequest = 0
     const refreshLang = (): void => {
@@ -62,6 +67,11 @@ export function useOutputSettings(target: 'projection' | 'return'): {
       receivedTimerStyle = true
       setTimerStyle(normalizeTimerStyle(next))
     })
+    // Identité de l'église relayée par la régie (logo déjà résolu) : prime de même.
+    const unsubscribeChurchBrand = api.projection.onChurchBrand((next) => {
+      receivedChurchBrand = true
+      setChurchBrand(normalizeProjectedChurchBrand(next))
+    })
     // Une erreur de bibliothèque ne doit pas empêcher le thème de s'initialiser.
     const media = api.media.list('Tous').catch(() => [])
     const initialRequest = ++langRequest
@@ -76,6 +86,8 @@ export function useOutputSettings(target: 'projection' | 'return'): {
       if (!receivedTimerStyle) setTimerStyle(normalizeTimerStyle(settings.timerStyle))
       const items = await media
       if (active && !receivedBackground) setBg(backgroundFromSettings(settings, items, target))
+      // Logo résolu dans la médiathèque relue : un média supprimé ou introuvable ne donne pas de logo.
+      if (active && !receivedChurchBrand) setChurchBrand(projectChurchBrand(settings.churchBrand, items))
     }).catch(() => {
       // Conserver le fond neutre ou les dernières valeurs live ; les abonnements restent actifs.
     })
@@ -85,8 +97,9 @@ export function useOutputSettings(target: 'projection' | 'return'): {
       unsubscribeTheme()
       unsubscribeReferenceStyle()
       unsubscribeTimerStyle()
+      unsubscribeChurchBrand()
     }
   }, [target])
 
-  return { bg, verseLineBreak, lang, referenceStyle, timerStyle }
+  return { bg, verseLineBreak, lang, referenceStyle, timerStyle, churchBrand }
 }

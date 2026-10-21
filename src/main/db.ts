@@ -44,6 +44,7 @@ import { BIBLE_VERSION_CATALOG } from '../shared/bibleCatalog'
 import { themeAfterCustomThemes } from '../shared/customThemeSettings'
 import { normalizeReferenceStyle } from '../shared/referenceStyle'
 import { normalizeTimerStyle } from '../shared/timerStyle'
+import { normalizeChurchBrand } from '../shared/churchBrand'
 import { customTheme } from './ipc/themeValidation'
 import {
   DEFAULT_BACKGROUND_ASSETS,
@@ -180,6 +181,8 @@ function migrate(): void {
   if (!aset.some((c) => c.name === 'reference_style')) db.exec('ALTER TABLE app_settings ADD COLUMN reference_style TEXT')
   // Styles de l'horloge et des minuteurs (JSON) : AppSettingsView.timerStyle ; NULL = styles par défaut.
   if (!aset.some((c) => c.name === 'timer_style')) db.exec('ALTER TABLE app_settings ADD COLUMN timer_style TEXT')
+  // Identité de l'église (JSON) : AppSettingsView.churchBrand ; NULL = rien d'affiché.
+  if (!aset.some((c) => c.name === 'church_brand')) db.exec('ALTER TABLE app_settings ADD COLUMN church_brand TEXT')
   // Recueils de chants (ajoutés après coup → bases antérieures)
   db.exec(`
     CREATE TABLE IF NOT EXISTS song_collections (
@@ -451,7 +454,7 @@ function sanitizeCustomThemes(value: unknown): CustomTheme[] {
 }
 
 /**
- * Colonne de style d'affichage (reference_style, timer_style) → style complet ; JSON absent,
+ * Colonne de style d'affichage (reference_style, timer_style, church_brand) → style complet ; JSON absent,
  * illisible ou d'un autre format : style par défaut.
  */
 function parseStoredStyle<T>(value: string | null | undefined, normalize: (input: unknown) => T): T {
@@ -888,6 +891,13 @@ export function removeMedia(id: number): boolean {
               updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
         WHERE id = 1`
     ).run(id, id, id, id)
+    // Logo de l'église : sans AUTOINCREMENT, SQLite réattribue cet id au prochain média importé,
+    // qui deviendrait le logo sans qu'on l'ait choisi.
+    const brandRow = db.prepare('SELECT church_brand AS json FROM app_settings WHERE id = 1').get() as { json: string | null } | undefined
+    const brand = parseStoredStyle(brandRow?.json, normalizeChurchBrand)
+    if (brand.logoMediaId === id) {
+      db.prepare('UPDATE app_settings SET church_brand = ? WHERE id = 1').run(JSON.stringify({ ...brand, logoMediaId: null }))
+    }
     db.prepare('DELETE FROM media_files WHERE id = ?').run(id)
   })
   return true
@@ -1251,7 +1261,7 @@ export function getSettingsView(): AppSettingsView {
                a.default_return_background_id, a.default_return_scrim,
                a.default_return_home_background_id, a.default_return_home_scrim,
                a.projection_display_id, a.return_display_id, a.visible_bible_version_codes,
-               a.verse_line_break, a.custom_themes, a.reference_style, a.timer_style,
+               a.verse_line_break, a.custom_themes, a.reference_style, a.timer_style, a.church_brand,
                v.code AS version
        FROM app_settings a LEFT JOIN bible_versions v ON v.id = a.default_bible_version_id
        WHERE a.id = 1`
@@ -1277,6 +1287,7 @@ export function getSettingsView(): AppSettingsView {
         custom_themes: string | null
         reference_style: string | null
         timer_style: string | null
+        church_brand: string | null
         version: string | null
       }
     | undefined
@@ -1302,7 +1313,8 @@ export function getSettingsView(): AppSettingsView {
     mediaFolder: s?.media_folder_path ?? '…/ImpactParoleLive/medias',
     customThemes,
     referenceStyle: parseStoredStyle(s?.reference_style, normalizeReferenceStyle),
-    timerStyle: parseStoredStyle(s?.timer_style, normalizeTimerStyle)
+    timerStyle: parseStoredStyle(s?.timer_style, normalizeTimerStyle),
+    churchBrand: parseStoredStyle(s?.church_brand, normalizeChurchBrand)
   }
 }
 
@@ -1439,8 +1451,10 @@ export function saveSettings(patch: Partial<AppSettingsView>): AppSettingsView {
   const referenceStyle = patch.referenceStyle !== undefined ? JSON.stringify(normalizeReferenceStyle(patch.referenceStyle)) : null
   // Styles de l'horloge et des minuteurs : même règle.
   const timerStyle = patch.timerStyle !== undefined ? JSON.stringify(normalizeTimerStyle(patch.timerStyle)) : null
+  // Identité de l'église : même règle (le logo reste désigné par l'identifiant de son média).
+  const churchBrand = patch.churchBrand !== undefined ? JSON.stringify(normalizeChurchBrand(patch.churchBrand)) : null
   db.prepare(
-    "UPDATE app_settings SET app_language=?, default_bible_language=?, default_bible_version_id=COALESCE(?, default_bible_version_id), media_folder_path=?, active_theme=?, default_projection_background_id=?, default_projection_scrim=?, default_home_background_id=?, default_home_scrim=?, default_return_background_id=?, default_return_scrim=?, default_return_home_background_id=?, default_return_home_scrim=?, projection_display_id=?, return_display_id=?, visible_bible_version_codes=?, verse_line_break=?, custom_themes=COALESCE(?, custom_themes), reference_style=COALESCE(?, reference_style), timer_style=COALESCE(?, timer_style), updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=1"
+    "UPDATE app_settings SET app_language=?, default_bible_language=?, default_bible_version_id=COALESCE(?, default_bible_version_id), media_folder_path=?, active_theme=?, default_projection_background_id=?, default_projection_scrim=?, default_home_background_id=?, default_home_scrim=?, default_return_background_id=?, default_return_scrim=?, default_return_home_background_id=?, default_return_home_scrim=?, projection_display_id=?, return_display_id=?, visible_bible_version_codes=?, verse_line_break=?, custom_themes=COALESCE(?, custom_themes), reference_style=COALESCE(?, reference_style), timer_style=COALESCE(?, timer_style), church_brand=COALESCE(?, church_brand), updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=1"
   ).run(
     lang(next.appLanguage),
     lang(next.bibleLanguage),
@@ -1461,7 +1475,8 @@ export function saveSettings(patch: Partial<AppSettingsView>): AppSettingsView {
     next.verseLineBreak ? 1 : 0,
     customThemes ? JSON.stringify(customThemes) : null,
     referenceStyle,
-    timerStyle
+    timerStyle,
+    churchBrand
   )
   return getSettingsView()
 }

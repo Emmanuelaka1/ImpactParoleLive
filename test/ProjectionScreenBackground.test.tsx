@@ -51,6 +51,8 @@ vi.mock('@/lib/api', () => ({
 }))
 
 import ProjectionScreen from '@/operator/screens/ProjectionScreen'
+import { publishChurchBrand } from '@/lib/churchBrandBus'
+import { DEFAULT_CHURCH_BRAND } from '@shared/churchBrand'
 
 const stage: Stage = {
   preview: vi.fn(),
@@ -305,5 +307,27 @@ describe('ProjectionScreen - fonds par ecran', () => {
     expect(screen.getByRole('group', { name: 'Fonds par défaut' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Pasteur' }))
     expect(screen.getByRole('button', { name: 'Pasteur' })).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('montre l’identité de l’église dans l’aperçu de la projection assemblée, jamais pour le pasteur ni l’accueil', async () => {
+    act(() => {
+      publishChurchBrand({ name: 'Église de la Grâce', logoMediaId: 1, display: 'both', position: 'top-left', size: 'small', showOnHome: true }, h.media as never)
+    })
+    try {
+      const verse: ProjectionPayload = { kind: 'verse', text: 'Car Dieu a tant aimé le monde', reference: 'Jean 3:16' }
+      const { container } = render(<ProjectionScreen stage={stage} live={{ title: 'Jean 3:16', text: 'Car Dieu a tant aimé le monde' }} livePayload={verse} onOpenTimers={h.onOpenTimers} />)
+      await screen.findByRole('button', { name: /Fond principal/ })
+      const mark = (): Element | null => container.querySelector('.pslide > .church-brand')
+      // Référence d'un verset en haut à gauche (style par défaut) : l'identité passe en bas à gauche.
+      expect(mark()).toHaveAttribute('data-brand-position', 'bottom-left')
+      expect(mark()?.querySelector('img')).toHaveAttribute('src', 'media://main-bg')
+      expect(mark()).toHaveTextContent('Église de la Grâce')
+      fireEvent.click(screen.getByRole('button', { name: 'Pasteur' }))
+      expect(mark()).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: 'Accueil' }))
+      expect(mark()).toBeNull()
+    } finally {
+      act(() => { publishChurchBrand(DEFAULT_CHURCH_BRAND, []) })
+    }
   })
 })

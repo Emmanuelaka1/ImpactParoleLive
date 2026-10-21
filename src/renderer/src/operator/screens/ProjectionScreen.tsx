@@ -6,6 +6,9 @@ import {
   BACKGROUND_TARGETS, DEFAULT_SCRIM, backgroundSettingsPatch, buildProjectionBackground,
   defaultBackgroundId, defaultBackgroundScrim, type BackgroundTarget
 } from '@/lib/backgrounds'
+import { useChurchBrand } from '@/lib/churchBrandBus'
+import { useReferenceStyle } from '@/lib/referenceStyleBus'
+import { ChurchBrandMark } from '@/components/ChurchBrandMark'
 import type { Stage, Slide } from '../stage'
 
 type BackgroundSettings = Record<BackgroundTarget, { bgId: number | null; voile: number }>
@@ -49,6 +52,8 @@ export default function ProjectionScreen({
   onOpenTimers: () => void
 }): JSX.Element {
   const t = useT()
+  const churchBrand = useChurchBrand()
+  const referenceStyle = useReferenceStyle()
   const [fonds, setFonds] = useState<MediaItem[]>([])
   const [target, setTarget] = useState<BackgroundTarget>('projection')
   const [settings, setSettings] = useState<BackgroundSettings>(() => targetSettings())
@@ -207,6 +212,10 @@ export default function ProjectionScreen({
                 </div>
               )}
             </div>
+            {/* Identité de l'église, comme sur la projection assemblée (jamais sur l'écran pasteur). */}
+            {textPayload && target === 'projection' && (
+              <ChurchBrandMark brand={churchBrand} screen={textPayload.kind} reference={textPayload.kind === 'verse' ? referenceStyle : null} />
+            )}
           </>
         )}
       </div>

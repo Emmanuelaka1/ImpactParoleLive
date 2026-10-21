@@ -56,6 +56,8 @@ import { getReferenceStyle, publishReferenceStyle } from '@/lib/referenceStyleBu
 import { DEFAULT_REFERENCE_STYLE } from '@shared/referenceStyle'
 import { getTimerStyle, publishTimerStyle } from '@/lib/timerStyleBus'
 import { DEFAULT_TIMER_STYLE } from '@shared/timerStyle'
+import { getChurchBrand, publishChurchBrand } from '@/lib/churchBrandBus'
+import { DEFAULT_CHURCH_BRAND } from '@shared/churchBrand'
 
 beforeEach(() => {
   vi.stubGlobal('localStorage', { getItem: vi.fn().mockReturnValue(null), setItem: vi.fn() })
@@ -313,6 +315,34 @@ describe('textes de la régie traduits', () => {
       expect(livePastor().querySelector('.mref')).toBeNull()
     } finally {
       act(() => { publishReferenceStyle(DEFAULT_REFERENCE_STYLE) })
+    }
+  })
+
+  it('relaie l’identité de l’église enregistrée, logo résolu, et la montre dans les moniteurs assemblée seulement', async () => {
+    const relay = vi.spyOn(api.projection, 'setChurchBrand').mockResolvedValue(undefined)
+    const brand = { name: 'Église de la Grâce', logoMediaId: 1, display: 'both', position: 'top-left', size: 'medium', showOnHome: false } as const
+    try {
+      await start({ churchBrand: brand })
+      await waitFor(() => expect(relay).toHaveBeenCalledWith({ ...brand, logoSrc: 'media://projection' }))
+      expect(getChurchBrand()).toEqual({ ...brand, logoSrc: 'media://projection' })
+      // Rien tant que rien n'est préparé ni projeté.
+      expect(document.querySelector('.monitor-assembly .church-brand')).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: 'Préparer un verset' }))
+      expect(document.querySelector('.monitor-assembly .monitor-preview .church-brand')).toHaveAttribute('data-brand-position', 'bottom-left')
+      fireEvent.click(screen.getByRole('button', { name: 'Projeter un verset' }))
+      const mark = liveAssembly().querySelector('.slidebox > .church-brand')
+      // Référence du verset en haut à gauche : l'identité descend, comme dans la salle.
+      expect(mark).toHaveAttribute('data-brand-position', 'bottom-left')
+      expect(mark?.querySelector('img')).toHaveAttribute('src', 'media://projection')
+      expect(mark).toHaveTextContent('Église de la Grâce')
+      expect(livePastor().querySelector('.church-brand')).toBeNull()
+      // Sans référence (sondage), le coin choisi ; jamais sur l'écran noir.
+      fireEvent.click(screen.getByRole('button', { name: 'Projeter un sondage' }))
+      expect(liveAssembly().querySelector('.church-brand')).toHaveAttribute('data-brand-position', 'top-left')
+      fireEvent.click(screen.getByRole('button', { name: 'Écran noir' }))
+      expect(liveAssembly().querySelector('.church-brand')).toBeNull()
+    } finally {
+      act(() => { publishChurchBrand(DEFAULT_CHURCH_BRAND, []) })
     }
   })
 

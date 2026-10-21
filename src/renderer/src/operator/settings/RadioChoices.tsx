@@ -36,6 +36,8 @@ export function RadioChoices<T extends string>({ label, options, value, onChange
     if (next !== value) onChange(next)
     group.current?.querySelector<HTMLButtonElement>(`[data-choice="${next}"]`)?.focus()
   }
+  // Valeur absente des choix (logo introuvable) : rien n'est coché, le premier choix garde l'arrêt de tabulation.
+  const tabStop = options.includes(value) ? value : options[0]
   return (
     <div ref={group} className={className} role="radiogroup" aria-label={label} aria-disabled={disabled || undefined} onKeyDown={onKeyDown}>
       {options.map((option) => {
@@ -47,7 +49,7 @@ export function RadioChoices<T extends string>({ label, options, value, onChange
             role="radio"
             data-choice={option}
             aria-checked={checked}
-            tabIndex={checked ? 0 : -1}
+            tabIndex={option === tabStop ? 0 : -1}
             disabled={disabled}
             className={`${optionClassName}${checked ? ' on' : ''}`}
             title={titleOf?.(option)}

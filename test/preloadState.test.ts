@@ -133,22 +133,24 @@ describe('state channels exposed by the real preload', () => {
     api = bridge.expose.mock.calls[0][1] as Api
   })
 
-  it('retains all eight state channels from preload creation', () => {
-    expect(bridge.listeners.size).toBe(8)
+  it('retains all nine state channels from preload creation', () => {
+    expect(bridge.listeners.size).toBe(9)
     emit('projection:update', { kind: 'image', src: 'media://m/42' })
     emit('projection:background', { scrim: 0.3 })
     emit('projection:theme', { name: 'custom:a1', vars: { '--accent': '#114488' } })
     emit('projection:referenceStyle', { preset: 'capsule', position: 'top-right', size: 'large', version: 'text', transform: 'none', colors: 'theme' })
     emit('projection:timerStyle', { countdown: { preset: 'neon', size: 'large', showLabel: false } })
+    emit('projection:churchBrand', { name: 'Église de la Grâce', logoMediaId: 6, logoSrc: 'media://m/6', display: 'both', position: 'top-left', size: 'large', showOnHome: false })
     emit('return:timer', { text: '09:58' })
     emit('return:content', null)
     emit('return:background', { scrim: 0.7 })
-    const update = vi.fn(), background = vi.fn(), theme = vi.fn(), timer = vi.fn(), content = vi.fn(), returnBackground = vi.fn(), referenceStyle = vi.fn(), timerStyle = vi.fn()
+    const update = vi.fn(), background = vi.fn(), theme = vi.fn(), timer = vi.fn(), content = vi.fn(), returnBackground = vi.fn(), referenceStyle = vi.fn(), timerStyle = vi.fn(), churchBrand = vi.fn()
     api.projection.onUpdate(update)
     api.projection.onBackground(background)
     api.projection.onTheme(theme)
     api.projection.onReferenceStyle(referenceStyle)
     api.projection.onTimerStyle(timerStyle)
+    api.projection.onChurchBrand(churchBrand)
     api.returnScreen.onTimer(timer)
     api.returnScreen.onContent(content)
     api.returnScreen.onBackground(returnBackground)
@@ -157,6 +159,7 @@ describe('state channels exposed by the real preload', () => {
     expect(theme.mock.calls).toEqual([[{ name: 'custom:a1', vars: { '--accent': '#114488' } }]])
     expect(referenceStyle.mock.calls).toEqual([[{ preset: 'capsule', position: 'top-right', size: 'large', version: 'text', transform: 'none', colors: 'theme' }]])
     expect(timerStyle.mock.calls).toEqual([[{ countdown: { preset: 'neon', size: 'large', showLabel: false } }]])
+    expect(churchBrand.mock.calls).toEqual([[{ name: 'Église de la Grâce', logoMediaId: 6, logoSrc: 'media://m/6', display: 'both', position: 'top-left', size: 'large', showOnHome: false }]])
     expect(timer.mock.calls).toEqual([[{ text: '09:58' }]])
     expect(content.mock.calls).toEqual([[null]])
     expect(returnBackground.mock.calls).toEqual([[{ scrim: 0.7 }]])
@@ -223,7 +226,7 @@ describe('restricted preload of the output windows', () => {
   it('exposes only live subscriptions and the reads needed to display', () => {
     const shape = Object.fromEntries(Object.entries(exposed).map(([domain, methods]) => [domain, Object.keys(methods).sort()]))
     expect(shape).toEqual({
-      projection: ['onBackground', 'onControl', 'onReferenceStyle', 'onTheme', 'onTimerStyle', 'onUpdate'],
+      projection: ['onBackground', 'onChurchBrand', 'onControl', 'onReferenceStyle', 'onTheme', 'onTimerStyle', 'onUpdate'],
       returnScreen: ['onBackground', 'onContent', 'onTimer'],
       settings: ['get'],
       media: ['list']

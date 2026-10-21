@@ -18,11 +18,12 @@ vi.mock('@/lib/api', () => ({
       update: vi.fn().mockResolvedValue(VIDEO),
       remove: vi.fn().mockResolvedValue(true)
     },
-    projection: { control: vi.fn() }
+    projection: { control: vi.fn(), setChurchBrand: vi.fn().mockResolvedValue(undefined) }
   }
 }))
 
 import { api } from '@/lib/api'
+import { getChurchBrand, publishChurchBrand } from '@/lib/churchBrandBus'
 import { LangContext } from '@/lib/i18n'
 import MediasScreen from '@/operator/screens/MediasScreen'
 import type { Stage, Slide } from '@/operator/stage'
@@ -154,6 +155,29 @@ describe('MediasScreen — pilotage vidéo', () => {
 
     await waitFor(() => expect(mediaRemove).toHaveBeenCalledWith(1))
     expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Clip'))
+    confirm.mockRestore()
+  })
+
+  it('retire aussitôt des écrans le logo de l’église supprimé, et lui seul', async () => {
+    const LOGO: MediaItem = { id: 4, type: 'logo', title: 'Logo église', category: 'Logos', color: '#000', src: 'media://m/4' }
+    const brand = { name: 'Église de la Grâce', logoMediaId: 4, display: 'both' as const, position: 'bottom-right' as const, size: 'medium' as const, showOnHome: false }
+    publishChurchBrand(brand, [LOGO])
+    expect(getChurchBrand().logoSrc).toBe('media://m/4')
+    mediaList.mockResolvedValue([VIDEO, LOGO])
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    render(<MediasScreen stage={fakeStage()} live={null} playing={false} onPlayingChange={vi.fn()} />)
+
+    // Un autre média supprimé : l'identité ne bouge pas.
+    fireEvent.click(await screen.findByTitle('Clip'))
+    fireEvent.click(screen.getByTitle('Supprimer Clip'))
+    await waitFor(() => expect(mediaRemove).toHaveBeenCalledWith(1))
+    await waitFor(() => expect(screen.getByTitle('Supprimer Clip')).not.toBeDisabled())
+    expect(api.projection.setChurchBrand).not.toHaveBeenCalled()
+
+    fireEvent.click(await screen.findByTitle('Logo église'))
+    fireEvent.click(screen.getByTitle('Supprimer Logo église'))
+    await waitFor(() => expect(api.projection.setChurchBrand).toHaveBeenCalledWith({ ...brand, logoMediaId: null }))
+    expect(getChurchBrand()).toEqual({ ...brand, logoMediaId: null })
     confirm.mockRestore()
   })
 })

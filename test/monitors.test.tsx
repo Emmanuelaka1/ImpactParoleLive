@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, render } from '@testing-library/react'
+import { act, render, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { DEFAULT_REFERENCE_STYLE } from '@shared/referenceStyle'
 import { publishReturnTimer } from '@/lib/returnbus'
@@ -94,5 +94,37 @@ describe('moniteurs de la régie', () => {
   it('n’envoie aucun texte au pasteur pour un média', () => {
     expect(slideContent({ title: 'Vidéo · Fonds', text: 'Boucle', media: { src: 'media://v', type: 'video' } })).toBeNull()
     expect(slideContent({ title: 'Annonce', text: 'Bienvenue' })).toEqual({ ref: 'Annonce', text: 'Bienvenue', verses: undefined, emphasis: undefined, emphasisColor: undefined })
+  })
+
+  it('ajuste le texte à la cellule moins la place réservée à l’identité de l’église', async () => {
+    // jsdom n'a pas de mise en page : cellule de 100 × 300 px, texte de 6 lignes à la taille donnée.
+    const stubs = {
+      clientHeight: function (this: HTMLElement) { return this.classList.contains('slidebox-main') ? 100 : 0 },
+      clientWidth: function (this: HTMLElement) { return this.classList.contains('slidebox-main') ? 300 : 0 },
+      scrollHeight: function (this: HTMLElement) { return (Number.parseFloat(this.style.fontSize) || 16) * 6 },
+      scrollWidth: function () { return 100 }
+    }
+    const originals = Object.keys(stubs).map((name) => [name, Object.getOwnPropertyDescriptor(HTMLElement.prototype, name)] as const)
+    for (const [name, get] of Object.entries(stubs)) Object.defineProperty(HTMLElement.prototype, name, { configurable: true, get })
+    // Rembourrage posé par styles/churchBrand.css quand l'identité occupe le bas de la cellule.
+    const reserve = document.createElement('style')
+    document.head.append(reserve)
+    try {
+      const text = (container: HTMLElement): HTMLElement => container.querySelector('.big.autofit') as HTMLElement
+      const free = render(<ProjectionMonitorFrame><SlideBox slide={{ title: 'Jean 3:16', text: 'Car Dieu a tant aimé le monde' }} /></ProjectionMonitorFrame>)
+      await waitFor(() => expect(text(free.container).style.fontSize).toBe('16px'))
+      free.unmount()
+
+      reserve.textContent = '.slidebox-main { padding-bottom: 40px; }'
+      const reserved = render(<ProjectionMonitorFrame><SlideBox slide={{ title: 'Jean 3:16', text: 'Car Dieu a tant aimé le monde' }} /></ProjectionMonitorFrame>)
+      // (100 − 40 − 2) / 6 lignes : 9,5 px au pas de 0,5 px.
+      await waitFor(() => expect(text(reserved.container).style.fontSize).toBe('9.5px'))
+    } finally {
+      reserve.remove()
+      for (const [name, descriptor] of originals) {
+        if (descriptor) Object.defineProperty(HTMLElement.prototype, name, descriptor)
+        else delete (HTMLElement.prototype as unknown as Record<string, unknown>)[name]
+      }
+    }
   })
 })

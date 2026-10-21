@@ -51,7 +51,8 @@ import type {
   TtsVoiceSample,
   ThemePayload,
   ReferenceStyle,
-  TimerDisplayStyle
+  TimerDisplayStyle,
+  ProjectedChurchBrand
 } from '../shared/types'
 import { OUTPUT_WINDOW_ARGUMENT, type Api, type OutputApi } from '../shared/api'
 
@@ -76,6 +77,7 @@ const projectionBackground = subscribeLatest<ProjectionBackground>(ipcRenderer, 
 const projectionTheme = subscribeLatest<ThemePayload>(ipcRenderer, 'projection:theme')
 const projectionReferenceStyle = subscribeLatest<ReferenceStyle>(ipcRenderer, 'projection:referenceStyle')
 const projectionTimerStyle = subscribeLatest<TimerDisplayStyle>(ipcRenderer, 'projection:timerStyle')
+const projectionChurchBrand = subscribeLatest<ProjectedChurchBrand>(ipcRenderer, 'projection:churchBrand')
 const returnTimer = subscribeLatest<ReturnTimer>(ipcRenderer, 'return:timer')
 const returnBackground = subscribeLatest<ProjectionBackground>(ipcRenderer, 'return:background')
 
@@ -227,7 +229,10 @@ const api: Api = {
     onReferenceStyle: projectionReferenceStyle.subscribe,
     // Styles de l'horloge et des minuteurs (opérateur → sorties), rejoués par le main au (re)chargement
     setTimerStyle: send<TimerDisplayStyle>('projection:timerStyle'),
-    onTimerStyle: projectionTimerStyle.subscribe
+    onTimerStyle: projectionTimerStyle.subscribe,
+    // Identité de l'église (opérateur → sorties, logo déjà résolu), rejouée par le main au (re)chargement
+    setChurchBrand: send<ProjectedChurchBrand>('projection:churchBrand'),
+    onChurchBrand: projectionChurchBrand.subscribe
   },
   returnScreen: {
     setTimer: send<ReturnTimer>('return:timer'),
@@ -256,7 +261,8 @@ const outputApi: OutputApi = {
     onBackground: api.projection.onBackground,
     onTheme: api.projection.onTheme,
     onReferenceStyle: api.projection.onReferenceStyle,
-    onTimerStyle: api.projection.onTimerStyle
+    onTimerStyle: api.projection.onTimerStyle,
+    onChurchBrand: api.projection.onChurchBrand
   },
   returnScreen: {
     onTimer: api.returnScreen.onTimer,

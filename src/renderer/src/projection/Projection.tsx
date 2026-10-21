@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ProjectionPayload } from '@shared/types'
 import { effectiveReferencePosition } from '@shared/referenceStyle'
+import { churchBrandLayout } from '@shared/churchBrand'
 import { api } from '@/lib/api'
 import { DEFAULT_EMPHASIS_COLOR, emphasisSet, renderEmphasis as renderVerse } from '@/lib/emphasis'
 import { translate, type Translator } from '@/lib/i18n'
@@ -9,10 +10,11 @@ import { useOutputTextFit } from '@/lib/useOutputTextFit'
 import { VerseReference } from '@/components/VerseReference'
 import { VerseRows } from '@/components/OutputLayers'
 import { ProjectedCountdown } from '@/components/TimerDisplay'
+import { ChurchBrandMark } from '@/components/ChurchBrandMark'
 
 export default function Projection(): JSX.Element {
   const [payload, setPayload] = useState<ProjectionPayload | null>(null)
-  const { bg, verseLineBreak, lang, referenceStyle, timerStyle } = useOutputSettings('projection')
+  const { bg, verseLineBreak, lang, referenceStyle, timerStyle, churchBrand } = useOutputSettings('projection')
   // Langue d'interface enregistrée (relue quand la régie la change) : la salle suit la régie.
   const t: Translator = (key, params) => translate(lang, key, params)
   useEffect(() => api.projection.onUpdate(setPayload), [])
@@ -20,12 +22,14 @@ export default function Projection(): JSX.Element {
   const effectiveVerseLineBreak = isVersePayload ? payload.verseLineBreak ?? verseLineBreak : verseLineBreak
   // Place de la référence dans le cadre du verset (le bandeau impose le bas, le classique suit le texte).
   const referencePosition = effectiveReferencePosition(referenceStyle)
+  // Identité de l'église : le texte ajusté lui laisse son bord (styles/churchBrand.css).
+  const brandLayout = churchBrandLayout(churchBrand, payload?.kind ?? 'welcome', isVersePayload ? referenceStyle : null)
 
   const { frameRef: pcRef, textRef: txtRef, titleRef } = useOutputTextFit({
     enabled: !!payload && ['verse', 'song', 'text'].includes(payload.kind),
     content: payload,
-    // Un autre style ou une autre place de la référence change la place laissée au texte.
-    layout: `${effectiveVerseLineBreak}|${referenceStyle.preset}|${referencePosition}|${referenceStyle.size}|${referenceStyle.version}`,
+    // Un autre style ou une autre place de la référence (ou de l'identité) change la place laissée au texte.
+    layout: `${effectiveVerseLineBreak}|${referenceStyle.preset}|${referencePosition}|${referenceStyle.size}|${referenceStyle.version}|${brandLayout}`,
     maxFontSize: 64
   })
 
@@ -186,6 +190,9 @@ export default function Projection(): JSX.Element {
           )}
         </div>
       )}
+
+      {/* Identité de l'église : coin choisi, sauf celui de la référence du verset (et le bas pour le bandeau). */}
+      <ChurchBrandMark brand={churchBrand} screen={kind} reference={isVersePayload ? referenceStyle : null} />
     </div>
   )
 }

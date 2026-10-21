@@ -42,6 +42,7 @@ import type {
   SongDetail,
   ThemePayload,
   TimerDisplayStyle,
+  ProjectedChurchBrand,
   TtsGenerateRequest,
   TtsGeneration,
   TtsStatus,
@@ -226,6 +227,9 @@ export interface Api {
      */
     setTimerStyle: Send<TimerDisplayStyle>
     onTimerStyle: Subscribe<TimerDisplayStyle>
+    /** Identité de l'église (nom, logo résolu en media://m/<id>), rejouée par le main au (re)chargement. */
+    setChurchBrand: Send<ProjectedChurchBrand>
+    onChurchBrand: Subscribe<ProjectedChurchBrand>
   }
   returnScreen: {
     setTimer: Send<ReturnTimer>
@@ -251,7 +255,7 @@ export interface Api {
  * ainsi ni écrire en base, ni ouvrir de boîte de dialogue, ni piloter les écrans.
  */
 export interface OutputApi {
-  projection: Pick<Api['projection'], 'onUpdate' | 'onControl' | 'onBackground' | 'onTheme' | 'onReferenceStyle' | 'onTimerStyle'>
+  projection: Pick<Api['projection'], 'onUpdate' | 'onControl' | 'onBackground' | 'onTheme' | 'onReferenceStyle' | 'onTimerStyle' | 'onChurchBrand'>
   returnScreen: Pick<Api['returnScreen'], 'onTimer' | 'onContent' | 'onBackground'>
   settings: Pick<Api['settings'], 'get'>
   media: Pick<Api['media'], 'list'>

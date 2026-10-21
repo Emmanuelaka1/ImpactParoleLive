@@ -798,3 +798,183 @@ test('golden - pasteur et projection — rendu par défaut des minuteurs inchang
   await expect(value).toHaveCSS('letter-spacing', '2px')
   await expect(value).toHaveCSS('text-shadow', 'rgba(0, 0, 0, 0.6) 0px 2px 18px')
 })
+// Identité de l'église (Paramètres › Identité de l'église) : réglages, rendu sur un verset et
+// évitement de la référence. Logo : celui de démonstration de la médiathèque du mode navigateur.
+const DEMO_LOGO = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><circle cx="100" cy="100" r="96" fill="#e5bf75"/><path d="M89 45h22v43h38v22h-38v45H89v-45H51V88h38z" fill="#172033"/></svg>')}`
+const CHURCH_BRAND = { name: 'Église évangélique de la Grâce', logoMediaId: 6, logoSrc: DEMO_LOGO, display: 'both', position: 'bottom-right', size: 'medium', showOnHome: false }
+const BRAND_VERSE = {
+  kind: 'verse',
+  text: "Car Dieu a tant aimé le monde qu'il a donné son Fils unique, afin que quiconque croit en lui ne périsse point, mais qu'il ait la vie éternelle.",
+  reference: 'Jean 3:16 · LSG'
+}
+
+/** Identité relayée par la régie (canal du mock navigateur), renvoyée jusqu'à ce que la sortie l'affiche. */
+async function sendChurchBrand(page: Page, brand: object): Promise<void> {
+  await expect(async () => {
+    await page.evaluate((value) => {
+      const channel = new BroadcastChannel('ipl-church-brand')
+      channel.postMessage(value)
+      channel.close()
+    }, brand)
+    await expect(page.locator('.pscreen > .church-brand')).toBeVisible({ timeout: 500 })
+  }).toPass()
+}
+
+/**
+ * L'identité reste entière à l'écran, à l'écart de la référence et du verset (`withReference` :
+ * false pour un chant ou un texte libre, sans référence).
+ */
+async function expectChurchBrandApart(page: Page, withReference = true): Promise<void> {
+  await expect.poll(() => page.evaluate((referenceExpected) => {
+    const rect = (selector: string): DOMRect | undefined => document.querySelector(selector)?.getBoundingClientRect()
+    const brand = rect('.church-brand')
+    const apart = (other?: DOMRect): boolean => !!brand && !!other
+      && (brand.right <= other.left + 1 || other.right <= brand.left + 1 || brand.bottom <= other.top + 1 || other.bottom <= brand.top + 1)
+    const inside = !!brand && brand.left >= 0 && brand.top >= 0 && brand.right <= innerWidth + 0.5 && brand.bottom <= innerHeight + 0.5
+    return inside && (referenceExpected ? apart(rect('.pref.verse-ref')) : !rect('.pref.verse-ref')) && apart(rect('.pverse'))
+  }, withReference)).toBe(true)
+}
+
+test('golden - paramètres — identité de l’église', async ({ page }) => {
+  await openStablePage(page)
+  await page.locator('[data-tab="parametres"]').click()
+  const section = page.getByRole('region', { name: 'Identité de l’église', exact: true })
+  await section.getByRole('textbox', { name: /Nom de l’église/ }).fill('Église évangélique de la Grâce')
+  await section.getByRole('radiogroup', { name: 'Logo', exact: true }).getByRole('radio', { name: 'Logo église', exact: true }).click()
+  await section.getByRole('radiogroup', { name: 'Taille', exact: true }).getByRole('radio', { name: 'Grande', exact: true }).click()
+  await expect(section.getByText('Appliqué aux écrans et enregistré.')).toBeVisible()
+  // Aperçu en direct : logo et nom en bas à droite, la référence par défaut garde le haut à gauche.
+  const mark = section.locator('.refstyle-preview .church-brand')
+  await expect(mark).toHaveAttribute('data-brand-position', 'bottom-right')
+  await expect(mark.locator('img')).toBeVisible()
+  // Section en haut de la zone visible : titre, aperçu et premiers réglages.
+  await page.locator('#settings-brand-title').evaluate((title) => title.scrollIntoView({ block: 'start' }))
+  await expect(page.locator('#settings-brand-title')).toBeInViewport()
+  await expectGolden(page, 'operator-parametres-church-brand.png', false)
+})
+
+test('golden - projection — identité de l’église : logo et nom', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 900 })
+  await openStablePage(page, '/projection.html')
+  await sendProjection(page, BRAND_VERSE)
+  await expect(page.locator('.pc.verse-content > .pref.verse-ref')).toBeVisible()
+  await sendChurchBrand(page, CHURCH_BRAND)
+  const mark = page.locator('.pscreen > .church-brand')
+  await expect(mark).toHaveAttribute('data-brand-position', 'bottom-right')
+  await expect(mark.locator('.church-brand-name')).toHaveText('Église évangélique de la Grâce')
+  await expectChurchBrandApart(page)
+  await expectGolden(page, 'projection-church-brand.png', false)
+})
+
+test('golden - projection — identité de l’église : évite la référence et le bandeau', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await openStablePage(page, '/projection.html')
+  // Même coin que la référence (capsule en bas à gauche) : l'identité monte en haut à gauche.
+  await sendReferenceStyle(page, { preset: 'capsule', position: 'bottom-left', size: 'medium', version: 'badge', transform: 'theme', colors: 'theme' })
+  await sendProjection(page, BRAND_VERSE)
+  await sendChurchBrand(page, { ...CHURCH_BRAND, position: 'bottom-left', size: 'large' })
+  const mark = page.locator('.pscreen > .church-brand')
+  await expect(mark).toHaveAttribute('data-brand-position', 'top-left')
+  await expectChurchBrandApart(page)
+  // Bandeau : il occupe tout le bas, l'identité choisie en bas à droite passe en haut à droite.
+  await sendReferenceStyle(page, { preset: 'bandeau', position: 'top-left', size: 'large', version: 'badge', transform: 'uppercase', colors: 'theme' })
+  await sendChurchBrand(page, { ...CHURCH_BRAND, position: 'bottom-right', size: 'large' })
+  await expect(page.locator('.pc.verse-content')).toHaveAttribute('data-ref-style', 'bandeau')
+  await expect(mark).toHaveAttribute('data-brand-position', 'top-right')
+  await expectChurchBrandApart(page)
+  await expectGolden(page, 'projection-church-brand-bandeau.png', false)
+})
+
+// Passage long : le texte ajusté remplit tout son cadre, jusqu'au bord occupé par l'identité.
+const BRAND_LONG_VERSE = {
+  kind: 'verse',
+  text: "Car Dieu a tant aimé le monde qu'il a donné son Fils unique, afin que quiconque croit en lui ne périsse point, mais qu'il ait la vie éternelle. "
+    + "Dieu, en effet, n'a pas envoyé son Fils dans le monde pour qu'il juge le monde, mais pour que le monde soit sauvé par lui. "
+    + "Celui qui croit en lui n'est point jugé; mais celui qui ne croit pas est déjà jugé, parce qu'il n'a pas cru au nom du Fils unique de Dieu. "
+    + "Et ce jugement c'est que, la lumière étant venue dans le monde, les hommes ont préféré les ténèbres à la lumière, parce que leurs oeuvres étaient mauvaises.",
+  reference: 'Jean 3:16-19 · LSG'
+}
+const LONG_REFERENCE = '1 Thessaloniciens 5:16-18 · Louis Segond 1910'
+
+test('golden - projection — identité de l’église : verset long, bandeau et référence centrée', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await openStablePage(page, '/projection.html')
+  const mark = page.locator('.pscreen > .church-brand')
+  const reference = { size: 'large', version: 'badge', transform: 'theme', colors: 'theme' }
+  // Bandeau : l'identité monte en haut à droite et le verset commence sous elle.
+  await sendReferenceStyle(page, { ...reference, preset: 'bandeau', position: 'top-left' })
+  await sendProjection(page, BRAND_LONG_VERSE)
+  await sendChurchBrand(page, { ...CHURCH_BRAND, size: 'large' })
+  await expect(mark).toHaveAttribute('data-brand-position', 'top-right')
+  await expectChurchBrandApart(page)
+  await expectGolden(page, 'projection-church-brand-long.png', false)
+  // Référence par défaut en haut à gauche : en bas à droite, le verset s'arrête au-dessus de l'identité.
+  await sendReferenceStyle(page, { ...reference, preset: 'badge', position: 'top-left', size: 'medium' })
+  await expect(page.locator('.pc.verse-content')).toHaveAttribute('data-ref-style', 'badge')
+  await expect(mark).toHaveAttribute('data-brand-position', 'bottom-right')
+  await expectChurchBrandApart(page)
+  // Référence centrée (ou longue) sur le même bord que l'identité : celle-ci change de bord.
+  await sendProjection(page, { ...BRAND_VERSE, reference: LONG_REFERENCE })
+  await sendReferenceStyle(page, { ...reference, preset: 'badge', position: 'top-center' })
+  await sendChurchBrand(page, { ...CHURCH_BRAND, name: 'Église évangélique baptiste de la Grâce et de la Paix', position: 'top-right', size: 'large' })
+  await expect(page.locator('.pc.verse-content')).toHaveAttribute('data-ref-position', 'top-center')
+  await expect(mark).toHaveAttribute('data-brand-position', 'bottom-right')
+  await expectChurchBrandApart(page)
+  await sendReferenceStyle(page, { ...reference, preset: 'capsule', position: 'bottom-center' })
+  await expect(page.locator('.pc.verse-content')).toHaveAttribute('data-ref-position', 'bottom-center')
+  await expect(mark).toHaveAttribute('data-brand-position', 'top-right')
+  await expectChurchBrandApart(page)
+  await sendReferenceStyle(page, { ...reference, preset: 'minimal', position: 'top-left' })
+  await expect(page.locator('.pc.verse-content')).toHaveAttribute('data-ref-position', 'top-left')
+  await expect(mark).toHaveAttribute('data-brand-position', 'bottom-right')
+  await expectChurchBrandApart(page)
+})
+
+test('golden - projection — identité de l’église : texte long en 1080p, à chaque coin', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 })
+  await openStablePage(page, '/projection.html')
+  const mark = page.locator('.pscreen > .church-brand')
+  // Taille moyenne par défaut, bandeau : l'identité en haut ne mord pas sur la première ligne.
+  await sendReferenceStyle(page, { preset: 'bandeau', position: 'top-left', size: 'medium', version: 'badge', transform: 'theme', colors: 'theme' })
+  await sendProjection(page, BRAND_LONG_VERSE)
+  await sendChurchBrand(page, CHURCH_BRAND)
+  await expect(mark).toHaveAttribute('data-brand-position', 'top-right')
+  await expectChurchBrandApart(page)
+  // Texte libre (sans référence), grande taille : chaque coin est laissé libre par le texte ajusté.
+  await sendProjection(page, { kind: 'text', text: BRAND_LONG_VERSE.text })
+  await expect(page.locator('.pc.text-fit > .pverse')).toBeVisible()
+  for (const position of ['top-right', 'top-left', 'bottom-left', 'bottom-right']) {
+    await sendChurchBrand(page, { ...CHURCH_BRAND, position, size: 'large' })
+    await expect(mark).toHaveAttribute('data-brand-position', position)
+    await expectChurchBrandApart(page, false)
+  }
+})
+
+test('golden - régie compacte — identité de l’église sans chevauchement dans les moniteurs', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await openStablePage(page)
+  await page.locator('[data-tab="parametres"]').click()
+  const section = page.getByRole('region', { name: 'Identité de l’église', exact: true })
+  await section.getByRole('textbox', { name: /Nom de l’église/ }).fill('Église évangélique de la Grâce')
+  await section.getByRole('radiogroup', { name: 'Logo', exact: true }).getByRole('radio', { name: 'Logo église', exact: true }).click()
+  await expect(section.getByText('Appliqué aux écrans et enregistré.')).toBeVisible()
+  await page.locator('[data-tab="bible"]').click()
+  await page.getByRole('combobox', { name: /Jean 3:16/ }).fill('Jean 3:16')
+  const verseResult = page.locator('.content-bible .res').filter({ hasText: 'Jean 3:16' }).first()
+  await expect(verseResult).toContainText('Car Dieu a tant aimé le monde')
+  await verseResult.getByRole('button', { name: 'Aperçu', exact: true }).click()
+  await verseResult.getByRole('button', { name: 'Projeter' }).click()
+  await expect(page.locator('.monitor-assembly .monitor-live')).toHaveClass(/has-signal/)
+  const dock = page.locator('.content-preview-grid > .monitor-dock .monitor-assembly')
+  await expect(dock.locator('.slidebox > .church-brand')).toHaveCount(2)
+  // Aperçu et En direct : aucune ligne du verset (mesurée au caractère près) ne croise l'identité.
+  await expect.poll(() => dock.evaluate((root) => [...root.querySelectorAll('.slidebox')].map((box) => {
+    const brand = box.querySelector(':scope > .church-brand')?.getBoundingClientRect()
+    const text = box.querySelector('.big.autofit')
+    if (!brand || !text) return false
+    const range = document.createRange()
+    range.selectNodeContents(text)
+    return [...range.getClientRects()].every((line) => line.width === 0 || line.bottom <= brand.top + 0.5 || line.top >= brand.bottom - 0.5
+      || line.right <= brand.left + 0.5 || line.left >= brand.right - 0.5)
+  }))).toEqual([true, true])
+})

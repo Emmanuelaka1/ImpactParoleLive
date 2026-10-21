@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import type { MediaItem, MediaPatch, ProjectionPayload } from '@shared/types'
 import { api } from '@/lib/api'
+import { applyChurchBrand, getChurchBrand } from '@/lib/churchBrandBus'
 import { parseTags, formatTags } from '@/lib/tags'
 import { useT } from '@/lib/i18n'
 import type { Stage, Slide } from '../stage'
@@ -258,6 +259,10 @@ export default function MediasScreen({ stage, live, playing, onPlayingChange, re
         setTagsInput('')
       }
       if (m.src && live?.media?.src === m.src) stage.go({ kind: 'clear' }, { title: t('media.hide'), text: '' })
+      // Logo de l'église supprimé (le main l'a retiré des réglages) : moniteurs, projection et miroirs
+      // l'effacent aussitôt, une image déjà affichée ne signalant aucune erreur de chargement.
+      const brand = getChurchBrand()
+      if (brand.logoMediaId === m.id) void applyChurchBrand({ ...brand, logoMediaId: null }, []).catch(() => undefined)
       await reload()
     }, 'media.removeError')
   }

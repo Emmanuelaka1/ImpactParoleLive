@@ -1,14 +1,18 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi } from 'vitest'
-import { render, screen, act } from '@testing-library/react'
-import type { ProjectionPayload, ReferenceStyle, TimerDisplayStyle } from '@shared/types'
+import { afterEach, describe, it, expect, vi } from 'vitest'
+import { render, screen, act, fireEvent, waitFor } from '@testing-library/react'
+import type { ChurchBrand, MediaItem, ProjectedChurchBrand, ProjectionPayload, ReferenceStyle, TimerDisplayStyle } from '@shared/types'
 import { DEFAULT_TIMER_STYLE } from '@shared/timerStyle'
 
 // Capture les callbacks branchés par la fenêtre de projection (mise à jour + contrôle).
 const h = vi.hoisted(() => ({
   update: null as ((p: ProjectionPayload) => void) | null,
   referenceStyle: null as ((style: ReferenceStyle) => void) | null,
-  timerStyle: null as ((style: TimerDisplayStyle) => void) | null
+  timerStyle: null as ((style: TimerDisplayStyle) => void) | null,
+  churchBrand: null as ((brand: ProjectedChurchBrand) => void) | null,
+  // Identité enregistrée et médiathèque relues au chargement de la sortie.
+  savedBrand: undefined as ChurchBrand | undefined,
+  media: [] as MediaItem[]
 }))
 vi.mock('@/lib/api', () => ({
   api: {
@@ -18,9 +22,10 @@ vi.mock('@/lib/api', () => ({
       onBackground: () => () => {},
       onTheme: () => () => {},
       onReferenceStyle: (cb: (style: ReferenceStyle) => void) => { h.referenceStyle = cb; return () => {} },
-      onTimerStyle: (cb: (style: TimerDisplayStyle) => void) => { h.timerStyle = cb; return () => {} }
+      onTimerStyle: (cb: (style: TimerDisplayStyle) => void) => { h.timerStyle = cb; return () => {} },
+      onChurchBrand: (cb: (brand: ProjectedChurchBrand) => void) => { h.churchBrand = cb; return () => {} }
     },
-    media: { list: async () => [] },
+    media: { list: async () => h.media },
     settings: {
       get: async () => ({
         appLanguage: 'fr',
@@ -34,7 +39,8 @@ vi.mock('@/lib/api', () => ({
         defaultProjectionScrim: 0.45,
         defaultReturnBackgroundId: null,
         defaultReturnScrim: 0.45,
-        verseLineBreak: false
+        verseLineBreak: false,
+        churchBrand: h.savedBrand
       })
     }
   }
@@ -200,5 +206,149 @@ describe('Projection — rendu', () => {
 
     send({ ...base, mode: 'final' })
     expect(screen.getByText('Résultat final · 4 votes')).toBeInTheDocument()
+  })
+})
+
+const BRAND: ProjectedChurchBrand = {
+  name: 'Église de la Grâce', logoMediaId: 6, logoSrc: 'media://m/6', display: 'both', position: 'bottom-right', size: 'medium', showOnHome: false
+}
+const VERSE: ProjectionPayload = { kind: 'verse', text: 'Car Dieu a tant aimé le monde', reference: 'Jean 3:16 · LSG' }
+const relayBrand = (brand: Partial<ProjectedChurchBrand>): void => act(() => { h.churchBrand?.({ ...BRAND, ...brand }) })
+const relayReference = (style: Partial<ReferenceStyle>): void => act(() => {
+  h.referenceStyle?.({ preset: 'badge', position: 'top-left', size: 'medium', version: 'badge', transform: 'theme', colors: 'theme', ...style })
+})
+
+describe('Projection — identité de l’église', () => {
+  afterEach(() => {
+    h.savedBrand = undefined
+    h.media = []
+  })
+
+  it('n’affiche rien tant que ni nom ni logo ne sont renseignés', async () => {
+    const { container } = render(<Projection />)
+    send(VERSE)
+    await act(async () => {})
+    expect(container.querySelector('.church-brand')).toBeNull()
+  })
+
+  it('affiche le logo et le nom relayés, sur une ligne, au coin choisi et à la taille choisie', () => {
+    const { container } = render(<Projection />)
+    send({ kind: 'song', title: 'Chant', text: 'Grâce et paix' })
+    relayBrand({ size: 'large' })
+    const mark = container.querySelector('.pscreen > .church-brand')
+    expect(mark).toHaveAttribute('data-brand-position', 'bottom-right')
+    expect(mark).toHaveAttribute('data-brand-size', 'large')
+    expect(mark?.querySelector('img.church-brand-logo')).toHaveAttribute('src', 'media://m/6')
+    // Le nom affiché à côté suffit : le logo est décoratif.
+    expect(mark?.querySelector('img')).toHaveAttribute('alt', '')
+    expect(mark?.querySelector('.church-brand-name')).toHaveTextContent('Église de la Grâce')
+    for (const position of ['top-left', 'top-right', 'bottom-left'] as const) {
+      relayBrand({ position })
+      expect(container.querySelector('.church-brand')).toHaveAttribute('data-brand-position', position)
+    }
+  })
+
+  it('suit le mode d’affichage : nom seul, logo seul (nommé), ou masqué', () => {
+    const { container } = render(<Projection />)
+    send({ kind: 'text', text: 'Annonces' })
+    relayBrand({ display: 'name' })
+    expect(container.querySelector('.church-brand img')).toBeNull()
+    expect(container.querySelector('.church-brand-name')).toHaveTextContent('Église de la Grâce')
+    relayBrand({ display: 'logo' })
+    expect(container.querySelector('.church-brand-name')).toBeNull()
+    expect(screen.getByRole('img', { name: 'Église de la Grâce' })).toHaveAttribute('src', 'media://m/6')
+    relayBrand({ display: 'hidden' })
+    expect(container.querySelector('.church-brand')).toBeNull()
+    // « Logo et nom » sans nom : le logo seul.
+    relayBrand({ display: 'both', name: '' })
+    expect(container.querySelector('.church-brand img')).not.toBeNull()
+    expect(container.querySelector('.church-brand-name')).toBeNull()
+  })
+
+  it('laisse son coin à la référence du verset, et le bas au bandeau', () => {
+    const { container } = render(<Projection />)
+    const position = (): string | null | undefined => container.querySelector('.church-brand')?.getAttribute('data-brand-position')
+    send(VERSE)
+    // Référence par défaut en haut à gauche : la marque y passe en bas, les autres coins restent.
+    relayBrand({ position: 'top-left' })
+    expect(position()).toBe('bottom-left')
+    relayBrand({ position: 'bottom-right' })
+    expect(position()).toBe('bottom-right')
+    relayReference({ preset: 'capsule', position: 'bottom-right' })
+    expect(position()).toBe('top-right')
+    // Référence centrée sur le même bord : elle s'étendrait jusqu'à l'identité, qui change de bord.
+    relayReference({ preset: 'capsule', position: 'bottom-center' })
+    expect(position()).toBe('top-right')
+    relayBrand({ position: 'top-left' })
+    relayReference({ preset: 'badge', position: 'top-center' })
+    expect(position()).toBe('bottom-left')
+    relayBrand({ position: 'bottom-right' })
+    // Le bandeau occupe tout le bas : la marque monte, du même côté ; en haut, elle reste.
+    relayReference({ preset: 'bandeau', position: 'top-left' })
+    expect(position()).toBe('top-right')
+    relayBrand({ position: 'bottom-left' })
+    expect(position()).toBe('top-left')
+    relayBrand({ position: 'top-left' })
+    expect(position()).toBe('top-left')
+    // Sans verset (chant), pas de référence à éviter.
+    relayBrand({ position: 'bottom-left' })
+    send({ kind: 'song', title: 'Chant', text: 'Grâce' })
+    expect(position()).toBe('bottom-left')
+  })
+
+  it('reste hors de l’écran noir, de l’écran vide et du partage de fenêtre ; à l’accueil seulement sur demande', () => {
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia: vi.fn().mockResolvedValue({ getTracks: () => [{ stop: vi.fn() }] }) }
+    })
+    const { container } = render(<Projection />)
+    relayBrand({})
+    // Accueil par défaut (« Bienvenue ») et effacement : comme l'ancien libellé.
+    expect(container.querySelector('.church-brand')).not.toBeNull()
+    send({ kind: 'clear' })
+    expect(container.querySelector('.church-brand')).not.toBeNull()
+    for (const payload of [{ kind: 'black' }, { kind: 'blank' }, { kind: 'liveCapture', sourceId: 'window:1:0', sourceName: 'Diapos' }, { kind: 'home' }] as ProjectionPayload[]) {
+      send(payload)
+      expect(container.querySelector('.church-brand'), payload.kind).toBeNull()
+    }
+    relayBrand({ showOnHome: true })
+    expect(container.querySelector('.pscreen.home > .church-brand')).not.toBeNull()
+    send({ kind: 'image', label: 'Fond', src: 'media://m/2', mediaType: 'image' })
+    expect(container.querySelector('.church-brand')).not.toBeNull()
+  })
+
+  it('lit l’identité enregistrée au chargement, sans logo si son média est introuvable', async () => {
+    h.savedBrand = { ...BRAND, logoMediaId: 99, display: 'both' }
+    h.media = [{ id: 6, type: 'logo', title: 'Logo', category: 'Logos', color: '#000', src: 'media://m/6' }]
+    const { container } = render(<Projection />)
+    send(VERSE)
+    await waitFor(() => expect(container.querySelector('.church-brand-name')).toHaveTextContent('Église de la Grâce'))
+    expect(container.querySelector('.church-brand img')).toBeNull()
+  })
+
+  it('résout au chargement le logo enregistré dans la médiathèque (jamais une vidéo)', async () => {
+    h.savedBrand = { ...BRAND, display: 'logo' }
+    h.media = [{ id: 6, type: 'logo', title: 'Logo', category: 'Logos', color: '#000', src: 'media://m/6' }]
+    const { container, unmount } = render(<Projection />)
+    send(VERSE)
+    await waitFor(() => expect(container.querySelector('.church-brand img')).toHaveAttribute('src', 'media://m/6'))
+    unmount()
+    h.media = [{ id: 6, type: 'video', title: 'Clip', category: 'Fonds', color: '#000', src: 'media://m/6' }]
+    const video = render(<Projection />)
+    send(VERSE)
+    await act(async () => {})
+    expect(video.container.querySelector('.church-brand')).toBeNull()
+  })
+
+  it('retire un logo devenu illisible et garde le nom, sans erreur', () => {
+    const { container } = render(<Projection />)
+    send(VERSE)
+    relayBrand({})
+    fireEvent.error(container.querySelector('.church-brand img') as HTMLImageElement)
+    expect(container.querySelector('.church-brand img')).toBeNull()
+    expect(container.querySelector('.church-brand-name')).toHaveTextContent('Église de la Grâce')
+    // Un autre logo relayé ensuite s'affiche.
+    relayBrand({ logoMediaId: 7, logoSrc: 'media://m/7' })
+    expect(container.querySelector('.church-brand img')).toHaveAttribute('src', 'media://m/7')
   })
 })

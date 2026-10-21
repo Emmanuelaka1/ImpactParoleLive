@@ -8,6 +8,7 @@ import { applyStoredTheme } from './lib/theme'
 import './styles/studio.css'
 import './styles/verseReference.css'
 import './styles/timerDisplay.css'
+import './styles/churchBrand.css'
 
 // Thème de la régie dès le premier rendu (fond --slide, jetons --p-*), avant le rejeu du main.
 applyStoredTheme()
