@@ -6,6 +6,7 @@ import { orderBibleVersions, versionCode } from '@/lib/bibleVersions'
 import { THEMES as THEME_MAP } from '@/lib/theme'
 import { BACKGROUND_SETTING_KEYS, DEFAULT_SCRIM, backgroundSettingsPatch, type BackgroundTarget } from '@/lib/backgrounds'
 import { returnAfterProjectionChange, returnScreenOptions } from '@/lib/outputScreens'
+import { ReferenceStyleSettings } from '../settings/ReferenceStyleSettings'
 
 const THEMES = Object.keys(THEME_MAP)
 const BACKGROUND_ROWS: { target: BackgroundTarget; labelKey: string }[] = [
@@ -303,6 +304,7 @@ export default function ParametresScreen({ onSaved, onThemeChange, onReturnScree
         <span className="sel setting-state">{s.verseLineBreak ? t('set.verseLineBreakOn') : t('set.verseLineBreakOff')}</span>
       </div>
       </section>
+      <ReferenceStyleSettings initial={s.referenceStyle} />
       <section className="card settings-section" aria-labelledby="settings-backgrounds-title">
       <div className="sectitle" id="settings-backgrounds-title"><i className="ti ti-photo" aria-hidden="true" /> {t('set.defaultBackgrounds')}</div>
       {BACKGROUND_ROWS.map((row) => (

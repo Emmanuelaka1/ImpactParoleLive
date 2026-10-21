@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { AppSettingsView } from '@shared/types'
 
 const mocks = vi.hoisted(() => ({
   get: vi.fn(), save: vi.fn(), versions: vi.fn(), screens: vi.fn(), media: vi.fn(),
-  setProjection: vi.fn(), setReturn: vi.fn(), importBible: vi.fn(), backup: vi.fn(), restore: vi.fn()
+  setProjection: vi.fn(), setReturn: vi.fn(), importBible: vi.fn(), backup: vi.fn(), restore: vi.fn(),
+  setReferenceStyle: vi.fn()
 }))
 vi.mock('@/lib/api', () => ({
   api: {
@@ -13,7 +14,8 @@ vi.mock('@/lib/api', () => ({
     bible: { versions: mocks.versions, import: mocks.importBible },
     screens: { list: mocks.screens, setProjection: mocks.setProjection, setReturn: mocks.setReturn },
     media: { list: mocks.media },
-    backup: { create: mocks.backup, restore: mocks.restore }
+    backup: { create: mocks.backup, restore: mocks.restore },
+    projection: { setReferenceStyle: mocks.setReferenceStyle }
   }
 }))
 import ParametresScreen from '@/operator/screens/ParametresScreen'
@@ -45,6 +47,7 @@ describe('ParametresScreen', () => {
     mocks.media.mockResolvedValue([])
     mocks.setProjection.mockResolvedValue(undefined)
     mocks.setReturn.mockResolvedValue(undefined)
+    mocks.setReferenceStyle.mockResolvedValue(undefined)
   })
 
   it('affiche un échec de chargement et permet une nouvelle tentative', async () => {
@@ -317,6 +320,22 @@ describe('ParametresScreen', () => {
     })
   })
 
+  it('montre la section Référence biblique, qui s’enregistre seule et jamais par « Enregistrer les paramètres »', async () => {
+    const encadre = { preset: 'encadre', position: 'top-right', size: 'small', version: 'text', transform: 'none', colors: 'theme' } as const
+    mocks.get.mockResolvedValue({ ...settings, referenceStyle: encadre })
+    render(<ParametresScreen />)
+    const save = await screen.findByRole('button', { name: 'Enregistrer les paramètres' })
+    const section = screen.getByRole('region', { name: 'Référence biblique' })
+    expect(within(section).getByRole('radio', { name: /Encadré/ })).toHaveAttribute('aria-checked', 'true')
+    fireEvent.click(within(section).getByRole('radio', { name: /Capsule/ }))
+    await waitFor(() => expect(mocks.save).toHaveBeenCalledWith({ referenceStyle: { ...encadre, preset: 'capsule' } }))
+    expect(mocks.setReferenceStyle).toHaveBeenCalledWith({ ...encadre, preset: 'capsule' })
+    fireEvent.click(save)
+    await waitFor(() => expect(mocks.save).toHaveBeenLastCalledWith({}))
+    // L'enregistrement global renvoie l'ancien style : la section garde le sien.
+    expect(within(section).getByRole('radio', { name: /Capsule/ })).toHaveAttribute('aria-checked', 'true')
+  })
+
   it('nomme chaque contrôle et traduit le type des fonds par défaut', async () => {
     mocks.media.mockResolvedValue([
       { id: 5, title: 'Aube Dorée', type: 'video', category: 'Fonds', color: '#000', src: 'media://5' },
@@ -330,7 +349,8 @@ describe('ParametresScreen', () => {
     expect(screen.getByRole('switch', { name: 'Retour à la ligne par verset' })).toHaveAttribute('aria-checked', 'false')
     const homeScrim = screen.getByRole('slider', { name: 'Voile — Accueil assemblée' })
     expect(homeScrim).toHaveAttribute('aria-valuetext', '45 %')
-    expect(screen.getAllByRole('slider')).toHaveLength(4)
+    // Quatre voiles dans « Fonds par défaut » (la section Référence biblique a son propre curseur).
+    expect(within(screen.getByRole('region', { name: 'Fonds par défaut' })).getAllByRole('slider')).toHaveLength(4)
     expect(screen.getAllByRole('option', { name: 'Aube Dorée (vidéo)' })).toHaveLength(4)
     expect(screen.getAllByRole('option', { name: 'Ciel Clair (image)' })).toHaveLength(4)
 
