@@ -3,7 +3,7 @@ import { join } from 'path'
 import { createBackgroundUsageTracker } from './backgroundUsage'
 import { recordBackgroundUse } from './db'
 import { OUTPUT_WINDOW_ARGUMENT } from '../shared/api'
-import type { AppSettingsView, DisplayInfo, ProjectionBackground, ProjectionPayload, ReferenceStyle, ReturnTimer } from '../shared/types'
+import type { AppSettingsView, DisplayInfo, ProjectionBackground, ProjectionPayload, ReferenceStyle, ReturnTimer, TimerDisplayStyle } from '../shared/types'
 
 type Page = 'index' | 'projection' | 'return'
 
@@ -39,6 +39,8 @@ export interface WindowManager {
   setReturnBackground(background: ProjectionBackground): void
   /** Style de la référence biblique : toutes les sorties, mémorisé et rejoué à leur (re)chargement. */
   setReferenceStyle(style: ReferenceStyle): void
+  /** Styles de l'horloge, du minuteur pasteur et du compte à rebours : comme le style de la référence. */
+  setTimerStyle(style: TimerDisplayStyle): void
 }
 
 // Le preload compilé ne requiert que 'electron' (contextBridge + ipcRenderer) : le
@@ -124,8 +126,18 @@ export function createWindowManager(options: WindowManagerOptions): WindowManage
   // Un envoi dédié reste prioritaire jusqu'à la prochaine projection assemblée.
   let lastReturnContent: ProjectionPayload | null | undefined
   let lastReturnBackground: ProjectionBackground | null = null
-  // Dernier style relayé par la régie ; avant le premier relais, les sorties lisent les réglages.
-  let lastReferenceStyle: ReferenceStyle | null = null
+  // Styles d'affichage (référence biblique, horloge et minuteurs) : dernier relais de la régie par
+  // canal, rejoué aux sorties qui (re)chargent ; avant le premier relais, elles lisent les réglages.
+  const displayStyles = new Map<string, unknown>()
+
+  function setDisplayStyle(channel: string, style: unknown): void {
+    displayStyles.set(channel, style)
+    outputWindows().forEach((w) => w.webContents.send(channel, style))
+  }
+
+  function replayDisplayStyles(win: BrowserWindow): void {
+    displayStyles.forEach((style, channel) => win.webContents.send(channel, style))
+  }
 
   function loadPage(win: BrowserWindow, page: Page): void {
     if (options.rendererUrl) win.loadURL(`${options.rendererUrl}/${page}.html`)
@@ -150,7 +162,7 @@ export function createWindowManager(options: WindowManagerOptions): WindowManage
     win.webContents.on('did-finish-load', () => {
       if (lastProjectionPayload) win.webContents.send('projection:update', lastProjectionPayload)
       if (lastProjectionBackground) win.webContents.send('projection:background', lastProjectionBackground)
-      if (lastReferenceStyle) win.webContents.send('projection:referenceStyle', lastReferenceStyle)
+      replayDisplayStyles(win)
     })
     return win
   }
@@ -235,7 +247,7 @@ export function createWindowManager(options: WindowManagerOptions): WindowManage
       else if (lastProjectionPayload) returnWin?.webContents.send('projection:update', lastProjectionPayload)
       if (lastReturnTimer && lastReturnTimer.text) returnWin?.webContents.send('return:timer', lastReturnTimer)
       if (lastReturnBackground) returnWin?.webContents.send('return:background', lastReturnBackground)
-      if (lastReferenceStyle) returnWin?.webContents.send('projection:referenceStyle', lastReferenceStyle)
+      if (returnWin) replayDisplayStyles(returnWin)
     })
   }
 
@@ -408,8 +420,11 @@ export function createWindowManager(options: WindowManagerOptions): WindowManage
     },
     // Style de la référence biblique, commun à la projection, aux miroirs et à l'écran pasteur.
     setReferenceStyle(style) {
-      lastReferenceStyle = style
-      outputWindows().forEach((w) => w.webContents.send('projection:referenceStyle', style))
+      setDisplayStyle('projection:referenceStyle', style)
+    },
+    // Horloge et minuteur pasteur (écran de retour), compte à rebours projeté (projection, miroirs).
+    setTimerStyle(style) {
+      setDisplayStyle('projection:timerStyle', style)
     }
   }
 }

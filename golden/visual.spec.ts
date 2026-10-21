@@ -77,6 +77,16 @@ async function sendReferenceStyle(page: Page, style: object): Promise<void> {
   }, style)
 }
 
+/** Styles de l'horloge et des minuteurs relayés par la régie (canal du mock navigateur). */
+async function sendTimerStyle(page: Page, style: object): Promise<void> {
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+  await page.evaluate((value) => {
+    const channel = new BroadcastChannel('ipl-timer-style')
+    channel.postMessage(value)
+    channel.close()
+  }, style)
+}
+
 async function sendProjection(page: Page, payload: object): Promise<void> {
   // Le mock BroadcastChannel n'a pas le cache de rejeu du preload Electron :
   // laisser les effets React s'abonner avant le premier message du scénario.
@@ -669,3 +679,81 @@ for (const { name, size, reference, style } of REFERENCE_STYLE_CASES) {
     await expectGolden(page, `projection-reference-${name}.png`, false)
   })
 }
+
+// Styles de l'horloge et du minuteur de l'écran pasteur (Paramètres › Horloge et minuteurs) : rendu,
+// états écrits, cohabitation avec la référence dans l'en-tête et absence de débordement.
+const CLOCK = { preset: 'panneau', format: 'hh:mm:ss', hour12: false, size: 'medium', colors: 'theme' }
+const TIMER = { preset: 'panneau', label: 'beside', size: 'medium', progress: false, colors: 'theme' }
+const COUNTDOWN = { preset: 'grand', size: 'medium', showLabel: true }
+const BADGE = { preset: 'badge', position: 'top-left', size: 'medium', version: 'badge', transform: 'theme', colors: 'theme' }
+const PASTOR_TIMER_CASES = [
+  { name: 'horloge-segments-12h', size: { width: 1600, height: 900 }, reference: BADGE, timer: null,
+    style: { clock: { ...CLOCK, preset: 'segments', format: 'hh:mm', hour12: true, size: 'large' }, timer: TIMER, countdown: COUNTDOWN } },
+  { name: 'minuteur-neon-seuil-barre', size: { width: 1024, height: 768 }, reference: BADGE,
+    timer: { text: '01:12', label: 'Témoignage de la famille Dupont', alert: 'warn', progress: 0.88 },
+    style: { clock: CLOCK, timer: { ...TIMER, preset: 'neon', progress: true }, countdown: COUNTDOWN } },
+  { name: 'minuteur-contour-depasse-grand', size: { width: 1024, height: 768 },
+    reference: { ...BADGE, preset: 'bandeau', size: 'large', transform: 'uppercase' },
+    timer: { text: '-1:02:05', label: 'Témoignage de la famille Dupont', alert: 'over', progress: 1 },
+    style: { clock: CLOCK, timer: { ...TIMER, preset: 'contour', label: 'above', size: 'large', progress: true }, countdown: COUNTDOWN } },
+  { name: 'minuteur-classique-personnalise', size: { width: 1600, height: 900 }, reference: BADGE,
+    timer: { text: '07:24', label: 'Prédication', progress: 0.26 },
+    style: { clock: CLOCK, timer: { ...TIMER, preset: 'classique', progress: true, colors: 'custom', normal: '#1d2a6b', warn: '#ff8800', over: '#a000c8' }, countdown: COUNTDOWN } }
+] as const
+
+for (const { name, size, reference, timer, style } of PASTOR_TIMER_CASES) {
+  test(`golden - pasteur — styles d'horloge et de minuteur : ${name}`, async ({ page }) => {
+    await page.setViewportSize(size)
+    await openStablePage(page, '/return.html')
+    await sendReferenceStyle(page, reference)
+    await sendTimerStyle(page, style)
+    await sendProjection(page, {
+      kind: 'verse',
+      text: "Nous ne voulons pas, frères, que vous soyez dans l'ignorance au sujet de ceux qui dorment, afin que vous ne vous affligiez pas comme les autres qui n'ont point d'espérance.",
+      reference: '1 Thessaloniciens 4:13-18 · NEG79'
+    })
+    if (timer) {
+      await page.evaluate((value) => {
+        const channel = new BroadcastChannel('ipl-return')
+        channel.postMessage(value)
+        channel.close()
+      }, timer)
+      await expect(page.locator('.rtimer-v')).toHaveText(timer.text)
+      // L'état ne repose pas sur la seule couleur.
+      if ('alert' in timer) await expect(page.locator('.td-state')).toHaveText(timer.alert === 'over' ? 'Temps dépassé' : 'Seuil atteint')
+    }
+    const display = page.locator('.rheader > .td')
+    await expect(display).toHaveAttribute('data-td-style', timer ? style.timer.preset : style.clock.preset)
+    // Horloge ou minuteur, référence et texte restent entiers à l'écran, sans se chevaucher.
+    await expect.poll(() => page.evaluate(() => {
+      const inside = (node: Element | null): boolean => {
+        const rect = node?.getBoundingClientRect()
+        return !!rect && rect.left >= -0.5 && rect.top >= -0.5 && rect.right <= innerWidth + 0.5 && rect.bottom <= innerHeight + 0.5
+      }
+      const td = document.querySelector('.rheader > .td')
+      const ref = document.querySelector('.rheader > .rref.verse-ref')
+      const text = document.querySelector('.rtext')
+      const a = td?.getBoundingClientRect()
+      const b = ref?.getBoundingClientRect()
+      const apart = !!a && !!b && (a.right <= b.left + 1 || b.right <= a.left + 1 || a.bottom <= b.top + 1 || b.bottom <= a.top + 1)
+      const fits = [...(td?.querySelectorAll('.td-value, .td-label') ?? [])].every((node) => node.scrollWidth <= node.clientWidth + 1 && inside(node))
+      return inside(td) && inside(ref) && inside(text) && apart && fits
+    })).toBe(true)
+    await expectGolden(page, `return-timer-${name}.png`, false)
+  })
+}
+
+test('golden - projection — compte à rebours néon', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await openStablePage(page, '/projection.html')
+  await sendTimerStyle(page, { clock: CLOCK, timer: TIMER, countdown: { preset: 'neon', size: 'large', showLabel: true } })
+  await sendProjection(page, { kind: 'timer', text: '-1:02:05', label: 'Le culte commence dans' })
+  const countdown = page.locator('.pc.cd')
+  await expect(countdown).toHaveAttribute('data-cd-style', 'neon')
+  await expect(countdown.locator('.cd-label')).toHaveText('Le culte commence dans')
+  await expect.poll(() => countdown.locator('.cd-value').evaluate((node) => {
+    const rect = node.getBoundingClientRect()
+    return rect.left >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight
+  })).toBe(true)
+  await expectGolden(page, 'projection-countdown-neon.png', false)
+})

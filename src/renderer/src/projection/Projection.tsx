@@ -8,10 +8,11 @@ import { useOutputSettings } from '@/lib/useOutputSettings'
 import { useOutputTextFit } from '@/lib/useOutputTextFit'
 import { VerseReference } from '@/components/VerseReference'
 import { VerseRows } from '@/components/OutputLayers'
+import { ProjectedCountdown } from '@/components/TimerDisplay'
 
 export default function Projection(): JSX.Element {
   const [payload, setPayload] = useState<ProjectionPayload | null>(null)
-  const { bg, verseLineBreak, lang, referenceStyle } = useOutputSettings('projection')
+  const { bg, verseLineBreak, lang, referenceStyle, timerStyle } = useOutputSettings('projection')
   // Langue d'interface enregistrée (relue quand la régie la change) : la salle suit la régie.
   const t: Translator = (key, params) => translate(lang, key, params)
   useEffect(() => api.projection.onUpdate(setPayload), [])
@@ -144,12 +145,7 @@ export default function Projection(): JSX.Element {
           : <video ref={liveCaptureRef} className="pbg pmedia live-capture-video" autoPlay muted playsInline />
       )}
 
-      {payload?.kind === 'timer' && (
-        <div className="pc">
-          <div className="ptimer">{payload.text}</div>
-          {payload.label && <div className="pref">{payload.label}</div>}
-        </div>
-      )}
+      {payload?.kind === 'timer' && <ProjectedCountdown text={payload.text} label={payload.label} style={timerStyle.countdown} />}
 
       {payload?.kind === 'text' && (
         <div className="pc text-fit" ref={pcRef}><div className="pverse" ref={txtRef} style={{ whiteSpace: 'pre-line' }}>{payload.text}</div></div>

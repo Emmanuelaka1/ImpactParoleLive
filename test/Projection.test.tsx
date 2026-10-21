@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi } from 'vitest'
 import { render, screen, act } from '@testing-library/react'
-import type { ProjectionPayload, ReferenceStyle } from '@shared/types'
+import type { ProjectionPayload, ReferenceStyle, TimerDisplayStyle } from '@shared/types'
+import { DEFAULT_TIMER_STYLE } from '@shared/timerStyle'
 
 // Capture les callbacks branchés par la fenêtre de projection (mise à jour + contrôle).
 const h = vi.hoisted(() => ({
   update: null as ((p: ProjectionPayload) => void) | null,
-  referenceStyle: null as ((style: ReferenceStyle) => void) | null
+  referenceStyle: null as ((style: ReferenceStyle) => void) | null,
+  timerStyle: null as ((style: TimerDisplayStyle) => void) | null
 }))
 vi.mock('@/lib/api', () => ({
   api: {
@@ -15,7 +17,8 @@ vi.mock('@/lib/api', () => ({
       onControl: () => () => {},
       onBackground: () => () => {},
       onTheme: () => () => {},
-      onReferenceStyle: (cb: (style: ReferenceStyle) => void) => { h.referenceStyle = cb; return () => {} }
+      onReferenceStyle: (cb: (style: ReferenceStyle) => void) => { h.referenceStyle = cb; return () => {} },
+      onTimerStyle: (cb: (style: TimerDisplayStyle) => void) => { h.timerStyle = cb; return () => {} }
     },
     media: { list: async () => [] },
     settings: {
@@ -85,6 +88,28 @@ describe('Projection — rendu', () => {
     act(() => h.referenceStyle?.({ preset: 'bandeau', position: 'top-left', size: 'géant' } as unknown as ReferenceStyle))
     expect(frame).toHaveAttribute('data-ref-position', 'bottom-center')
     expect(reference()).toHaveAttribute('data-ref-size', 'medium')
+  })
+
+  it('projette le compte à rebours au style relayé par la régie (modèle, taille, libellé)', () => {
+    const { container } = render(<Projection />)
+    send({ kind: 'timer', text: '05:00', label: 'Le culte commence dans' })
+    const countdown = (): Element | null => container.querySelector('.pscreen > .pc.cd')
+    // Style par défaut : grands chiffres, taille moyenne, libellé affiché (rendu historique).
+    expect(countdown()).toHaveAttribute('data-cd-style', 'grand')
+    expect(countdown()).toHaveAttribute('data-cd-size', 'medium')
+    expect(container.querySelector('.ptimer.cd-value')).toHaveTextContent('05:00')
+    expect(container.querySelector('.pref.cd-label')).toHaveTextContent('Le culte commence dans')
+    act(() => h.timerStyle?.({ ...DEFAULT_TIMER_STYLE, countdown: { preset: 'neon', size: 'large', showLabel: false } }))
+    expect(countdown()).toHaveAttribute('data-cd-style', 'neon')
+    expect(countdown()).toHaveAttribute('data-cd-size', 'large')
+    expect(container.querySelector('.cd-label')).toBeNull()
+    // Style reçu normalisé : un modèle inconnu revient aux grands chiffres.
+    act(() => h.timerStyle?.({ countdown: { preset: 'segments', size: 'small', showLabel: true } } as unknown as TimerDisplayStyle))
+    expect(countdown()).toHaveAttribute('data-cd-style', 'grand')
+    expect(countdown()).toHaveAttribute('data-cd-size', 'small')
+    // Sans libellé dans le contenu, rien sous les chiffres.
+    send({ kind: 'timer', text: '04:59' })
+    expect(container.querySelector('.cd-label')).toBeNull()
   })
 
   it('active le retour à la ligne des versets quand le payload le demande', () => {

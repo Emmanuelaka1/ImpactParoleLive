@@ -7,6 +7,7 @@ import { DEFAULT_EMPHASIS_COLOR, emphasisSet, renderEmphasis } from '@/lib/empha
 import { BackgroundLayer, TimerOrClock, VerseRows } from '@/components/OutputLayers'
 import { VerseReference } from '@/components/VerseReference'
 import { useReferenceStyle } from '@/lib/referenceStyleBus'
+import { useTimerStyle } from '@/lib/timerStyleBus'
 import type { Slide } from './stage'
 
 /**
@@ -187,6 +188,7 @@ export function ReturnPreview({ content, background, black = false, verseLineBre
 }): JSX.Element {
   const lang = useContext(LangContext)
   const referenceStyle = useReferenceStyle()
+  const timerStyle = useTimerStyle()
   const timer = useSyncExternalStore(subscribeReturnTimer, getReturnTimer)
   const emph = emphasisSet(content?.emphasis)
   const verseLayoutClass = content?.verses?.length ? (verseLineBreak ? ' verse-lines' : ' verse-inline') : ''
@@ -197,7 +199,7 @@ export function ReturnPreview({ content, background, black = false, verseLineBre
     <div className={`rprev${verseLayoutClass}`} style={{ '--emph': content?.emphasisColor ?? DEFAULT_EMPHASIS_COLOR } as React.CSSProperties}>
       <BackgroundLayer bg={background} className="rprev-bg" scrimClassName="rprev-scrim" />
       {/* En haut à droite : le décompteur s'il est actif, sinon l'horloge (comme la vraie fenêtre pasteur). */}
-      <TimerOrClock timer={timer} prefix="rprev-" lang={lang} />
+      <TimerOrClock timer={timer} prefix="rprev-" lang={lang} style={timerStyle} />
       {content && reference && <VerseReference className="mref" reference={reference} referenceStyle={referenceStyle} />}
       <div className="rprev-main">
         {content && (

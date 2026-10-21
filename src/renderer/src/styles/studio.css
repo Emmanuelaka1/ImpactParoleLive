@@ -572,7 +572,6 @@ button { font-family: inherit; color: inherit; cursor: pointer; }
 .rprev { position: relative; background: #06070e; border: 1px solid var(--line); border-radius: var(--radius); min-height: 240px; padding: 14px 18px; display: grid; grid-template-rows: auto 1fr auto; gap: 6px; color: #fff; overflow: hidden; }
 .rprev-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 0; }
 .rprev-scrim { position: absolute; inset: 0; background: #04081a; z-index: 0; }
-.rprev-clock { position: relative; z-index: 3; font-family: var(--mono); font-size: 13px; text-align: right; letter-spacing: .5px; opacity: .82; }
 .rprev-main { position: static; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; min-height: 0; gap: 5px; }
 .rprev-main > * { position: relative; z-index: 1; }
 .rprev-text { font-size: 15.5px; line-height: 1.44; max-width: 94%; white-space: pre-line; display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
@@ -581,19 +580,7 @@ button { font-family: inherit; color: inherit; cursor: pointer; }
 .rprev-text .vrow + .vrow { margin-top: .36em; }
 .rprev-ref { font-size: 10.5px; color: #cfd8ea; text-transform: uppercase; letter-spacing: .05em; }
 .rprev-idle { font-size: 12px; color: var(--muted); }
-/* Décompteur en haut à droite, à la place de l'horloge (quand un minuteur est actif). */
-.rprev-clock-timer {
-  justify-self: center; width: fit-content; max-width: 92%;
-  display: flex; align-items: baseline; justify-content: center; gap: 8px;
-  padding: 6px 11px; border: 1px solid rgba(90, 231, 191, .24); border-radius: 10px;
-  background: linear-gradient(180deg, rgba(7, 16, 31, .82), rgba(8, 20, 36, .66));
-  box-shadow: 0 8px 24px rgba(0,0,0,.22), inset 0 1px 0 rgba(255,255,255,.08);
-  opacity: 1; text-align: center;
-}
-.rprev-timer-l { font-size: 11.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
-.rprev-timer-v { font-family: var(--mono); font-size: 21px; font-weight: 600; color: var(--p-accent); letter-spacing: .5px; }
-.rprev-clock-timer.warn .rprev-timer-v { color: var(--p-warn); } /* seuil atteint (jaune) */
-.rprev-clock-timer.over .rprev-timer-v { color: var(--p-danger); } /* temps écoulé / dépassement (rouge) */
+/* Horloge et décompteur de la miniature : styles/timerDisplay.css. */
 
 .tb { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; padding: 9px 14px; border-radius: 10px; border: 1px solid var(--line); color: var(--txt); background: transparent; transition: var(--t-colors), filter .15s ease; }
 .tb:not(.go):hover { border-color: var(--accent); color: var(--txt); }
@@ -626,7 +613,6 @@ button { font-family: inherit; color: inherit; cursor: pointer; }
 .pscreen .plogo { position: absolute; right: 2vw; bottom: 1.6vh; font-size: clamp(12px, 1.2vw, 18px); color: #aeb7c9; }
 .pscreen .pwelcome { font-size: clamp(26px, 4vw, 56px); font-weight: 600; }
 .pscreen .pwelcome small { display: block; font-size: clamp(13px, 1.4vw, 20px); font-weight: 400; color: #aab2c6; margin-top: 2vh; }
-.pscreen .ptimer { font-family: var(--mono); font-size: clamp(64px, 15vw, 200px); font-weight: 500; letter-spacing: 2px; text-shadow: 0 2px 18px rgba(0,0,0,.6); }
 
 /* ---------- en-tête avec action à droite ---------- */
 .ch-r { margin-left: auto; min-width: 0; text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--hint); display: flex; gap: 8px; align-items: center; justify-content: flex-end; flex-wrap: wrap; }
@@ -1003,38 +989,17 @@ button { font-family: inherit; color: inherit; cursor: pointer; }
 .rheader { position: relative; z-index: 1; display: grid; align-items: start; min-width: 0; }
 .rscreen.verse-mode .rheader { grid-template-columns: max-content minmax(0, 1fr); gap: clamp(18px, 2.5vw, 34px); }
 .rscreen.verse-mode .rclock { grid-column: 2; grid-row: 1; justify-self: end; max-width: 100%; }
-.rscreen.verse-mode .rclock-timer { flex-wrap: wrap; }
-.rscreen.verse-mode .rtimer-l { min-width: 0; overflow-wrap: anywhere; }
 @media (max-width: 760px) {
   .rscreen.verse-mode .rheader { grid-template-columns: minmax(0, 1fr); }
   .rscreen.verse-mode .rclock { grid-column: 1; grid-row: 2; }
 }
-.rclock {
-  position: relative; z-index: 1; justify-self: end; width: fit-content;
-  font-family: var(--mono); font-size: clamp(40px, 5vw, 78px); font-weight: 560; line-height: 1; text-align: right; letter-spacing: .025em;
-  padding: .18em .32em; border: 1px solid rgba(255,255,255,.14); border-radius: .24em;
-  background: rgba(3,8,18,.5); box-shadow: 0 16px 38px rgba(0,0,0,.2), inset 0 1px 0 rgba(255,255,255,.08); opacity: .96;
-}
+/* Horloge et décompteur (styles réglables dans Paramètres) : styles/timerDisplay.css. */
 .rmain { position: relative; z-index: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; min-height: 0; min-width: 0; padding-bottom: clamp(26px, 5vh, 64px); }
 .rtext { font-size: clamp(28px, 3.8vw, 60px); line-height: 1.4; max-width: min(92vw, 100%); min-width: 0; flex-shrink: 0; overflow-wrap: anywhere; white-space: pre-line; text-shadow: var(--p-shadow, 0 2px 18px rgba(0,0,0,.6)); }
 .rscreen.verse-mode .vlines { transform: none; }
 .rref { margin-top: 3vh; max-width: 100%; flex-shrink: 0; overflow-wrap: anywhere; font-size: clamp(16px, 1.8vw, 28px); color: var(--p-ref-color, #cfd8ea); text-transform: var(--p-ref-transform, uppercase); letter-spacing: .05em; }
-/* Décompteur en haut à droite, à la place de l'horloge (quand un minuteur est actif). */
-.rclock-timer {
-  justify-self: center; width: fit-content; max-width: min(92vw, 980px);
-  display: flex; align-items: baseline; justify-content: center; gap: 1.6vw;
-  padding: clamp(12px, 1.4vh, 24px) clamp(22px, 3vw, 56px);
-  border: 1px solid rgba(90, 231, 191, .28); border-radius: clamp(14px, 1.3vw, 28px);
-  background: linear-gradient(180deg, rgba(7, 16, 31, .84), rgba(8, 20, 36, .68));
-  box-shadow: 0 1.6vh 4.2vh rgba(0,0,0,.28), inset 0 1px 0 rgba(255,255,255,.1);
-  opacity: 1; text-align: center;
-}
-.rtimer-l { font-size: 2.4vw; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
-.rtimer-v { font-family: var(--mono); font-size: 7.8vw; font-weight: 600; color: var(--p-accent); letter-spacing: 1px; }
-.rclock-timer.warn .rtimer-v { color: var(--p-warn); } /* seuil atteint (jaune) */
-.rclock-timer.over .rtimer-v { color: var(--p-danger); } /* temps écoulé / dépassement (rouge) */
 /* Thèmes clairs : les libellés posés sur --slide (toujours sombre) prennent l'encre de projection. */
-:root[data-scheme="light"] :is(.rtimer-l, .rprev-timer-l, .rprev-idle, .mpreview > i) { color: var(--p-ref-color); }
+:root[data-scheme="light"] :is(.rprev-idle, .mpreview > i) { color: var(--p-ref-color); }
 
 /* ---------- minuteurs ---------- */
 .big-timer { font-family: var(--mono); font-size: 58px; font-weight: 500; letter-spacing: 1px; text-align: center; margin: 10px 0; }
@@ -1675,7 +1640,6 @@ button { font-family: inherit; color: inherit; cursor: pointer; }
   font-size: 9.5px;
   margin-top: 6px;
 }
-.content-preview-grid > .monitor-dock .rprev-clock { font-size: 11px; }
 .content-preview-grid > .monitor-dock .prevacts {
   gap: 4px;
   flex-wrap: nowrap;

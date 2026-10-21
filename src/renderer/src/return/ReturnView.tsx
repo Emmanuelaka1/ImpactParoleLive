@@ -17,7 +17,7 @@ export default function ReturnView(): JSX.Element {
   // assemblée (miroir) et un envoi dédié « écran pasteur » (return:content). Voir App.tsx.
   const [payload, setPayload] = useState<ProjectionPayload | null>(null)
   const [timer, setTimer] = useState<ReturnTimer | null>(null)
-  const { bg, verseLineBreak, lang, referenceStyle } = useOutputSettings('return')
+  const { bg, verseLineBreak, lang, referenceStyle, timerStyle } = useOutputSettings('return')
 
   useEffect(() => api.projection.onUpdate(setPayload), [])
   useEffect(() => api.returnScreen.onContent(setPayload), [])
@@ -43,8 +43,8 @@ export default function ReturnView(): JSX.Element {
       <div className="rheader">
         {/* Même style que la salle (taille, version, casse, couleurs) ; la place reste l'en-tête. */}
         {isVerse && content?.ref && <VerseReference className="rref" reference={content.ref} referenceStyle={referenceStyle} />}
-        {/* Le décompteur remplace l'horloge lorsqu'un minuteur est actif (§4.3). */}
-        <TimerOrClock timer={timer} prefix="r" lang={lang} />
+        {/* Le décompteur remplace l'horloge lorsqu'un minuteur est actif (§4.3), aux styles choisis. */}
+        <TimerOrClock timer={timer} prefix="r" lang={lang} style={timerStyle} />
       </div>
       <div className="rmain" ref={frameRef}>
         {content ? (

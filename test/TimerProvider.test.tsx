@@ -11,6 +11,8 @@ vi.mock('@/lib/returnbus', () => ({ publishReturnTimer }))
 
 import { TimerProvider, targetSecondsUntil, useTimer, type TimerState } from '@/lib/timer'
 import { LangContext } from '@/lib/i18n'
+import { publishTimerStyle } from '@/lib/timerStyleBus'
+import { DEFAULT_TIMER_STYLE } from '@shared/timerStyle'
 
 let monotonicMs: number
 let timer: TimerState
@@ -64,7 +66,7 @@ describe('TimerProvider — temps écoulé et reprise', () => {
 
     expect(timer.remaining).toBe(570)
     expect(screen.getByTestId('timer-display')).toHaveTextContent('09:30')
-    const expected = { text: '09:30', label: 'Prédication', alert: undefined }
+    const expected = { text: '09:30', label: 'Prédication', alert: undefined, progress: 0.05 }
     expect(setTimer).toHaveBeenLastCalledWith(expected)
     expect(publishReturnTimer).toHaveBeenLastCalledWith(expected)
     // A heartbeat capturing the previous render must not publish 10:00 again
@@ -181,7 +183,7 @@ describe('TimerProvider — temps écoulé et reprise', () => {
     expect(timer.remaining).toBe(-5)
     expect(timer.display).toBe('-00:05')
     expect(setTimer).toHaveBeenLastCalledWith({
-      text: '-00:05', label: 'Prédication', alert: 'over'
+      text: '-00:05', label: 'Prédication', alert: 'over', progress: 1
     })
   })
 
@@ -192,7 +194,7 @@ describe('TimerProvider — temps écoulé et reprise', () => {
 
     wakeAfter(30_000)
     expect(setTimer).toHaveBeenLastCalledWith({
-      text: '09:30', label: 'Prédication', alert: undefined
+      text: '09:30', label: 'Prédication', alert: undefined, progress: 0.05
     })
 
     view.rerender(<TimerProvider><Consumer /></TimerProvider>)
@@ -215,7 +217,7 @@ describe('TimerProvider — temps écoulé et reprise', () => {
     expect(timer.remaining).toBe(570)
     expect(timer.display).toBe('09:30')
     expect(setTimer).toHaveBeenLastCalledWith({
-      text: '09:30', label: 'Prédication', alert: undefined
+      text: '09:30', label: 'Prédication', alert: undefined, progress: 0.05
     })
   })
 })
@@ -250,6 +252,50 @@ describe('targetSecondsUntil — heure cible', () => {
   })
 })
 
+describe('TimerProvider — barre de progression et format de l’horloge', () => {
+  afterEach(() => { act(() => { publishTimerStyle(DEFAULT_TIMER_STYLE) }) })
+
+  it('publie la part écoulée du décompte, bornée à 1 en dépassement et à 0 quand on ajoute du temps', () => {
+    renderTimer()
+    startOnReturn()
+    expect(timer.progress).toBe(0)
+    wakeAfter(150_000)
+    expect(timer.progress).toBe(0.25)
+    expect(setTimer).toHaveBeenLastCalledWith({ text: '07:30', label: 'Prédication', alert: undefined, progress: 0.25 })
+    // Une seconde sur dix minutes : arrondi au millième.
+    wakeAfter(1_000)
+    expect(timer.progress).toBe(0.252)
+    // Cinq minutes ajoutées puis encore cinq : plus de temps que la durée prévue, la barre repart de zéro.
+    act(() => { timer.setRemaining((remaining) => remaining + 600) })
+    expect(timer.progress).toBe(0)
+    act(() => { timer.setRemaining(-30) })
+    expect(timer.progress).toBe(1)
+    expect(publishReturnTimer).toHaveBeenLastCalledWith({ text: '-00:30', label: 'Prédication', alert: 'over', progress: 1 })
+  })
+
+  it('n’envoie aucune part écoulée pour l’horloge, le chronomètre ni l’heure cible', () => {
+    vi.setSystemTime(new Date(2026, 9, 20, 10, 0, 0))
+    renderTimer()
+    act(() => { timer.setOnReturn(true) })
+    for (const type of ['clock', 'stopwatch', 'target'] as const) {
+      act(() => { timer.setType(type) })
+      expect(timer.progress, type).toBeUndefined()
+      expect(setTimer.mock.lastCall?.[0], type).not.toHaveProperty('progress')
+    }
+    act(() => { timer.setType('speaker') })
+    expect(timer.progress).toBe(0)
+  })
+
+  it('affiche le minuteur « Horloge » au format de l’horloge pasteur (12 h, sans secondes)', () => {
+    vi.setSystemTime(new Date(2026, 9, 20, 21, 5, 3))
+    renderTimer()
+    act(() => { timer.setType('clock') })
+    expect(timer.display).toBe('21:05:03')
+    act(() => { publishTimerStyle({ ...DEFAULT_TIMER_STYLE, clock: { ...DEFAULT_TIMER_STYLE.clock, format: 'hh:mm', hour12: true } }) })
+    expect(timer.display).toBe('9:05 PM')
+  })
+})
+
 describe('TimerProvider — heure cible et langue', () => {
   it('affiche le dépassement de l’heure cible et retire l’alerte quand l’heure est vidée', () => {
     vi.setSystemTime(new Date(2026, 9, 20, 10, 59, 30))
@@ -278,7 +324,7 @@ describe('TimerProvider — heure cible et langue', () => {
   it('publie vers l’écran pasteur des libellés dans la langue de l’interface', () => {
     render(<LangContext.Provider value="en"><TimerProvider><Consumer /></TimerProvider></LangContext.Provider>)
     act(() => { timer.setOnReturn(true) })
-    expect(setTimer).toHaveBeenLastCalledWith({ text: '10:00', label: 'Sermon', alert: undefined })
+    expect(setTimer).toHaveBeenLastCalledWith({ text: '10:00', label: 'Sermon', alert: undefined, progress: 0 })
 
     act(() => { timer.setType('clock') })
     expect(timer.label).toBe('Clock')
@@ -292,11 +338,11 @@ describe('TimerProvider — heure cible et langue', () => {
   it('traduit l’intervention par défaut quand la langue arrive après le montage, sans retraduire une saisie', () => {
     const view = render(<LangContext.Provider value="fr"><TimerProvider><Consumer /></TimerProvider></LangContext.Provider>)
     act(() => { timer.setOnReturn(true) })
-    expect(setTimer).toHaveBeenLastCalledWith({ text: '10:00', label: 'Prédication', alert: undefined })
+    expect(setTimer).toHaveBeenLastCalledWith({ text: '10:00', label: 'Prédication', alert: undefined, progress: 0 })
 
     view.rerender(<LangContext.Provider value="en"><TimerProvider><Consumer /></TimerProvider></LangContext.Provider>)
     expect(timer.speaker).toBe('Sermon')
-    expect(setTimer).toHaveBeenLastCalledWith({ text: '10:00', label: 'Sermon', alert: undefined })
+    expect(setTimer).toHaveBeenLastCalledWith({ text: '10:00', label: 'Sermon', alert: undefined, progress: 0 })
 
     act(() => { timer.setSpeaker((current) => `${current} 2`) })
     view.rerender(<LangContext.Provider value="fr"><TimerProvider><Consumer /></TimerProvider></LangContext.Provider>)

@@ -14,6 +14,7 @@ import { backgroundFromSettings } from '@/lib/backgrounds'
 import { readStored, writeStored } from '@/lib/safeStorage'
 import { projectionBackgroundBus, returnBackgroundBus, setProjectionBackground, setReturnBackground } from '@/lib/outputBackgrounds'
 import { applyReferenceStyle } from '@/lib/referenceStyleBus'
+import { applyTimerStyle } from '@/lib/timerStyleBus'
 import type { AppSettingsView, DerouleItem, MediaItem, ProjectionBackground, VerseLine, ProjectionPayload } from '@shared/types'
 import { slideFromPayload, type Slide, type Stage, type SongNavigator } from './stage'
 import BibleScreen from './screens/BibleScreen'
@@ -221,6 +222,8 @@ export default function App(): JSX.Element {
       void applyDefaultBackgrounds(s).catch(reportOutputError)
       // Style de la référence enregistré : moniteurs de la régie et sorties (Paramètres le modifie ensuite).
       void applyReferenceStyle(s.referenceStyle).catch(reportOutputError)
+      // Styles de l'horloge et des minuteurs enregistrés : de même (moniteurs, moteur, sorties).
+      void applyTimerStyle(s.timerStyle).catch(reportOutputError)
     }).catch((error: unknown) => {
       // Réglages illisibles : la régie garde ses valeurs par défaut et reste utilisable.
       console.error('[réglages]', error)

@@ -1,7 +1,10 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
+import type { ReturnTimer } from '@shared/types'
 import { api } from '@/lib/api'
+import { formatClockText } from '@/lib/clockFormat'
 import { formatDuration as fmt } from '@/lib/format'
 import { publishReturnTimer } from '@/lib/returnbus'
+import { useTimerStyle } from '@/lib/timerStyleBus'
 import { LangContext, useT } from '@/lib/i18n'
 
 export type TimerType = 'clock' | 'countdown' | 'target' | 'stopwatch' | 'speaker'
@@ -31,6 +34,8 @@ export interface TimerState {
   label: string
   /** Niveau d'alerte : 'warn' = seuil atteint (jaune), 'over' = temps écoulé/dépassement (rouge), sinon undefined. */
   alert: 'warn' | 'over' | undefined
+  /** Part écoulée de la durée (0–1, 1 en dépassement) pour les décomptes ; sinon undefined. */
+  progress: number | undefined
   reset: () => void
   setDuration: (min: number) => void
   isCountdown: boolean
@@ -96,6 +101,8 @@ export function TimerProvider({ children }: { children: ReactNode }): JSX.Elemen
   // Monté sous LangContext : les libellés poussés vers l'écran pasteur suivent la langue de l'interface.
   const t = useT()
   const lang = useContext(LangContext)
+  // Format de l'horloge pasteur (Paramètres › Horloge et minuteurs) : le minuteur « Horloge » le suit.
+  const clockStyle = useTimerStyle().clock
   const counter = useRef<Counter | null>(null)
   if (!counter.current) counter.current = {
     type: 'countdown', total: 600, remainingMs: 600_000, elapsedMs: 0,
@@ -194,7 +201,7 @@ export function TimerProvider({ children }: { children: ReactNode }): JSX.Elemen
   const targetRemaining = useMemo(() => targetSecondsUntil(targetHM, now), [targetHM, now])
 
   const display =
-    type === 'clock' ? now.toLocaleTimeString(lang === 'en' ? 'en-GB' : 'fr-FR')
+    type === 'clock' ? formatClockText(now, lang, clockStyle)
     : type === 'stopwatch' ? fmt(elapsed)
     : type === 'target' ? (targetRemaining == null ? '--:--' : fmt(targetRemaining))
     : fmt(remaining)
@@ -216,20 +223,26 @@ export function TimerProvider({ children }: { children: ReactNode }): JSX.Elemen
     : threshold > 0 && alertSeconds <= threshold ? 'warn'
     : undefined
 
+  // Part écoulée de la durée (barre de progression pasteur) : décomptes seulement, bornée à 1 en
+  // dépassement et à 0 quand des minutes ajoutées dépassent la durée prévue.
+  const progress = isCountdown && total > 0
+    ? Math.round(Math.min(1, Math.max(0, (total - remaining) / total)) * 1000) / 1000
+    : undefined
+
   // Main/preload already replay the latest state to a late/reloaded return
   // window. A second interval could resend the preceding second while React
   // was committing the new value, making the display briefly move backwards.
   useEffect(() => {
     if (!onReturn) { void api.returnScreen.setTimer({ text: '' }); publishReturnTimer(null); return }
-    const tm = { text: display, label, alert }
+    const tm: ReturnTimer = progress === undefined ? { text: display, label, alert } : { text: display, label, alert, progress }
     void api.returnScreen.setTimer(tm)
     publishReturnTimer(tm)
-  }, [onReturn, display, label, alert])
+  }, [onReturn, display, label, alert, progress])
 
   const value: TimerState = {
     type, setType, total, remaining, setRemaining, elapsed, running, setRunning, now,
     targetHM, setTargetHM, threshold, setThreshold, speaker, setSpeaker, onReturn, setOnReturn,
-    activePresetId, setActivePresetId, display, label, alert, reset, setDuration, isCountdown
+    activePresetId, setActivePresetId, display, label, alert, progress, reset, setDuration, isCountdown
   }
   return <TimerContext.Provider value={value}>{children}</TimerContext.Provider>
 }

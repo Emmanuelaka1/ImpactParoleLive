@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import type { ProjectionBackground, ReferenceStyle } from '@shared/types'
+import type { ProjectionBackground, ReferenceStyle, TimerDisplayStyle } from '@shared/types'
 import { normalizeReferenceStyle } from '@shared/referenceStyle'
+import { normalizeTimerStyle } from '@shared/timerStyle'
 import { api } from './api'
 import { backgroundFromSettings } from './backgrounds'
 import { toLang, type Lang } from './i18n'
@@ -13,17 +14,21 @@ export function useOutputSettings(target: 'projection' | 'return'): {
   lang: Lang
   /** Style de la référence biblique : relais de la régie, sinon réglages enregistrés. */
   referenceStyle: ReferenceStyle
+  /** Styles de l'horloge, du minuteur pasteur et du compte à rebours : même règle. */
+  timerStyle: TimerDisplayStyle
 } {
   const [bg, setBg] = useState<ProjectionBackground>({ scrim: 0.45 })
   const [verseLineBreak, setVerseLineBreak] = useState(false)
   const [lang, setLang] = useState<Lang>('fr')
   const [referenceStyle, setReferenceStyle] = useState<ReferenceStyle>(() => normalizeReferenceStyle(null))
+  const [timerStyle, setTimerStyle] = useState<TimerDisplayStyle>(() => normalizeTimerStyle(null))
 
   useEffect(() => {
     let active = true
     let receivedBackground = false
     let receivedTheme = false
     let receivedReferenceStyle = false
+    let receivedTimerStyle = false
     // Seule la dernière lecture de la langue compte (lecture initiale ou relecture après un thème).
     let langRequest = 0
     const refreshLang = (): void => {
@@ -52,6 +57,11 @@ export function useOutputSettings(target: 'projection' | 'return'): {
       receivedReferenceStyle = true
       setReferenceStyle(normalizeReferenceStyle(next))
     })
+    // Styles de l'horloge et des minuteurs relayés par la régie (ou rejoués) : priment de même.
+    const unsubscribeTimerStyle = api.projection.onTimerStyle((next) => {
+      receivedTimerStyle = true
+      setTimerStyle(normalizeTimerStyle(next))
+    })
     // Une erreur de bibliothèque ne doit pas empêcher le thème de s'initialiser.
     const media = api.media.list('Tous').catch(() => [])
     const initialRequest = ++langRequest
@@ -63,6 +73,7 @@ export function useOutputSettings(target: 'projection' | 'return'): {
       if (initialRequest === langRequest) setLang(toLang(settings.appLanguage))
       setVerseLineBreak(settings.verseLineBreak)
       if (!receivedReferenceStyle) setReferenceStyle(normalizeReferenceStyle(settings.referenceStyle))
+      if (!receivedTimerStyle) setTimerStyle(normalizeTimerStyle(settings.timerStyle))
       const items = await media
       if (active && !receivedBackground) setBg(backgroundFromSettings(settings, items, target))
     }).catch(() => {
@@ -73,8 +84,9 @@ export function useOutputSettings(target: 'projection' | 'return'): {
       unsubscribeBackground()
       unsubscribeTheme()
       unsubscribeReferenceStyle()
+      unsubscribeTimerStyle()
     }
   }, [target])
 
-  return { bg, verseLineBreak, lang, referenceStyle }
+  return { bg, verseLineBreak, lang, referenceStyle, timerStyle }
 }

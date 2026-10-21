@@ -60,6 +60,15 @@ export function text(max: number, min = 0): Validator<string> {
   }
 }
 
+const shortText = text(7)
+
+/** Couleur CSS `#rrggbb` seulement (posée telle quelle dans une variable CSS des sorties). */
+export function hexColor(value: unknown, label: string): string {
+  const color = shortText(value, label)
+  if (!/^#[0-9a-f]{6}$/i.test(color)) invalid(label, 'couleur #rrggbb attendue')
+  return color
+}
+
 export function boolean(value: unknown, label: string): boolean {
   if (typeof value !== 'boolean') invalid(label, 'booléen attendu')
   return value

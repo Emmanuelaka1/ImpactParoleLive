@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { AppSettingsView, CustomTheme, MediaItem } from '@shared/types'
-import { createMockSettings, mockMostUsedBackground, MOCK_CUSTOM_THEMES_KEY, MOCK_REFERENCE_STYLE_KEY } from '@/lib/settingsMock'
+import { createMockSettings, mockMostUsedBackground, MOCK_CUSTOM_THEMES_KEY, MOCK_REFERENCE_STYLE_KEY, MOCK_TIMER_STYLE_KEY } from '@/lib/settingsMock'
 import { DEFAULT_REFERENCE_STYLE } from '@shared/referenceStyle'
+import { DEFAULT_TIMER_STYLE } from '@shared/timerStyle'
 import { customThemeId, customThemeRef, themeAfterCustomThemes } from '@shared/customThemeSettings'
 
 const bordeaux: CustomTheme = { id: 'a1', name: 'Bordeaux', base: 'Studio', vars: { '--accent': '#c2185b' }, source: { mediaId: 3, title: 'Bordeaux' } }
@@ -139,6 +140,33 @@ describe('style de la référence du mode navigateur', () => {
 
     storage.setItem.mockImplementation(() => { throw new DOMException('quota', 'QuotaExceededError') })
     await expect(settings.save({ referenceStyle: DEFAULT_REFERENCE_STYLE })).resolves.toMatchObject({ referenceStyle: DEFAULT_REFERENCE_STYLE })
+  })
+})
+
+describe('styles de l’horloge et des minuteurs du mode navigateur', () => {
+  const neon = { ...DEFAULT_TIMER_STYLE, timer: { ...DEFAULT_TIMER_STYLE.timer, preset: 'neon', progress: true, colors: 'custom', warn: '#ff8800' } } as const
+
+  it('reads the default styles, or the ones stored by another tab (normalized)', async () => {
+    expect((await createMockSettings(baseSettings(), memoryStorage()).get()).timerStyle).toEqual(DEFAULT_TIMER_STYLE)
+    const storage = memoryStorage()
+    storage.values.set(MOCK_TIMER_STYLE_KEY, JSON.stringify({ ...neon, clock: { size: 'géant' } }))
+    expect((await createMockSettings(baseSettings(), storage).get()).timerStyle).toEqual(neon)
+    storage.values.set(MOCK_TIMER_STYLE_KEY, '{oops')
+    expect((await createMockSettings({ ...baseSettings(), timerStyle: neon }, storage).get()).timerStyle).toEqual(neon)
+  })
+
+  it('stores the styles only when the patch carries them, and survives a blocked storage', async () => {
+    const storage = memoryStorage()
+    const settings = createMockSettings(baseSettings(), storage)
+    expect((await settings.save({ timerStyle: { ...neon, timer: { ...neon.timer, warn: '#FF8800' } } })).timerStyle).toEqual(neon)
+    expect(JSON.parse(storage.values.get(MOCK_TIMER_STYLE_KEY) ?? 'null')).toEqual(neon)
+    storage.setItem.mockClear()
+    expect((await settings.save({ referenceStyle: DEFAULT_REFERENCE_STYLE })).timerStyle).toEqual(neon)
+    expect(storage.setItem).not.toHaveBeenCalledWith(MOCK_TIMER_STYLE_KEY, expect.anything())
+    expect((await createMockSettings(baseSettings(), storage).get()).timerStyle).toEqual(neon)
+
+    storage.setItem.mockImplementation(() => { throw new DOMException('quota', 'QuotaExceededError') })
+    await expect(settings.save({ timerStyle: DEFAULT_TIMER_STYLE })).resolves.toMatchObject({ timerStyle: DEFAULT_TIMER_STYLE })
   })
 })
 
