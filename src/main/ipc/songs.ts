@@ -22,6 +22,11 @@ import type { ActionResult, SongDetail, SongSection } from '../../shared/types'
 import { finite, list, nullable, object, omittable, optional, positiveId, text, type Validator } from './validate'
 
 const MAX_IDS = 10_000
+/**
+ * Recherche dans les titres et les paroles : un extrait de paroles collé dans le champ doit
+ * aboutir (à « aucun chant ») plutôt qu'à une erreur ; même borne que la recherche biblique.
+ */
+const query = text(10_000)
 const title = text(1_000)
 const name = text(500)
 const ids = list(positiveId, MAX_IDS)
@@ -50,7 +55,7 @@ export const songDetail: Validator<SongDetail> = (value, label) => {
 }
 
 export function registerSongsIpc(): void {
-  ipcMain.handle('songs:list', (_e, query: unknown) => listSongs(omittable(text(1_000))(query, 'Recherche de chants')))
+  ipcMain.handle('songs:list', (_e, search: unknown) => listSongs(omittable(query)(search, 'Recherche de chants')))
   ipcMain.handle('songs:get', (_e, id: unknown) => getSong(positiveId(id, 'Identifiant du chant')))
   ipcMain.handle('songs:create', (_e, songTitle: unknown) => createSong(title(songTitle, 'Titre du chant')))
   ipcMain.handle('songs:save', (_e, song: unknown) => saveSong(songDetail(song, 'Chant')))

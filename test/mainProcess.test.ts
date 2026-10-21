@@ -720,6 +720,11 @@ describe('processus principal : validation des arguments IPC', () => {
     expect(db.listBooks).toHaveBeenCalledWith(undefined)
     invoke('songs:list')
     expect(db.listSongs).toHaveBeenCalledWith(undefined)
+    // Extrait de paroles collé dans la recherche (titres et paroles) : cherché, jamais refusé.
+    const pastedLyrics = 'À toi la gloire, ô Ressuscité ! '.repeat(60)
+    expect(pastedLyrics.length).toBeGreaterThan(1_000)
+    invoke('songs:list', pastedLyrics)
+    expect(db.listSongs).toHaveBeenLastCalledWith(pastedLyrics)
     invoke('media:list', 'Tous')
     expect(db.listMedia).toHaveBeenCalledWith('Tous')
     invoke('tts:history', 100)

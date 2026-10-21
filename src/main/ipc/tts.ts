@@ -21,7 +21,7 @@ import { anyNumber, boolean, integer, object, oneOf, optional, positiveId, text 
 export function safeFilePart(value: string): string {
   return value
     .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
+    .replace(/[\u0300-\u036f]/g, '')
     .replace(/[^\p{L}\d_-]+/gu, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 54)
