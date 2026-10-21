@@ -2,7 +2,7 @@ import { app, dialog, ipcMain } from 'electron'
 import { basename, join } from 'path'
 import { createVideoPosterService } from '../mediaPosters'
 import { captureVideoPoster } from '../videoPosterCapture'
-import { getMediaPosterStore, insertMedia, listMedia, removeMedia, updateMedia } from '../db'
+import { getMediaPosterStore, insertMedia, listMedia, mostUsedBackground, removeMedia, updateMedia } from '../db'
 import type { MediaPatch } from '../../shared/types'
 import { boolean, list, object, omittable, optional, positiveId, text } from './validate'
 
@@ -15,6 +15,8 @@ export const mediaPatch = object<MediaPatch>({
 
 export function registerMediaIpc(): void {
   ipcMain.handle('media:list', (_e, category: unknown) => listMedia(omittable(text(200))(category, 'Catégorie de médias')))
+  // Fond dont la régie extrait les couleurs d'un thème accordé (image, ou vidéo avec vignette).
+  ipcMain.handle('media:mostUsedBackground', () => mostUsedBackground())
   const videoPosters = createVideoPosterService({
     directory: join(app.getPath('userData'), 'video-posters'),
     store: getMediaPosterStore(),

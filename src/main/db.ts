@@ -27,6 +27,7 @@ import type {
   MediaPatch,
   DerouleItem,
   AppSettingsView,
+  CustomTheme,
   CurrentService,
   CountdownPreset,
   CountdownPresetDraft,
@@ -40,6 +41,8 @@ import type {
   TtsVoiceSettings
 } from '../shared/types'
 import { BIBLE_VERSION_CATALOG } from '../shared/bibleCatalog'
+import { themeAfterCustomThemes } from '../shared/customThemeSettings'
+import { customTheme } from './ipc/themeValidation'
 import {
   DEFAULT_BACKGROUND_ASSETS,
   DEFAULT_BACKGROUND_DEV_RESOURCE_DIR,
@@ -58,6 +61,8 @@ const MEDIA_COLORS: Record<string, string> = {
 
 let db: DatabaseSync
 let dbFile = ''
+/** Attente du verrou d'écriture tenu par une autre connexion (worker d'import des Bibles). */
+const BUSY_TIMEOUT_MS = 5000
 let derouleRepository: ReturnType<typeof createDerouleRepository>
 let posterStore: PosterStore
 
@@ -108,7 +113,7 @@ export function initDb(): DatabaseSync {
   db.exec('PRAGMA foreign_keys = ON')
   // Le worker d'import des Bibles (ou un outil externe) tient le verrou d'écriture le temps
   // d'une version : attendre plutôt qu'échouer aussitôt en SQLITE_BUSY.
-  db.exec('PRAGMA busy_timeout = 5000')
+  db.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`)
   // Recherche insensible aux accents et à la ponctuation (lower() de SQLite ne traite que l'ASCII).
   db.function('ipl_norm', { deterministic: true }, (value) => (typeof value === 'string' ? normalize(value) : ''))
 
@@ -167,6 +172,8 @@ function migrate(): void {
   if (!aset.some((c) => c.name === 'return_display_id')) db.exec('ALTER TABLE app_settings ADD COLUMN return_display_id TEXT')
   if (!aset.some((c) => c.name === 'visible_bible_version_codes')) db.exec('ALTER TABLE app_settings ADD COLUMN visible_bible_version_codes TEXT')
   if (!aset.some((c) => c.name === 'verse_line_break')) db.exec('ALTER TABLE app_settings ADD COLUMN verse_line_break INTEGER NOT NULL DEFAULT 0')
+  // Thèmes de l'utilisateur (JSON) : AppSettingsView.customThemes, désignés par « custom:<id> ».
+  if (!aset.some((c) => c.name === 'custom_themes')) db.exec("ALTER TABLE app_settings ADD COLUMN custom_themes TEXT DEFAULT '[]'")
   // Recueils de chants (ajoutés après coup → bases antérieures)
   db.exec(`
     CREATE TABLE IF NOT EXISTS song_collections (
@@ -210,6 +217,10 @@ function migrate(): void {
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')));
     CREATE INDEX IF NOT EXISTS idx_tts_generations_created
       ON tts_generations(created_at DESC, id DESC);
+    CREATE TABLE IF NOT EXISTS media_usage (
+      media_id INTEGER PRIMARY KEY REFERENCES media_files(id) ON DELETE CASCADE,
+      projection_count INTEGER NOT NULL DEFAULT 0,
+      last_used_at TEXT);
   `)
   const ttsCols = db.prepare('PRAGMA table_info(tts_generations)').all() as unknown as { name: string }[]
   if (!ttsCols.some((c) => c.name === 'provider')) {
@@ -406,6 +417,41 @@ function encodeVisibleBibleVersionCodes(codes: string[] | undefined, defaultCode
   }
   if (defaultCode && known.has(defaultCode)) selected.add(defaultCode)
   return selected.size ? JSON.stringify([...selected]) : null
+}
+
+/** Nombre de thèmes de l'utilisateur conservés (borne aussi de la validation IPC). */
+const MAX_CUSTOM_THEMES = 50
+
+/**
+ * Thèmes de l'utilisateur bien formés (mêmes règles que settings:save), sans doublon
+ * d'identifiant : une entrée invalide est écartée, jamais la liste entière.
+ */
+function sanitizeCustomThemes(value: unknown): CustomTheme[] {
+  if (!Array.isArray(value)) return []
+  const seen = new Set<string>()
+  const themes: CustomTheme[] = []
+  for (const entry of value) {
+    try {
+      const theme = customTheme(entry, 'Thème enregistré')
+      if (seen.has(theme.id)) continue
+      seen.add(theme.id)
+      themes.push(theme)
+    } catch {
+      // Entrée endommagée ou d'un format ultérieur : ignorée.
+    }
+    if (themes.length >= MAX_CUSTOM_THEMES) break
+  }
+  return themes
+}
+
+/** Colonne custom_themes → liste ; un JSON illisible donne une liste vide, sans erreur. */
+function parseCustomThemes(value: string | null | undefined): CustomTheme[] {
+  if (!value) return []
+  try {
+    return sanitizeCustomThemes(JSON.parse(value) as unknown)
+  } catch {
+    return []
+  }
 }
 
 function normalize(s: string): string {
@@ -834,6 +880,60 @@ export function getMediaPath(id: number): string | null {
   return row?.file_path ?? null
 }
 
+/**
+ * Compte une application du média comme fond de sortie (voir backgroundUsage.ts, qui écarte
+ * les renvois du même fond). Renvoie false pour un média absent de la médiathèque.
+ * Simple statistique écrite dans le gestionnaire IPC du fond : elle n'attend pas le verrou
+ * d'écriture du worker d'import des Bibles (premier lancement, quand la régie envoie les fonds
+ * par défaut) et lève aussitôt SQLITE_BUSY plutôt que de figer le processus principal.
+ */
+export function recordBackgroundUse(mediaId: number): boolean {
+  db.exec('PRAGMA busy_timeout = 0')
+  try {
+    const result = db.prepare(
+      `INSERT INTO media_usage (media_id, projection_count, last_used_at)
+       SELECT id, 1, strftime('%Y-%m-%dT%H:%M:%fZ','now') FROM media_files WHERE id = ?
+       ON CONFLICT(media_id) DO UPDATE SET projection_count = projection_count + 1, last_used_at = excluded.last_used_at`
+    ).run(mediaId)
+    return Number(result.changes) > 0
+  } finally {
+    db.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`)
+  }
+}
+
+/** Fond dont on peut lire les couleurs : une image présente sur le disque, ou une vidéo qui a une vignette. */
+const hasColorSource = (media: MediaItem): boolean =>
+  (media.type === 'image' && !!media.src) || (media.type === 'video' && !!media.poster)
+
+/**
+ * Fond le plus utilisé, pour générer un thème accordé à ses couleurs : nombre d'applications
+ * décroissant puis usage le plus récent ; sans historique exploitable, fond par défaut de la
+ * projection, puis de l'accueil, puis première image de la médiathèque (ordre de listMedia).
+ * Seulement une image ou une vidéo dotée d'une vignette ; null si la médiathèque n'en a aucune.
+ */
+export function mostUsedBackground(): MediaItem | null {
+  const media = listMedia()
+  const byId = new Map(media.map((item) => [item.id, item]))
+  const usable = (id: number | null | undefined): MediaItem | undefined => {
+    const item = id == null ? undefined : byId.get(id)
+    return item && hasColorSource(item) ? item : undefined
+  }
+  const used = db.prepare(
+    `SELECT media_id AS id FROM media_usage
+      WHERE projection_count > 0
+      ORDER BY projection_count DESC, last_used_at DESC, media_id DESC`
+  ).all() as unknown as { id: number }[]
+  for (const row of used) {
+    const item = usable(row.id)
+    if (item) return item
+  }
+  const defaults = db.prepare(
+    'SELECT default_projection_background_id AS projection, default_home_background_id AS home FROM app_settings WHERE id = 1'
+  ).get() as { projection: number | null; home: number | null } | undefined
+  return usable(defaults?.projection) ?? usable(defaults?.home)
+    ?? media.find((item) => item.type === 'image' && !!item.src) ?? null
+}
+
 interface AudioSuggestionRow {
   id: number
   transcript: string
@@ -1127,7 +1227,7 @@ export function getSettingsView(): AppSettingsView {
                a.default_return_background_id, a.default_return_scrim,
                a.default_return_home_background_id, a.default_return_home_scrim,
                a.projection_display_id, a.return_display_id, a.visible_bible_version_codes,
-               a.verse_line_break,
+               a.verse_line_break, a.custom_themes,
                v.code AS version
        FROM app_settings a LEFT JOIN bible_versions v ON v.id = a.default_bible_version_id
        WHERE a.id = 1`
@@ -1150,15 +1250,18 @@ export function getSettingsView(): AppSettingsView {
         return_display_id: string | null
         visible_bible_version_codes: string | null
         verse_line_break: number | null
+        custom_themes: string | null
         version: string | null
       }
     | undefined
+  const customThemes = parseCustomThemes(s?.custom_themes)
   return {
     appLanguage: s?.app_language ?? 'fr',
     bibleLanguage: s?.default_bible_language ?? 'fr',
     defaultVersion: s?.version ?? 'LSG',
     visibleBibleVersionCodes: parseVisibleBibleVersionCodes(s?.visible_bible_version_codes),
-    theme: s?.active_theme ?? 'Studio',
+    // Thème de l'utilisateur dont l'entrée est illisible ou absente : thème par défaut.
+    theme: themeAfterCustomThemes(s?.active_theme ?? 'Studio', customThemes),
     projectionScreen: s?.projection_display_id ?? '',
     returnScreen: s?.return_display_id ?? null,
     defaultProjectionBackgroundId: s?.default_projection_background_id ?? null,
@@ -1170,7 +1273,8 @@ export function getSettingsView(): AppSettingsView {
     defaultReturnHomeBackgroundId: s?.default_return_home_background_id ?? null,
     defaultReturnHomeScrim: s?.default_return_home_scrim ?? 0.45,
     verseLineBreak: Boolean(s?.verse_line_break),
-    mediaFolder: s?.media_folder_path ?? '…/ImpactParoleLive/medias'
+    mediaFolder: s?.media_folder_path ?? '…/ImpactParoleLive/medias',
+    customThemes
   }
 }
 
@@ -1298,14 +1402,19 @@ export function saveSettings(patch: Partial<AppSettingsView>): AppSettingsView {
   }
   const displayId = (v: string | null | undefined): string | null => (v && v.trim() ? v.trim() : null)
   const defaultCode = versionCode(next.defaultVersion)
+  // Liste des thèmes de l'utilisateur remplacée seulement si le correctif la contient ; un thème
+  // de l'utilisateur absent de la liste résultante (thème actif retiré, ou thème demandé qui n'y
+  // figure pas) laisse la place au thème par défaut : jamais de référence morte enregistrée.
+  const customThemes = patch.customThemes !== undefined ? sanitizeCustomThemes(patch.customThemes) : null
+  const theme = themeAfterCustomThemes(next.theme, customThemes ?? cur.customThemes ?? [])
   db.prepare(
-    "UPDATE app_settings SET app_language=?, default_bible_language=?, default_bible_version_id=COALESCE(?, default_bible_version_id), media_folder_path=?, active_theme=?, default_projection_background_id=?, default_projection_scrim=?, default_home_background_id=?, default_home_scrim=?, default_return_background_id=?, default_return_scrim=?, default_return_home_background_id=?, default_return_home_scrim=?, projection_display_id=?, return_display_id=?, visible_bible_version_codes=?, verse_line_break=?, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=1"
+    "UPDATE app_settings SET app_language=?, default_bible_language=?, default_bible_version_id=COALESCE(?, default_bible_version_id), media_folder_path=?, active_theme=?, default_projection_background_id=?, default_projection_scrim=?, default_home_background_id=?, default_home_scrim=?, default_return_background_id=?, default_return_scrim=?, default_return_home_background_id=?, default_return_home_scrim=?, projection_display_id=?, return_display_id=?, visible_bible_version_codes=?, verse_line_break=?, custom_themes=COALESCE(?, custom_themes), updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=1"
   ).run(
     lang(next.appLanguage),
     lang(next.bibleLanguage),
     bibleVersionId(defaultCode),
     next.mediaFolder,
-    next.theme,
+    theme,
     bgId(next.defaultProjectionBackgroundId),
     clampScrim(next.defaultProjectionScrim),
     bgId(next.defaultHomeBackgroundId),
@@ -1317,7 +1426,8 @@ export function saveSettings(patch: Partial<AppSettingsView>): AppSettingsView {
     displayId(next.projectionScreen),
     displayId(next.returnScreen),
     encodeVisibleBibleVersionCodes(next.visibleBibleVersionCodes, defaultCode),
-    next.verseLineBreak ? 1 : 0
+    next.verseLineBreak ? 1 : 0,
+    customThemes ? JSON.stringify(customThemes) : null
   )
   return getSettingsView()
 }

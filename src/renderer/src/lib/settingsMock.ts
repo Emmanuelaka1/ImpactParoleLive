@@ -1,0 +1,89 @@
+import type { AppSettingsView, CustomTheme, MediaItem } from '@shared/types'
+import { themeAfterCustomThemes } from '@shared/customThemeSettings'
+
+type Storage = { getItem: (key: string) => string | null; setItem: (key: string, value: string) => void }
+
+/** Thèmes de l'utilisateur du mode navigateur (les autres réglages simulés restent en mémoire). */
+export const MOCK_CUSTOM_THEMES_KEY = 'ipl.settings.customThemes.v1'
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/** Forme minimale d'un thème relu du stockage : le main applique, lui, la validation complète. */
+function isCustomTheme(value: unknown): value is CustomTheme {
+  if (!isRecord(value)) return false
+  const { id, name, base, vars, source } = value
+  return typeof id === 'string' && !!id.trim() && typeof name === 'string' && typeof base === 'string'
+    && isRecord(vars) && Object.values(vars).every((css) => typeof css === 'string')
+    && (source === undefined || (isRecord(source) && typeof source.mediaId === 'number' && typeof source.title === 'string'))
+}
+
+/** Thèmes bien formés, sans doublon d'identifiant, en copies détachées. */
+function cleanThemes(value: unknown): CustomTheme[] {
+  if (!Array.isArray(value)) return []
+  const seen = new Set<string>()
+  return value.filter((entry): entry is CustomTheme => {
+    if (!isCustomTheme(entry) || seen.has(entry.id)) return false
+    seen.add(entry.id)
+    return true
+  }).map((theme) => JSON.parse(JSON.stringify(theme)) as CustomTheme)
+}
+
+function readThemes(storage?: Storage): CustomTheme[] {
+  try {
+    const saved = storage?.getItem(MOCK_CUSTOM_THEMES_KEY)
+    return saved ? cleanThemes(JSON.parse(saved) as unknown) : []
+  } catch {
+    // Stockage indisponible ou JSON endommagé : aucun thème de l'utilisateur.
+    return []
+  }
+}
+
+export interface MockSettings {
+  get: () => Promise<AppSettingsView>
+  save: (patch: Partial<AppSettingsView>) => Promise<AppSettingsView>
+}
+
+/**
+ * Réglages du mode navigateur, même contrat que SQLite : `customThemes` remplace la liste
+ * seulement s'il est fourni, et un thème de l'utilisateur absent de la liste (retiré, ou
+ * demandé sans y figurer) revient au thème par défaut.
+ * L'objet `settings` est modifié sur place (les lectures renvoient toujours le même objet).
+ */
+export function createMockSettings(settings: AppSettingsView, storage?: Storage): MockSettings {
+  let themes = readThemes(storage)
+  settings.customThemes = themes
+  settings.theme = themeAfterCustomThemes(settings.theme, themes)
+  return {
+    get: async () => settings,
+    save: async (patch) => {
+      const { customThemes, ...rest } = patch
+      Object.assign(settings, rest)
+      if (customThemes !== undefined) {
+        themes = cleanThemes(customThemes)
+        settings.customThemes = themes
+        try {
+          storage?.setItem(MOCK_CUSTOM_THEMES_KEY, JSON.stringify(themes))
+        } catch {
+          // Quota dépassé ou stockage bloqué : la liste reste valable pour cette session.
+        }
+      }
+      // Jamais de référence morte, que le thème demandé vienne avec la liste ou seul.
+      settings.theme = themeAfterCustomThemes(settings.theme, themes)
+      return settings
+    }
+  }
+}
+
+/**
+ * `media.mostUsedBackground` simulé (aucun historique d'usage) : fond par défaut de la
+ * projection, puis de l'accueil, s'il a de quoi fournir des couleurs, sinon première image.
+ */
+export function mockMostUsedBackground(media: readonly MediaItem[], settings: AppSettingsView): MediaItem | null {
+  const usable = (id: number | null | undefined): MediaItem | undefined => {
+    const item = id == null ? undefined : media.find((entry) => entry.id === id)
+    return item && ((item.type === 'image' && item.src) || (item.type === 'video' && item.poster)) ? item : undefined
+  }
+  return usable(settings.defaultProjectionBackgroundId) ?? usable(settings.defaultHomeBackgroundId)
+    ?? media.find((item) => item.type === 'image' && !!item.src) ?? null
+}

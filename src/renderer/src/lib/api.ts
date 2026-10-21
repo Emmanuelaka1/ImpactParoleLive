@@ -51,6 +51,7 @@ import {
 } from '@shared/defaultBackgrounds'
 import { buildMockVisual } from './visuals'
 import { createMockDerouleRepository } from './derouleMock'
+import { createMockSettings, mockMostUsedBackground } from './settingsMock'
 
 /** Canal de diffusion mock (navigateur) opérateur ↔ projection — factorise control/fond/thème. */
 function mkChannel<T>(name: string): { send: (m: T) => Promise<void>; on: (cb: (m: T) => void) => () => void } {
@@ -326,6 +327,7 @@ function createBrowserMock(): Api {
   const storage = (() => { try { return typeof window !== 'undefined' ? window.localStorage : undefined } catch { return undefined } })()
   const deroule = createMockDerouleRepository(DEROULE, storage)
   const imageStudio = createImageStudioMock(MEDIA, storage)
+  const settings = createMockSettings(SETTINGS, storage)
   const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('ipl-projection') : null
   const ctrl = mkChannel<VideoControl>('ipl-control')
   const bgc = mkChannel<ProjectionBackground>('ipl-bg')
@@ -478,7 +480,8 @@ function createBrowserMock(): Api {
         if (i < 0) return false
         MEDIA.splice(i, 1)
         return true
-      }
+      },
+      mostUsedBackground: async (): Promise<MediaItem | null> => mockMostUsedBackground(MEDIA, SETTINGS)
     },
     ai: {
       ...imageStudio,
@@ -705,11 +708,9 @@ function createBrowserMock(): Api {
       }
     },
     settings: {
-      get: async (): Promise<AppSettingsView> => SETTINGS,
-      save: async (patch: Partial<AppSettingsView>): Promise<AppSettingsView> => {
-        Object.assign(SETTINGS, patch)
-        return SETTINGS
-      }
+      // Thèmes de l'utilisateur mémorisés dans le navigateur ; le reste des réglages en mémoire.
+      get: settings.get,
+      save: settings.save
     },
     projection: {
       show: async (payload: ProjectionPayload) => {

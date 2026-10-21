@@ -1,5 +1,7 @@
 import { app, BrowserWindow, screen } from 'electron'
 import { join } from 'path'
+import { createBackgroundUsageTracker } from './backgroundUsage'
+import { recordBackgroundUse } from './db'
 import { OUTPUT_WINDOW_ARGUMENT } from '../shared/api'
 import type { AppSettingsView, DisplayInfo, ProjectionBackground, ProjectionPayload, ReturnTimer } from '../shared/types'
 
@@ -346,6 +348,11 @@ export function createWindowManager(options: WindowManagerOptions): WindowManage
     }
   }
 
+  // Usage des fonds de la médiathèque (thème accordé au fond le plus utilisé) : un compte par
+  // changement réel de fond d'une sortie, jamais pour les renvois du même fond ni pour le même
+  // fond envoyé aussitôt à l'autre sortie.
+  const backgroundUsage = createBackgroundUsageTracker(recordBackgroundUse)
+
   return {
     createOperatorWindow,
     operator: () => operatorWin,
@@ -375,6 +382,7 @@ export function createWindowManager(options: WindowManagerOptions): WindowManage
     setProjectionBackground(background) {
       lastProjectionBackground = background
       projectionWindows().forEach((w) => w.webContents.send('projection:background', background))
+      backgroundUsage.applied('projection', background.src)
     },
     // Décompteur de l'écran de retour pasteur (mémorisé pour replay à l'ouverture de la fenêtre).
     setReturnTimer(timer) {
@@ -390,6 +398,7 @@ export function createWindowManager(options: WindowManagerOptions): WindowManage
     setReturnBackground(background) {
       lastReturnBackground = background
       if (alive(returnWin)) returnWin.webContents.send('return:background', background)
+      backgroundUsage.applied('return', background.src)
     }
   }
 }

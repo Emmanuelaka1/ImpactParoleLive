@@ -112,6 +112,12 @@ export interface Api {
     generatePoster: (id: number, retry?: boolean) => Promise<MediaItem | null>
     update: (id: number, patch: MediaPatch) => Promise<MediaItem | null>
     remove: (id: number) => Promise<boolean>
+    /**
+     * Fond le plus appliqué aux sorties (puis fond par défaut de la projection, de l'accueil,
+     * première image) dont on peut lire les couleurs : une image, ou une vidéo avec vignette
+     * (`poster`). null si la médiathèque n'en contient aucun.
+     */
+    mostUsedBackground: () => Promise<MediaItem | null>
   }
   ai: {
     status: () => Promise<AiStatus>
