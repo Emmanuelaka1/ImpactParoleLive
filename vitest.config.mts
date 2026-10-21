@@ -81,7 +81,9 @@ export default defineConfig({
         'src/main/lan.ts',
         'src/main/httpClient.ts',
         'src/main/pollServer.ts',
-        'src/main/liveBroadcast.ts'
+        'src/main/liveBroadcast.ts',
+        'src/main/ipc/validate.ts',
+        'src/main/windows.ts'
       ],
       thresholds: { lines: 80, functions: 80, branches: 80, statements: 80 }
     }
