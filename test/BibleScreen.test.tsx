@@ -751,6 +751,134 @@ describe('BibleScreen — panneau Déroulé', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Le fond est enregistré, mais son application à la projection a échoué.')
   })
 
+  describe('fond propre : seul l’élément réellement projeté change le direct', () => {
+    const aube = { id: 5, type: 'image', title: 'Aube', category: 'Fonds', color: '#000', src: 'media://m/5' } as const
+    const aubeBackground = { src: 'media://m/5', mediaType: 'image', scrim: 0.45 }
+    const planRows = (container: HTMLElement): HTMLElement[] => [...container.querySelectorAll<HTMLElement>('.bible-deroule-row')]
+    /** Menu contextuel de la ligne puis choix du fond « Aube » : l'élément est ciblé, pas projeté. */
+    const giveOwnBackground = (row: HTMLElement): void => {
+      fireEvent.contextMenu(row, { clientX: 420, clientY: 260 })
+      fireEvent.click(screen.getByRole('menuitem', { name: /fond propre/i }))
+      fireEvent.click(screen.getByTitle('Aube'))
+    }
+
+    beforeEach(() => {
+      mediaList.mockResolvedValue([aube])
+    })
+
+    it('n’applique pas à l’écran le fond propre donné à un élément seulement ciblé', async () => {
+      const store = useDerouleStore([planItem(1, 'Accueil'), planItem(2, 'Annonces')])
+      const { container } = render(<BibleScreen stage={fakeStage()} />)
+      await settle()
+
+      const target = planRows(container)[1]
+      giveOwnBackground(target)
+      await settle()
+
+      expect(target).toHaveClass('on')
+      expect(store.get()[1].background).toEqual(aubeBackground)
+      expect(projectionSetBackground).not.toHaveBeenCalled()
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    })
+
+    it('n’applique pas non plus le fond d’un élément ciblé quand un autre élément est à l’écran', async () => {
+      const store = useDerouleStore([planItem(1, 'Accueil'), planItem(2, 'Annonces')])
+      const stage = fakeStage()
+      const { container } = render(<BibleScreen stage={stage} />)
+      await settle()
+
+      fireEvent.click(planRows(container)[0])
+      expect(stage.go).toHaveBeenCalledTimes(1)
+      giveOwnBackground(planRows(container)[1])
+      await settle()
+
+      expect(store.get()[1].background).toEqual(aubeBackground)
+      expect(projectionSetBackground).not.toHaveBeenCalled()
+    })
+
+    it('applique à l’écran le fond propre donné à l’élément projeté depuis le panneau', async () => {
+      const store = useDerouleStore([planItem(1, 'Accueil'), planItem(2, 'Annonces')])
+      const { container } = render(<BibleScreen stage={fakeStage()} />)
+      await settle()
+
+      fireEvent.click(planRows(container)[1])
+      giveOwnBackground(planRows(container)[1])
+      await settle()
+
+      expect(store.get()[1].background).toEqual(aubeBackground)
+      expect(projectionSetBackground).toHaveBeenCalledTimes(1)
+      expect(projectionSetBackground).toHaveBeenCalledWith(aubeBackground)
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    })
+
+    it('n’applique plus le fond de l’élément précédemment projeté après un verset projeté depuis la recherche', async () => {
+      const store = useDerouleStore([planItem(1, 'Accueil')])
+      bibleSearchReference.mockResolvedValue([chapterVerse(16, 'Car Dieu a tant aimé le monde')])
+      const stage = fakeStage()
+      const { container } = render(<BibleScreen stage={stage} />)
+      await settle()
+
+      fireEvent.click(planRows(container)[0])
+      fireEvent.change(searchInput(), { target: { value: 'Jean 3:16' } })
+      await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+      fireEvent.click(within(container.querySelector('.res') as HTMLElement).getByRole('button', { name: 'Projeter' }))
+      expect(stage.go).toHaveBeenCalledTimes(2)
+      expect(stage.go).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'verse' }), expect.objectContaining({ title: 'Jean 3:16 · LSG' }))
+
+      giveOwnBackground(planRows(container)[0])
+      await settle()
+
+      expect(store.get()[0].background).toEqual(aubeBackground)
+      expect(projectionSetBackground).not.toHaveBeenCalled()
+    })
+
+    it('n’applique plus le fond de l’élément précédemment projeté après un verset projeté depuis Parcourir', async () => {
+      const store = useDerouleStore([planItem(1, 'Accueil')])
+      const stage = fakeStage()
+      const { container } = render(<BibleScreen stage={stage} />)
+      await settle()
+
+      fireEvent.click(planRows(container)[0])
+      fireEvent.click(screen.getByRole('button', { name: /^parcourir$/i }))
+      await settle()
+      fireEvent.click(screen.getByRole('button', { name: 'Jean' }))
+      fireEvent.click(within(container.querySelector('.bcol.nums') as HTMLElement).getByRole('button', { name: '3' }))
+      await settle()
+      fireEvent.click(screen.getByRole('option', { name: '16' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Projeter' }))
+      expect(stage.go).toHaveBeenCalledTimes(2)
+      expect(stage.go).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'verse' }), expect.anything())
+
+      fireEvent.click(screen.getByRole('button', { name: /^recherche$/i }))
+      await settle()
+      giveOwnBackground(planRows(container)[0])
+      await settle()
+
+      expect(store.get()[0].background).toEqual(aubeBackground)
+      expect(projectionSetBackground).not.toHaveBeenCalled()
+    })
+
+    it('garde l’élément projeté après un simple aperçu depuis la recherche : son fond s’applique encore', async () => {
+      useDerouleStore([planItem(1, 'Accueil')])
+      bibleSearchReference.mockResolvedValue([chapterVerse(16, 'Car Dieu a tant aimé le monde')])
+      const stage = fakeStage()
+      const { container } = render(<BibleScreen stage={stage} />)
+      await settle()
+
+      fireEvent.click(planRows(container)[0])
+      fireEvent.change(searchInput(), { target: { value: 'Jean 3:16' } })
+      await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+      fireEvent.click(within(container.querySelector('.res') as HTMLElement).getByRole('button', { name: 'Aperçu' }))
+      expect(stage.preview).toHaveBeenCalledTimes(1)
+      expect(stage.go).toHaveBeenCalledTimes(1)
+
+      giveOwnBackground(planRows(container)[0])
+      await settle()
+
+      expect(projectionSetBackground).toHaveBeenCalledWith(aubeBackground)
+    })
+  })
+
   it('rend le menu du déroulé utilisable au clavier et rend le focus à la ligne', async () => {
     useDerouleStore([planItem(1, 'Accueil'), planItem(2, 'Annonces')])
     const { container } = render(<BibleScreen stage={fakeStage()} />)

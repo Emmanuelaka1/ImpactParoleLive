@@ -9,7 +9,7 @@ vi.mock('@/lib/api', () => ({ api: {
   media: { list: vi.fn(), import: vi.fn() }
 } }))
 vi.mock('@/lib/imageComposition', () => ({ composeImage: vi.fn() }))
-vi.mock('@/lib/deroule', () => ({ addToDeroule: vi.fn() }))
+vi.mock('@/lib/deroule', async (importOriginal) => ({ ...await importOriginal<typeof import('@/lib/deroule')>(), addToDeroule: vi.fn() }))
 import { api } from '@/lib/api'
 import { composeImage } from '@/lib/imageComposition'
 import { addToDeroule } from '@/lib/deroule'
@@ -125,6 +125,39 @@ describe('studio de visuels', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Project' }))
     expect(stage.go).toHaveBeenCalledWith(expect.objectContaining({ kind: 'image', src: original.src }), expect.objectContaining({ title: original.prompt }))
     expect(api.ai.saveImage).not.toHaveBeenCalled()
+  })
+
+  it('traduit « le déroulé a changé » au lieu d’afficher le code interne quand l’ajout au déroulé est refusé', async () => {
+    vi.mocked(addToDeroule).mockRejectedValueOnce(new Error('service-changed'))
+    await open([original]); selectOriginal()
+    fireEvent.click(screen.getByRole('button', { name: 'Add to service plan' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('The current service plan has changed. Reload it before editing its content.')
+    expect(document.body.textContent).not.toContain('service-changed')
+    expect(screen.queryByText('Error details')).not.toBeInTheDocument()
+    expect(screen.queryByText('Unable to add to the service plan.')).not.toBeInTheDocument()
+    expect(screen.queryByText('Visual added to service plan.')).not.toBeInTheDocument()
+  })
+
+  it('affiche le même message en français, toujours sans le code interne', async () => {
+    vi.mocked(addToDeroule).mockRejectedValueOnce(new Error('service-changed'))
+    vi.mocked(api.ai.imageHistory).mockResolvedValue([original])
+    render(<LangContext.Provider value="fr"><IAImagesScreen stage={stage} /></LangContext.Provider>)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Générer' })).toBeEnabled())
+    selectOriginal()
+    fireEvent.click(screen.getByRole('button', { name: 'Ajouter au déroulé' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Le déroulé courant a changé. Recharge-le avant de modifier son contenu.')
+    expect(document.body.textContent).not.toContain('service-changed')
+    expect(screen.queryByText('Détail de l’erreur')).not.toBeInTheDocument()
+  })
+
+  it('garde le message générique et le détail de l’erreur pour les autres échecs d’ajout au déroulé', async () => {
+    vi.mocked(addToDeroule).mockRejectedValueOnce(new Error('disk full'))
+    await open([original]); selectOriginal()
+    fireEvent.click(screen.getByRole('button', { name: 'Add to service plan' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Unable to add to the service plan.')
+    expect(screen.queryByText(/The current service plan has changed/)).not.toBeInTheDocument()
+    fireEvent.click(screen.getByText('Error details'))
+    expect(screen.getByText('disk full')).toBeInTheDocument()
   })
 
   it('rend la cause du refus et recharge les variantes déjà enregistrées sans relancer le cloud', async () => {

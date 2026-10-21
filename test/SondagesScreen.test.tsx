@@ -245,6 +245,82 @@ describe('SondagesScreen', () => {
     expect(screen.getByTestId('projected-poll')).toHaveTextContent('{"kind":"black"}')
   })
 
+  it('continue de projeter les votes manuels d’un sondage local après un changement d’onglet', async () => {
+    const fakeStage = stage()
+    const view = render(<ProjectionHarness stage={fakeStage} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Résultats live' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Projeter les résultats' }))
+    expect(fakeStage.go).toHaveBeenCalledTimes(1)
+
+    // App démonte l'onglet Sondages à chaque changement ; le contenu projeté, lui, reste en direct.
+    view.rerender(<ProjectionHarness stage={fakeStage} showScreen={false} />)
+    expect(screen.queryByRole('button', { name: 'Projeter les résultats' })).not.toBeInTheDocument()
+    view.rerender(<ProjectionHarness stage={fakeStage} />)
+    await act(async () => { await Promise.resolve() })
+    expect(screen.getByRole('button', { name: 'Résultats live' })).toHaveAttribute('aria-pressed', 'true')
+
+    fireEvent.click(screen.getAllByRole('button', { name: '+1' })[0])
+    await waitFor(() => expect(fakeStage.go).toHaveBeenCalledTimes(2))
+    expect(fakeStage.go).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        kind: 'poll',
+        mode: 'live',
+        total: 1,
+        joinUrl: undefined,
+        options: expect.arrayContaining([expect.objectContaining({ label: 'Option A', votes: 1, pct: 100 })])
+      }),
+      expect.objectContaining({ text: expect.stringContaining('Option A — 100%') })
+    )
+    expect(screen.getByTestId('projected-poll')).toHaveTextContent('"total":1')
+  })
+
+  it('continue de suivre le sondage local à chaque vote après plusieurs allers-retours entre onglets', async () => {
+    const fakeStage = stage()
+    const view = render(<ProjectionHarness stage={fakeStage} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Résultats live' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Projeter les résultats' }))
+    for (let round = 1; round <= 2; round += 1) {
+      view.rerender(<ProjectionHarness stage={fakeStage} showScreen={false} />)
+      view.rerender(<ProjectionHarness stage={fakeStage} />)
+      await act(async () => { await Promise.resolve() })
+      fireEvent.click(screen.getAllByRole('button', { name: '+1' })[0])
+      await waitFor(() => expect(fakeStage.go).toHaveBeenCalledTimes(1 + round))
+    }
+    expect(fakeStage.go).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'poll', mode: 'live', total: 2 }), expect.anything())
+  })
+
+  it('ne reprojette pas le sondage au retour sur l’onglet si un autre contenu a été projeté entre-temps', async () => {
+    const fakeStage = stage()
+    const view = render(<ProjectionHarness stage={fakeStage} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Résultats live' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Projeter les résultats' }))
+    view.rerender(<ProjectionHarness stage={fakeStage} showScreen={false} />)
+    // Pendant que l'onglet est fermé, l'opérateur passe à l'écran noir depuis un autre écran de la régie.
+    fireEvent.click(screen.getByRole('button', { name: 'Écran noir du test' }))
+    view.rerender(<ProjectionHarness stage={fakeStage} />)
+    await act(async () => { await Promise.resolve() })
+
+    fireEvent.click(screen.getAllByRole('button', { name: '+1' })[0])
+    await act(async () => { await Promise.resolve() })
+    expect(screen.getByText(/Total votes/).textContent).toContain('1')
+    expect(fakeStage.go).toHaveBeenCalledTimes(1)
+    expect(screen.getByTestId('projected-poll')).toHaveTextContent('{"kind":"black"}')
+  })
+
+  it('ne reprojette pas non plus après le retour sur l’onglet quand le sondage n’était projeté qu’en question', async () => {
+    const fakeStage = stage()
+    const view = render(<ProjectionHarness stage={fakeStage} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Projeter les résultats' }))
+    expect(fakeStage.go).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'poll', mode: 'question' }), expect.anything())
+    view.rerender(<ProjectionHarness stage={fakeStage} showScreen={false} />)
+    view.rerender(<ProjectionHarness stage={fakeStage} />)
+    await act(async () => { await Promise.resolve() })
+
+    fireEvent.click(screen.getAllByRole('button', { name: '+1' })[0])
+    await act(async () => { await Promise.resolve() })
+    expect(fakeStage.go).toHaveBeenCalledTimes(1)
+  })
+
   it('copie le lien, exporte puis ferme et archive le sondage', async () => {
     render(<SondagesScreen stage={stage()} />)
     fireEvent.click(screen.getByRole('button', { name: 'Ouvrir' }))

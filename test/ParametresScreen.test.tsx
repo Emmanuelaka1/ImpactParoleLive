@@ -25,6 +25,13 @@ const settings: AppSettingsView = {
   defaultReturnBackgroundId: null, defaultReturnScrim: 0.45, verseLineBreak: false
 }
 
+// Écran principal (console opérateur) + deux écrans secondaires : projection sur 2, retour possible sur 3.
+const threeScreens = [
+  { id: 1, label: 'Moniteur 1', width: 1920, height: 1080, primary: true },
+  { id: 2, label: 'Moniteur 2', width: 1920, height: 1080, primary: false },
+  { id: 3, label: 'Moniteur 3', width: 1280, height: 720, primary: false }
+]
+
 const optionValues = (select: HTMLElement): string[] => Array.from((select as HTMLSelectElement).options).map((option) => option.value)
 
 describe('ParametresScreen', () => {
@@ -186,6 +193,128 @@ describe('ParametresScreen', () => {
     fireEvent.click(save)
     await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(2))
     expect(mocks.save).toHaveBeenLastCalledWith({})
+  })
+
+  describe('écran de retour partagé avec la régie', () => {
+    beforeEach(() => {
+      mocks.screens.mockResolvedValue(threeScreens)
+    })
+
+    it('partage aussitôt l’écran de retour choisi, sans attendre « Enregistrer »', async () => {
+      const onReturnScreenChange = vi.fn()
+      render(<ParametresScreen onReturnScreenChange={onReturnScreenChange} />)
+      await screen.findByRole('button', { name: 'Enregistrer les paramètres' })
+      fireEvent.change(screen.getByRole('combobox', { name: 'Écran de retour pasteur' }), { target: { value: '3' } })
+      expect(onReturnScreenChange).toHaveBeenCalledTimes(1)
+      expect(onReturnScreenChange).toHaveBeenCalledWith(3)
+      expect(mocks.setReturn).toHaveBeenCalledWith(3)
+      expect(mocks.save).not.toHaveBeenCalled()
+    })
+
+    it('partage « aucun retour » aussitôt quand le choix « Aucun » est refait', async () => {
+      mocks.get.mockResolvedValue({ ...settings, returnScreen: '3' })
+      const onReturnScreenChange = vi.fn()
+      render(<ParametresScreen onReturnScreenChange={onReturnScreenChange} />)
+      await screen.findByRole('button', { name: 'Enregistrer les paramètres' })
+      fireEvent.change(screen.getByRole('combobox', { name: 'Écran de retour pasteur' }), { target: { value: '' } })
+      expect(onReturnScreenChange).toHaveBeenCalledTimes(1)
+      expect(onReturnScreenChange).toHaveBeenCalledWith(null)
+      expect(mocks.setReturn).toHaveBeenCalledWith(null)
+      expect(mocks.save).not.toHaveBeenCalled()
+    })
+
+    it('partage « aucun retour » aussitôt quand la projection est choisie sur l’écran du retour', async () => {
+      mocks.get.mockResolvedValue({ ...settings, returnScreen: '3' })
+      const onReturnScreenChange = vi.fn()
+      render(<ParametresScreen onReturnScreenChange={onReturnScreenChange} />)
+      await screen.findByRole('button', { name: 'Enregistrer les paramètres' })
+      fireEvent.change(screen.getByRole('combobox', { name: 'Fenêtre de projection' }), { target: { value: '3' } })
+      expect(onReturnScreenChange).toHaveBeenCalledTimes(1)
+      expect(onReturnScreenChange).toHaveBeenCalledWith(null)
+      expect(mocks.setReturn).toHaveBeenCalledWith(null)
+      expect(mocks.save).not.toHaveBeenCalled()
+    })
+
+    it('ne touche pas au retour de la régie quand la projection change vers un autre écran', async () => {
+      mocks.get.mockResolvedValue({ ...settings, returnScreen: '3' })
+      const onReturnScreenChange = vi.fn()
+      render(<ParametresScreen onReturnScreenChange={onReturnScreenChange} />)
+      await screen.findByRole('button', { name: 'Enregistrer les paramètres' })
+      fireEvent.change(screen.getByRole('combobox', { name: 'Fenêtre de projection' }), { target: { value: '1' } })
+      expect(mocks.setProjection).toHaveBeenCalledWith(1)
+      expect(onReturnScreenChange).not.toHaveBeenCalled()
+      expect(mocks.setReturn).not.toHaveBeenCalled()
+    })
+
+    it('rappelle la régie avec le retour modifié à l’enregistrement', async () => {
+      const onReturnScreenChange = vi.fn()
+      render(<ParametresScreen onReturnScreenChange={onReturnScreenChange} />)
+      const save = await screen.findByRole('button', { name: 'Enregistrer les paramètres' })
+      fireEvent.change(screen.getByRole('combobox', { name: 'Écran de retour pasteur' }), { target: { value: '3' } })
+      onReturnScreenChange.mockClear()
+      fireEvent.click(save)
+      expect(await screen.findByRole('status')).toHaveTextContent('Enregistré')
+      expect(mocks.save).toHaveBeenCalledWith({ returnScreen: '3' })
+      expect(onReturnScreenChange).toHaveBeenCalledTimes(1)
+      expect(onReturnScreenChange).toHaveBeenCalledWith(3)
+    })
+
+    it('rappelle la régie avec « aucun retour » à l’enregistrement quand la projection a libéré le retour', async () => {
+      mocks.get.mockResolvedValue({ ...settings, returnScreen: '3' })
+      const onReturnScreenChange = vi.fn()
+      render(<ParametresScreen onReturnScreenChange={onReturnScreenChange} />)
+      const save = await screen.findByRole('button', { name: 'Enregistrer les paramètres' })
+      fireEvent.change(screen.getByRole('combobox', { name: 'Fenêtre de projection' }), { target: { value: '3' } })
+      onReturnScreenChange.mockClear()
+      fireEvent.click(save)
+      expect(await screen.findByRole('status')).toHaveTextContent('Enregistré')
+      expect(mocks.save).toHaveBeenCalledWith({ projectionScreen: '3', returnScreen: null })
+      expect(onReturnScreenChange).toHaveBeenCalledTimes(1)
+      expect(onReturnScreenChange).toHaveBeenCalledWith(null)
+    })
+
+    it('ne rappelle pas la régie à l’enregistrement quand le retour n’a pas été modifié ici', async () => {
+      // Le bandeau a choisi un retour pendant que l'écran est ouvert : il ne doit être ni réécrit ni repris.
+      mocks.save.mockImplementation(async (patch: Partial<AppSettingsView>) => ({ ...settings, returnScreen: '3', ...patch }))
+      const onReturnScreenChange = vi.fn()
+      render(<ParametresScreen onReturnScreenChange={onReturnScreenChange} />)
+      const save = await screen.findByRole('button', { name: 'Enregistrer les paramètres' })
+      fireEvent.change(screen.getByRole('combobox', { name: "Langue de l'application" }), { target: { value: 'en' } })
+      fireEvent.click(save)
+      expect(await screen.findByRole('status')).toHaveTextContent('Enregistré')
+      expect(mocks.save).toHaveBeenCalledWith({ appLanguage: 'en' })
+      expect(onReturnScreenChange).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('premier enregistrement et écran de projection suggéré', () => {
+    it('ne réécrit ni ne déplace une projection choisie entre-temps depuis le bandeau', async () => {
+      mocks.screens.mockResolvedValue(threeScreens)
+      // Au chargement aucune projection n'est mémorisée ; au moment d'enregistrer, le bandeau en a choisi une.
+      mocks.get.mockResolvedValueOnce({ ...settings, projectionScreen: '' })
+      mocks.get.mockResolvedValueOnce({ ...settings, projectionScreen: '3' })
+      mocks.save.mockImplementation(async (patch: Partial<AppSettingsView>) => ({ ...settings, projectionScreen: '3', ...patch }))
+      render(<ParametresScreen />)
+      const save = await screen.findByRole('button', { name: 'Enregistrer les paramètres' })
+      fireEvent.change(screen.getByRole('combobox', { name: "Langue de l'application" }), { target: { value: 'en' } })
+      fireEvent.click(save)
+      expect(await screen.findByRole('status')).toHaveTextContent('Enregistré')
+      expect(mocks.get).toHaveBeenCalledTimes(2)
+      expect(mocks.save).toHaveBeenCalledTimes(1)
+      expect(mocks.save.mock.calls[0][0]).toEqual({ appLanguage: 'en' })
+      expect(mocks.save.mock.calls[0][0]).not.toHaveProperty('projectionScreen')
+      expect(mocks.setProjection).not.toHaveBeenCalled()
+    })
+
+    it('ne relit pas les réglages à l’enregistrement quand une projection est déjà mémorisée', async () => {
+      render(<ParametresScreen />)
+      const save = await screen.findByRole('button', { name: 'Enregistrer les paramètres' })
+      fireEvent.click(save)
+      expect(await screen.findByRole('status')).toHaveTextContent('Enregistré')
+      expect(mocks.get).toHaveBeenCalledTimes(1)
+      expect(mocks.save).toHaveBeenCalledWith({})
+      expect(mocks.setProjection).not.toHaveBeenCalled()
+    })
   })
 
   it('nomme chaque contrôle et traduit le type des fonds par défaut', async () => {

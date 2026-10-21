@@ -177,6 +177,77 @@ describe('Déroulé — sélection, projection et clavier', () => {
   })
 })
 
+describe('Déroulé — annulation d’une suppression de l’élément en direct', () => {
+  const threeItems: DerouleItem[] = [
+    ...items,
+    { id: 3, order: 3, type: 'announcement', label: 'Annonces de la semaine' }
+  ]
+  const remove = (label: string): void => { fireEvent.click(within(row(label)).getByRole('button', { name: 'Supprimer' })) }
+
+  beforeEach(() => {
+    current.mockResolvedValue(threeItems)
+  })
+
+  it('rétablit le badge EN DIRECT sur l’élément restauré et le marqueur « À suivre » sur son suivant', async () => {
+    renderScreen()
+    fireEvent.click(await screen.findByRole('button', { name: 'Projeter Grâce infinie' }))
+    expect(within(row('Grâce infinie')).getByText('En direct')).toBeInTheDocument()
+    expect(within(row('Annonces de la semaine')).getByText('À suivre')).toBeInTheDocument()
+
+    remove('Grâce infinie')
+    expect(await screen.findByText('« Grâce infinie » retiré du déroulé.')).toBeInTheDocument()
+    // Plus rien n'est en direct dans la liste : le marqueur retombe sur le premier élément.
+    expect(screen.queryByText('En direct')).not.toBeInTheDocument()
+    expect(within(row('Jean 3:16')).getByText('À suivre')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Annuler' }))
+    await waitFor(() => expect(within(row('Grâce infinie')).getByText('En direct')).toBeInTheDocument())
+    expect(screen.getAllByText('En direct')).toHaveLength(1)
+    expect(within(row('Annonces de la semaine')).getByText('À suivre')).toBeInTheDocument()
+    expect(within(row('Jean 3:16')).queryByText('À suivre')).not.toBeInTheDocument()
+    expect(screen.getAllByText('À suivre')).toHaveLength(1)
+  })
+
+  it('rend aussi à l’élément restauré sa sélection, pour que « Projeter » le reprenne', async () => {
+    const stage = makeStage()
+    renderScreen(stage)
+    fireEvent.click(await screen.findByRole('button', { name: 'Projeter Grâce infinie' }))
+    remove('Grâce infinie')
+    fireEvent.click(await screen.findByRole('button', { name: 'Annuler' }))
+    await waitFor(() => expect(row('Grâce infinie')).toHaveClass('on'))
+    expect(row('Jean 3:16')).not.toHaveClass('on')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Projeter' }))
+    expect(stage.go).toHaveBeenLastCalledWith(items[1].payload, expect.objectContaining({ title: 'Grâce infinie' }))
+  })
+
+  it('ne reprend pas l’état EN DIRECT à un autre élément projeté entre-temps', async () => {
+    renderScreen()
+    fireEvent.click(await screen.findByRole('button', { name: 'Projeter Grâce infinie' }))
+    remove('Grâce infinie')
+    fireEvent.click(await screen.findByRole('button', { name: 'Projeter Jean 3:16' }))
+    expect(within(row('Jean 3:16')).getByText('En direct')).toBeInTheDocument()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Annuler' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Projeter Grâce infinie' })).toBeInTheDocument())
+    expect(within(row('Jean 3:16')).getByText('En direct')).toBeInTheDocument()
+    expect(within(row('Grâce infinie')).queryByText('En direct')).not.toBeInTheDocument()
+    expect(screen.getAllByText('En direct')).toHaveLength(1)
+    expect(within(row('Grâce infinie')).getByText('À suivre')).toBeInTheDocument()
+  })
+
+  it('ne rend pas l’état EN DIRECT à un élément qui n’était pas projeté avant sa suppression', async () => {
+    renderScreen()
+    await screen.findByRole('button', { name: 'Projeter Annonces de la semaine' })
+    remove('Annonces de la semaine')
+    fireEvent.click(await screen.findByRole('button', { name: 'Annuler' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Projeter Annonces de la semaine' })).toBeInTheDocument())
+    expect(screen.queryByText('En direct')).not.toBeInTheDocument()
+    expect(within(row('Jean 3:16')).getByText('À suivre')).toBeInTheDocument()
+    expect(screen.getAllByText('À suivre')).toHaveLength(1)
+  })
+})
+
 describe('Déroulé — persistance et erreurs', () => {
   it('bloque les mutations avant le chargement et permet de réessayer après un échec', async () => {
     let failLoad!: (error: Error) => void
