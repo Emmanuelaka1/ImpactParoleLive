@@ -1,6 +1,7 @@
 # Revue du code et du design — branche `develop_v2`
 
-Lots **ACT-123** (vague 1) et **ACT-124** (vague 2), 20-21 octobre 2026. Version applicative inchangée : `2.0.0-alpha.5`.
+Lots **ACT-123** (vague 1), **ACT-124** (vague 2) et **ACT-125** (vague 3 : thèmes, référence et
+horloge personnalisables), 20-21 octobre 2026. Version applicative inchangée : `2.0.0-alpha.5`.
 Branche `develop_v2`, créée depuis `main` (`e7d5deb`), non poussée.
 
 ## Démarche
@@ -145,15 +146,59 @@ corrigés et couverts par des tests).
   `paths` cassait un golden sous Playwright) et pré-optimisé par Vite. Les goldens attendent
   toutes les images à chargement différé.
 
+## Vague 3 (ACT-125) — thèmes, référence et horloge personnalisables
+
+Demande de l'opérateur : des thèmes qui s'accordent au fond le plus utilisé, davantage de
+modèles et des réglages ; puis plusieurs styles, réglables, pour la référence biblique, l'horloge
+et le minuteur pasteur. Trois chantiers, chacun en lots isolés relus, puis une revue
+transversale du résultat fusionné.
+
+- **Thèmes** (Paramètres › Thèmes) :
+  - **thème généré depuis un fond** : palette extraite d'une image ou du poster d'une vidéo
+    (OKLCH), contrastes réparés jusqu'au niveau AA, proposé d'emblée pour le **fond le plus
+    utilisé** ;
+  - **13 modèles** au lieu de 7 : Bordeaux, Océan, Ambre, Émeraude, Nuit Royale et Lumière
+    rejoignent les précédents ;
+  - **éditeur** : galerie, création depuis un fond, réglage des couleurs avec audit des
+    contrastes, thèmes personnels enregistrés (`custom:<id>`) et proposés dans l'entête
+    (« Mes thèmes ») ;
+  - les sorties (projection, retour) reçoivent les variables résolues du thème actif.
+- **Référence biblique** (Paramètres › Référence biblique) :
+  - **7 styles** : pastille, capsule, minimal, bandeau, souligné, encadré, classique ;
+  - réglages : position (six coins ou sous le texte, imposée par certains styles), taille,
+    version (pastille, texte ou masquée), casse, couleur (thème ou personnalisée) et opacité
+    du fond ;
+  - enregistrement en direct, relais aux sorties, restitution à la réouverture d'un écran.
+- **Horloge et minuteurs** (Paramètres › Horloge et minuteurs) :
+  - **7 styles** pour l'horloge et le minuteur pasteur : panneau, capsule, minimal, contour,
+    segments, néon, classique ;
+  - horloge : format `hh:mm:ss` ou `hh:mm`, 12 ou 24 h ; minuteur : libellé à côté, au-dessus
+    ou masqué, barre de progression ;
+  - taille, couleurs du thème ou personnalisées par état (normal, seuil, dépassé), éclaircies
+    au besoin pour rester lisibles sur le fond des sorties ;
+  - l'état ne repose pas sur la seule couleur : icône et mention écrite (WCAG 1.4.1) ;
+  - le compte à rebours projeté a 4 styles (grand, panneau, minimal, néon), enregistrés et
+    relayés ; son onglet de réglage reste masqué tant qu'aucun contenu ne l'émet.
+- **Revue transversale** : 9 constats confirmés, tous corrigés et couverts par des tests :
+  - le schéma clair/sombre d'un thème personnel suit son fond, même au changement de base ;
+  - les habillages Contraste et Studio Vert ne s'appliquent plus à un thème personnel qui
+    redéfinit le fond ou le texte ;
+  - un thème généré depuis une image lit le fichier par le processus principal
+    (`media:imageData`, formats et taille bornés) ;
+  - couleurs personnalisées lisibles aussi sur le fond du thème actif ;
+  - pastille d'état du minuteur hors du flux, au coin du cadre : le passage au seuil ne
+    décale plus le verset du pasteur ;
+  - curseurs d'opacité au pas de 1 %, état « enregistré » qui efface l'erreur précédente.
+
 ## Vérifications
 
-| Contrôle | Vague 1 | Vague 2 (état final) |
-|---|---|---|
-| `npm run typecheck` (node, web, tests) | 0 erreur | 0 erreur |
-| Vitest avec couverture | 839 tests / 88 fichiers, 98,03 % lignes | **1 036 tests / 105 fichiers**, 97,7 % lignes, 91,6 % branches |
-| Goldens Playwright | 50 scénarios régénérés | **50 scénarios** régénérés après inspection, stables sur deux exécutions |
-| E2E Electron (41.10.7) | 5/5 | **6/6**, dont premier lancement et sauvegarde/restauration |
-| `npm audit --omit=dev` | 0 vulnérabilité | 0 vulnérabilité |
+| Contrôle | Vague 1 | Vague 2 | Vague 3 (état final) |
+|---|---|---|---|
+| `npm run typecheck` (node, web, tests) | 0 erreur | 0 erreur | 0 erreur |
+| Vitest avec couverture | 839 tests / 88 fichiers, 98,03 % lignes | 1 036 tests / 105 fichiers, 97,7 % lignes, 91,6 % branches | **1 320 tests / 123 fichiers** (1 ignoré : onglet du compte à rebours masqué), seuils de couverture respectés |
+| Goldens Playwright | 50 scénarios régénérés | 50 scénarios, stables sur deux exécutions | **61 scénarios** (thèmes, styles de référence et d'horloge), inspectés, stables sur deux exécutions |
+| E2E Electron (41.10.7) | 5/5 | 6/6, dont premier lancement et sauvegarde/restauration | **6/6** |
+| `npm audit --omit=dev` | 0 vulnérabilité | 0 vulnérabilité | non relancé (aucune dépendance ajoutée) |
 
 Les références visuelles de `main` étaient en partie périmées avant ce lot : l'entête sur
 deux lignes et le raccourci « V » ne correspondaient plus au code. Les 50 captures ont été
@@ -177,5 +222,8 @@ Minuteurs, Sondages compact, Paramètres et la sortie pasteur.
 - Reste de l'échelle typographique sous 11 px (titres de section du menu, métadonnées des
   chants, miniatures du dock). Migration générale des styles en ligne. Refonte éventuelle
   des thèmes Contraste/Studio Vert. Libellé « Résultats live » des sondages.
+- Compte à rebours projeté : ses styles sont enregistrés et relayés, mais aucun écran ne
+  l'émet encore ; l'onglet de réglage réapparaîtra avec l'émetteur (test laissé en attente).
+  Thème généré depuis une image : PNG, JPEG, WebP et GIF jusqu'à 20 Mio (pas de BMP ni TIFF).
 - Outillage de développement : electron-builder 26, puis electron-vite 3, vite 6+ et
   vitest 3+ (alertes `npm audit` limitées au poste de développement).

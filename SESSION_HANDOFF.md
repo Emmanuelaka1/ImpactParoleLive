@@ -3,7 +3,7 @@
 > Document de passation. Il résume l'état du projet pour reprendre le travail dans une prochaine session (humain ou Claude) sans perte de contexte.
 
 **Projet :** ImpactParoleLive — application desktop de projection pour église (versets, chants, médias, génération d'images IA, IA audio, sondages, minuteurs, captation/enregistrement).
-**Dernière mise à jour :** 2026-10-21 — branche `develop_v2` (ACT-123 et ACT-124, non poussée)
+**Dernière mise à jour :** 2026-10-21 — branche `develop_v2` (ACT-123 à ACT-125, non poussée)
 **Artefact principal :** [docs/cahier_des_charges_ImpactParoleLive.md](docs/cahier_des_charges_ImpactParoleLive.md)
 **Stade :** **V2 `2.0.0-alpha.5` en cours**, construite sur le socle V1 fonctionnel. L’IA Audio propose le classement explicable, l’historique SQLite et un prototype OpenAI Realtime/WebRTC avec VAD local et mesure p50/p95 (ACT-093/094). Les sondages participants P1 fonctionnent sur Wi-Fi local (ACT-095). Le Text to Speech utilise par défaut Chatterbox Multilingual V3 en local : les MP3/WAV importés deviennent des modèles vocaux privés, sans clé ElevenLabs ni téléversement, avec confirmation obligatoire des droits ; ElevenLabs reste optionnel. Un assistant OpenAI améliore désormais le texte dans un aperçu réversible et adapte la mise en forme au moteur choisi (ACT-096/097). Restent notamment : qualification de la qualité et des temps de génération sur le poste cible, validations audio/réseau sur site réel, qualité cloud et extensions avancées de l’atelier visuels, démarrage, recette pilote et packaging signé. Le noyau de l’atelier visuels, les posters vidéo et le ZIP portable sont livrés et vérifiés dans le lot ACT-113 à 117 ci-dessous.
 
@@ -44,6 +44,12 @@ Le document compte **37 sections** + front matter (historique des versions, tabl
 ---
 
 ## 3. Ce qui a été fait (par session)
+
+### Lot du 2026-10-21 — thèmes, référence et horloge personnalisables (ACT-125)
+
+- **Thèmes** : thème généré depuis un fond (palette OKLCH d'une image ou d'un poster vidéo, lue par le main via `media:imageData`, contrastes réparés en AA), fond le plus utilisé proposé d'emblée, 13 modèles, thèmes personnels `custom:<id>` et éditeur (Paramètres › Thèmes) ; variables résolues relayées aux sorties (`projection:theme`). Habillages Contraste/Studio Vert portés par `data-theme-skin`.
+- **Styles des sorties** : référence biblique (7 styles, `projection:referenceStyle`), horloge et minuteur pasteur (7 styles, `projection:timerStyle`), compte à rebours (4 styles, onglet masqué tant qu'aucun émetteur) ; enregistrement en direct (`useLiveStyle`) et restitution à la réouverture des écrans.
+- **Validation** : revue transversale (9 constats corrigés), 1 320 tests / 123 fichiers, 61 goldens stables sur deux exécutions, 6 E2E Electron. Détail au [livrable 14](docs/livrables/14-revue-code-design-v2.md).
 
 ### Lot du 2026-10-21 — vague 2 de `develop_v2` (ACT-124)
 

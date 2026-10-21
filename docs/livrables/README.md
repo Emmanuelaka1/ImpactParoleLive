@@ -6,7 +6,12 @@ Ce dossier consolide les livrables de pilotage pour les 16 objectifs principaux 
 
 ## Documents
 
-Dernier lot **ACT-124** : vague 2 de la [revue du code et du design](14-revue-code-design-v2.md) —
+Dernier lot **ACT-125** : vague 3 de la [revue du code et du design](14-revue-code-design-v2.md) —
+thème généré depuis le fond le plus utilisé, 13 modèles et éditeur de thèmes, 7 styles réglables
+pour la référence biblique, l'horloge et le minuteur pasteur.
+**1 320 tests / 123 fichiers, 61 comparaisons visuelles et 6 parcours Electron réussis.**
+
+Lot précédent **ACT-124** : vague 2 de la [revue du code et du design](14-revue-code-design-v2.md) —
 console ouverte en 3,5 s au premier lancement, processus principal découpé et IPC validé,
 écrans IA découpés, finitions de l'entête et de la recherche Bible.
 **1 036 tests / 105 fichiers, 50 comparaisons visuelles et 6 parcours Electron réussis.**
