@@ -375,7 +375,7 @@ export const DICT: Record<string, { fr: string; en: string }> = {
   'bible.importProgress': { fr: "{done} / {total} versions prêtes", en: "{done} / {total} versions ready" },
   'bible.importCurrent': { fr: "import de {code}", en: "importing {code}" },
   'bible.importHint': { fr: "Premier lancement : les versions arrivent une à une, la recherche se relance d’elle-même à la fin.", en: "First launch: versions arrive one by one; search runs again by itself when done." },
-  'bible.importError': { fr: "La préparation des Bibles a été interrompue. Elle reprendra au prochain lancement.", en: "Preparing the Bibles was interrupted. It will resume at the next launch." },
+  'bible.importError': { fr: "La préparation des Bibles n’a pas abouti. Elle reprendra au prochain lancement.", en: "Preparing the Bibles did not complete. It will resume at the next launch." },
   'bible.versionCount': { fr: "{count} versions", en: "{count} versions" },
   'bible.scoreAtLeast': { fr: "score ≥ {score} %", en: "score ≥ {score}%" },
   'bible.scoreBadge': { fr: "Score {score}", en: "Score {score}" },

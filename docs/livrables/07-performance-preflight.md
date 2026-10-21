@@ -172,7 +172,10 @@ connexion `node:sqlite` (WAL, `busy_timeout` 30 s). Chaque version est une trans
 construit d'un bloc à partir des lignes finales. Une version est importée en entière ou
 pas du tout ; une version déjà chargée est ignorée, une version interrompue est reprise au
 lancement suivant. L'écran Bible affiche « Préparation des Bibles… » avec la progression,
-et la recherche se relance d'elle-même à la fin.
+et la recherche se relance d'elle-même à la fin. Une version en échec (ressource illisible,
+base occupée) laisse le bandeau en erreur au lieu de le faire disparaître ; elle est reprise
+au lancement suivant. Le worker revérifie chaque version sous le verrou d'écriture : un
+import de l'utilisateur fait pendant la lecture du fichier n'est pas écrasé.
 
 Rapports : `artifacts/startup/2026-10-21T05-32-14-904Z/` (référence) et
 `artifacts/startup/2026-10-21T05-20-20-348Z/`. Commande :

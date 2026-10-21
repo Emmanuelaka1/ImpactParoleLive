@@ -44,6 +44,7 @@ export function createBibleImportController(
   let started = false
   let worker: BibleImportWorker | null = null
   let exited: Promise<void> = Promise.resolve()
+  const failed: string[] = []
 
   const update = (patch: Partial<Omit<BibleImportStatus, 'revision'>>): void => {
     status = { ...status, ...patch, revision: status.revision + 1 }
@@ -59,11 +60,17 @@ export function createBibleImportController(
       case 'version-start':
         update({ current: message.code })
         break
+      case 'version-failed':
+        failed.push(message.code)
+        update({ done: Math.min(status.total, status.done + 1), current: null })
+        break
       case 'version-done':
         update({ done: Math.min(status.total, status.done + 1), current: null })
         break
       case 'done':
-        update({ state: 'done', done: status.total, current: null })
+        // Une version en échec reste à importer : l'interface le signale au lieu de la dire prête.
+        if (failed.length) console.error('[bibles] versions non importées, reprises au prochain lancement :', failed.join(', '))
+        update({ state: failed.length ? 'error' : 'done', done: status.total, current: null })
         break
       case 'stopped':
         interrupt('arrêt demandé', console.warn)

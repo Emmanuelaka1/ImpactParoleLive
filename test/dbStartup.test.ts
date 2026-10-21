@@ -225,7 +225,14 @@ describe('database startup', () => {
     writeFileSync(join(paths.resources, 'bibles', 'WEB.json'), '{ JSON invalide')
     writeFileSync(join(paths.resources, 'bibles', 'DRB.json'), JSON.stringify({ versets: verses }))
     // ASV deliberately absent: missing resources keep their previous tolerance.
-    const db = reopen()
+    const db = initDb()
+    database = db
+    // Chaque échec est signalé au processus principal (bandeau en erreur), sans arrêter les versions suivantes.
+    expect(runImport().filter((message) => message.type !== 'version-start')).toEqual([
+      { type: 'version-done', code: 'LSG', count: 1000 }, { type: 'version-failed', code: 'S21' },
+      { type: 'version-done', code: 'KJV', count: 1000 }, { type: 'version-failed', code: 'WEB' },
+      { type: 'version-failed', code: 'DRB' }, { type: 'done' }
+    ])
     const counts = db.prepare(`SELECT ver.code, COUNT(v.id) AS count FROM bible_versions ver
       LEFT JOIN bible_verses v ON v.version_id = ver.id
       WHERE ver.code IN ('LSG', 'S21', 'KJV', 'WEB', 'DRB', 'ASV') GROUP BY ver.code ORDER BY ver.code`).all()
@@ -317,6 +324,29 @@ describe('database startup', () => {
     ])
     expect(db.prepare('SELECT MAX(id) AS id FROM bible_verses').get()).toEqual(lastId)
     expect(db.prepare('SELECT COUNT(*) AS count FROM bible_verses').get()).toEqual({ count: 2000 })
+  })
+
+  it('leaves alone a version that the user imported while the worker was reading its file', () => {
+    const db = initDb()
+    database = db
+    const own = verses.map((verse, index) => ({ ...verse, text: `versionpersonnelle ${index + 1}` }))
+    const originalExec = NativeDatabase.prototype.exec
+    let userImported = false
+    vi.spyOn(NativeDatabase.prototype, 'exec').mockImplementation(function (this: DatabaseSync, sql: string) {
+      // Le worker a vu LSG manquante et lu son fichier ; juste avant qu'il prenne le verrou,
+      // l'utilisateur importe sa propre LSG depuis la console.
+      if (!userImported && this !== db && sql === 'BEGIN IMMEDIATE') {
+        userImported = true
+        importBible('LSG', own)
+      }
+      return originalExec.call(this, sql)
+    })
+    const posted = runImport()
+    expect(userImported).toBe(true)
+    expect(posted).toContainEqual({ type: 'version-done', code: 'LSG', count: null })
+    expect(matching(db, 'versionpersonnelle')).toBe(1000)
+    expect(matching(db, 'amour')).toBe(0)
+    expectHealthyIndex(db)
   })
 
   it('stops between two versions when asked, and the next launch resumes the missing one', () => {

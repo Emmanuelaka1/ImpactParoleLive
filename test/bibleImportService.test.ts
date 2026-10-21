@@ -76,6 +76,21 @@ describe('import des Bibles en tâche de fond (processus principal)', () => {
     expect(console.error).not.toHaveBeenCalled()
   })
 
+  it('ends in error, rather than ready, when a version could not be imported', () => {
+    const controller = createBibleImportController(plan, createWorker)
+    controller.start()
+    worker.emit('message', { type: 'version-start', code: 'LSG' })
+    worker.emit('message', { type: 'version-failed', code: 'LSG' })
+    expect(controller.status()).toMatchObject({ state: 'running', done: 1, current: null })
+    worker.emit('message', { type: 'version-start', code: 'KJV' })
+    worker.emit('message', { type: 'version-done', code: 'KJV', count: 31102 })
+    worker.emit('message', { type: 'done' })
+    worker.emit('exit', 0)
+    expect(controller.status()).toMatchObject({ state: 'error', done: 2, total: 2, current: null })
+    expect(console.error).toHaveBeenCalledTimes(1)
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining('[bibles]'), 'LSG')
+  })
+
   it.each([
     ['a worker error', (target: FakeWorker) => target.emit('error', new Error('module introuvable'))],
     ['an unexpected worker exit', (target: FakeWorker) => target.emit('exit', 1)]

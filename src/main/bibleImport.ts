@@ -33,8 +33,10 @@ export interface BibleImportWorkerData extends BibleImportPlan {
 
 export type BibleImportWorkerMessage =
   | { type: 'version-start'; code: string }
-  /** count = null : version ignorée (déjà chargée, ressource absente) ou en échec (journalisé). */
+  /** count = null : version ignorée (déjà chargée, ressource absente). */
   | { type: 'version-done'; code: string; count: number | null }
+  /** Échec journalisé (ressource illisible, base occupée…) : la version reste à importer, reprise au lancement suivant. */
+  | { type: 'version-failed'; code: string }
   | { type: 'done' }
   | { type: 'stopped' }
 
@@ -95,11 +97,19 @@ export function pendingBundledBibles(db: DatabaseSync, biblesDir: string, codes:
  * construit d'un bloc à partir des lignes finales : plus rapide que l'indexation ligne à ligne,
  * et juste même quand le fichier répète une référence (INSERT OR REPLACE ne déclenche pas la
  * suppression FTS de la ligne remplacée).
+ * onlyIfMissing (worker) : la version est revérifiée sous le verrou et laissée intacte (null)
+ * si une autre connexion l'a chargée entre-temps, par exemple un import de l'utilisateur.
  */
-export function replaceBibleVersion(db: DatabaseSync, versionId: number, verses: ImportVerse[]): number {
+export function replaceBibleVersion(db: DatabaseSync, versionId: number, verses: ImportVerse[]): number
+export function replaceBibleVersion(db: DatabaseSync, versionId: number, verses: ImportVerse[], options: { onlyIfMissing: boolean }): number | null
+export function replaceBibleVersion(db: DatabaseSync, versionId: number, verses: ImportVerse[], options = { onlyIfMissing: false }): number | null {
   const rows = verses.map((verse) => ({ ...verse, normalized: normalizeBibleBookLookup(verse.text) }))
   db.exec('BEGIN IMMEDIATE')
   try {
+    if (options.onlyIfMissing && isBibleVersionLoaded(db, versionId)) {
+      db.exec('COMMIT')
+      return null
+    }
     const triggers = db.prepare(`SELECT name, sql FROM sqlite_master WHERE type = 'trigger'
       AND name IN (${FTS_TRIGGERS.map(() => '?').join(', ')})`).all(...FTS_TRIGGERS) as { name: string; sql: string | null }[]
     if (triggers.length !== FTS_TRIGGERS.length || triggers.some((trigger) => !trigger.sql)) throw new Error('Déclencheurs FTS incomplets')
@@ -149,37 +159,48 @@ export interface BundledBibleImportOptions {
   /** Consulté avant chaque version : true arrête l'import (les versions déjà importées restent). */
   shouldStop?: () => boolean
   onVersionStart?: (code: string) => void
+  /** count = null : version ignorée (déjà chargée, ressource absente). */
   onVersionDone?: (code: string, count: number | null) => void
+  /** Échec journalisé : la version reste à importer. */
+  onVersionFailed?: (code: string) => void
 }
 
 /**
  * Importe les Bibles embarquées manquantes, une transaction par version. Idempotent : une
  * version déjà chargée est ignorée, et une version interrompue (coupure, arrêt) est reprise
  * en entier au lancement suivant. Tolérant : une ressource absente ou corrompue est journalisée
- * et n'empêche pas les autres versions.
+ * et n'empêche pas les autres versions ; un échec est signalé (onVersionFailed) pour l'interface.
  */
-export function importBundledBibles(db: DatabaseSync, options: BundledBibleImportOptions): { imported: { code: string; count: number }[]; stopped: boolean } {
+export function importBundledBibles(
+  db: DatabaseSync,
+  options: BundledBibleImportOptions
+): { imported: { code: string; count: number }[]; failed: string[]; stopped: boolean } {
   const findVersion = db.prepare('SELECT id FROM bible_versions WHERE code = ?')
   const imported: { code: string; count: number }[] = []
+  const failed: string[] = []
   for (const code of options.codes) {
-    if (options.shouldStop?.()) return { imported, stopped: true }
+    if (options.shouldStop?.()) return { imported, failed, stopped: true }
     options.onVersionStart?.(code)
     const startedAt = performance.now()
     let count: number | null = null
     try {
       const version = findVersion.get(code) as { id: number } | undefined
       const verses = version && !isBibleVersionLoaded(db, version.id) ? readBundledBible(options.biblesDir, code) : null
-      if (version && verses) {
-        count = replaceBibleVersion(db, version.id, verses)
+      // Revérifiée sous le verrou : un import de l'utilisateur a pu charger la version pendant la lecture du fichier.
+      if (version && verses) count = replaceBibleVersion(db, version.id, verses, { onlyIfMissing: true })
+      if (count != null) {
         imported.push({ code, count })
         console.log(`[bibles] ${code} : ${count} versets importés (${Math.round(performance.now() - startedAt)} ms)`)
       }
     } catch (error) {
       console.error(`[bibles] échec de l'import ${code} :`, error)
+      failed.push(code)
+      options.onVersionFailed?.(code)
+      continue
     }
     options.onVersionDone?.(code, count)
   }
-  return { imported, stopped: false }
+  return { imported, failed, stopped: false }
 }
 
 /** Connexion dédiée du worker : WAL partagé avec le thread principal, attente du verrou d'écriture. */
@@ -202,7 +223,8 @@ export function runBibleImportWorker(data: BibleImportWorkerData, post: (message
       codes: data.codes,
       shouldStop: () => Atomics.load(data.stop, 0) !== 0,
       onVersionStart: (code) => post({ type: 'version-start', code }),
-      onVersionDone: (code, count) => post({ type: 'version-done', code, count })
+      onVersionDone: (code, count) => post({ type: 'version-done', code, count }),
+      onVersionFailed: (code) => post({ type: 'version-failed', code })
     }).stopped
   } finally {
     db.close()

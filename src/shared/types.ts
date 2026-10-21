@@ -40,7 +40,7 @@ export interface VerseComparison {
  * elles s'importent en tâche de fond pendant que la console est déjà utilisable.
  */
 export interface BibleImportStatus {
-  /** running : import en cours · done : rien (ou plus rien) à importer · error : import interrompu, repris au prochain lancement. */
+  /** running : import en cours · done : rien (ou plus rien) à importer · error : import interrompu ou version en échec, repris au prochain lancement. */
   state: 'running' | 'done' | 'error'
   /** Versions traitées (importées, ignorées ou en échec) sur le nombre de versions à préparer. */
   done: number
