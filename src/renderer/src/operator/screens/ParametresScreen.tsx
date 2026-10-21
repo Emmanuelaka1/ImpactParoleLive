@@ -3,11 +3,11 @@ import type { AppSettingsView, BibleVersion, DisplayInfo, MediaItem } from '@sha
 import { api } from '@/lib/api'
 import { useT, toLang, type Translator } from '@/lib/i18n'
 import { orderBibleVersions, versionCode } from '@/lib/bibleVersions'
-import { THEMES as THEME_MAP } from '@/lib/theme'
+import { setCustomThemes } from '@/lib/theme'
 import { BACKGROUND_SETTING_KEYS, DEFAULT_SCRIM, backgroundSettingsPatch, type BackgroundTarget } from '@/lib/backgrounds'
 import { returnAfterProjectionChange, returnScreenOptions } from '@/lib/outputScreens'
+import ThemeSection from './settings/ThemeSection'
 
-const THEMES = Object.keys(THEME_MAP)
 const BACKGROUND_ROWS: { target: BackgroundTarget; labelKey: string }[] = [
   { target: 'projection', labelKey: 'set.defaultProjectionBg' },
   { target: 'home', labelKey: 'set.defaultHomeBg' },
@@ -46,7 +46,9 @@ function DefaultBackgroundRow({ t, target, labelKey, settings, backgrounds, onCh
   )
 }
 
-export default function ParametresScreen({ onSaved, onThemeChange, onReturnScreenChange }: {
+export default function ParametresScreen({ activeTheme, onSaved, onThemeChange, onReturnScreenChange }: {
+  /** Thème appliqué par la régie (il peut changer depuis l'entête pendant que l'écran est ouvert). */
+  activeTheme?: string
   onSaved?: (s: AppSettingsView) => void
   onThemeChange?: (theme: string) => void
   /** Écran de retour réellement appliqué (dès le choix, sans attendre « Enregistrer ») : la régie le partage. */
@@ -112,6 +114,15 @@ export default function ParametresScreen({ onSaved, onThemeChange, onReturnScree
     setS((current) => current ? { ...current, theme } : current)
     onThemeChange?.(theme)
     void api.settings.save({ theme }).catch(reportError)
+  }
+  const appliedTheme = activeTheme ?? s.theme
+  // Liste des thèmes de l'utilisateur enregistrée (éditeur) : le moteur la reçoit, et la régie
+  // réapplique et relaie le thème actif s'il a changé ; le main peut avoir repassé le thème à Studio.
+  const themesSaved = (next: AppSettingsView): void => {
+    const list = next.customThemes ?? []
+    setCustomThemes(list)
+    setS((current) => current ? { ...current, customThemes: list, theme: next.theme } : current)
+    if (next.theme !== appliedTheme) onThemeChange?.(next.theme)
   }
   const suggestedProjectionScreen = String((screens.find((x) => !x.primary) ?? screens[0])?.id ?? '')
   const projectionScreenValue = s.projectionScreen || suggestedProjectionScreen
@@ -283,13 +294,13 @@ export default function ParametresScreen({ onSaved, onThemeChange, onReturnScree
       </div>
 
       </section>
+      <section className="card settings-section settings-themes" aria-labelledby="settings-themes-title" aria-describedby="settings-themes-hint">
+      <div className="sectitle" id="settings-themes-title"><i className="ti ti-palette" aria-hidden="true" /> {t('themes.title')}</div>
+      <p className="settings-section-hint" id="settings-themes-hint">{t('themes.hint')}</p>
+      <ThemeSection settings={s} activeTheme={appliedTheme} backgrounds={backgrounds} onApply={changeTheme} onThemesSaved={themesSaved} />
+      </section>
       <section className="card settings-section" aria-labelledby="settings-display-title">
-      <div className="sectitle" id="settings-display-title"><i className="ti ti-palette" aria-hidden="true" /> {t('set.display')}</div>
-      <div className="frow"><div className="lb">{t('set.theme')}<small>{t('set.themeHint')}</small></div>
-        <select className="fselect" aria-label={t('set.theme')} value={s.theme} onChange={(e) => changeTheme(e.target.value)}>
-          {THEMES.map((th) => <option key={th}>{th}</option>)}
-        </select>
-      </div>
+      <div className="sectitle" id="settings-display-title"><i className="ti ti-layout" aria-hidden="true" /> {t('set.display')}</div>
       <div className="frow"><div className="lb">{t('set.verseLineBreak')}<small>{t('set.verseLineBreakHint')}</small></div>
         <button
           type="button"

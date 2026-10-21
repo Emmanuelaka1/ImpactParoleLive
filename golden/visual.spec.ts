@@ -488,6 +488,24 @@ test('golden - paramètres avancés et sauvegarde', async ({ page }) => {
   await expectGolden(page, 'operator-parametres-advanced.png', false)
 })
 
+test('golden - paramètres — éditeur de thème', async ({ page }) => {
+  await openStablePage(page)
+
+  await page.locator('[data-tab="parametres"]').click()
+  // Brouillon généré depuis le fond le plus utilisé (mode navigateur : premier fond intégré).
+  const create = page.getByRole('button', { name: 'Créer depuis mon fond le plus utilisé', exact: true })
+  await expect(create).toBeEnabled()
+  await create.click()
+  await expect(page.getByRole('heading', { name: 'Nouveau thème', exact: true })).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Nom', exact: true })).toHaveValue(/^Thème /)
+  await expect(page.getByRole('img', { name: 'Aperçu en direct — Projection', exact: true }).locator('img')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Contrastes', exact: true })).toContainText('Tous les textes sont lisibles')
+  // Rien n'est appliqué tant que le brouillon n'est pas enregistré.
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'Studio')
+
+  await expectGolden(page, 'operator-parametres-theme-editor.png', false)
+})
+
 test('golden - sortie de projection verset', async ({ page }) => {
   await page.setViewportSize({ width: 1600, height: 900 })
   await openStablePage(page, '/projection.html')

@@ -813,7 +813,7 @@ export default function App(): JSX.Element {
           {tab === 'captation' && <CaptationScreen onBusyChange={(busy) => { captationLeaveMessage.current = busy ? t('capture.leaveConfirm') : '' }} />}
           {tab === 'sondages' && <SondagesScreen stage={stage} livePayload={livePayload} />}
           {tab === 'projection' && <ProjectionScreen stage={stage} live={live} livePayload={livePayload} onProjectionBackgroundChange={setProjectionBg} onHomeBackgroundChange={setHomeBg} onReturnBackgroundChange={setReturnBg} onReturnContentChange={setPastorContent} onOpenTimers={() => setTab('minuteurs')} />}
-          {tab === 'parametres' && <ParametresScreen onSaved={(st) => {
+          {tab === 'parametres' && <ParametresScreen activeTheme={activeTheme} onSaved={(st) => {
             setUiLang(toLang(st.appLanguage))
             setCustomThemes(st.customThemes ?? [])
             setTheme(st.theme)

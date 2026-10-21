@@ -81,6 +81,7 @@ export default defineConfig({
         'src/renderer/src/lib/safeStorage.ts',
         'src/renderer/src/lib/theme.ts',
         'src/renderer/src/lib/themeBuilder.ts',
+        'src/renderer/src/lib/themeEditor.ts',
         'src/renderer/src/lib/color.ts',
         'src/renderer/src/lib/backgrounds.ts',
         'src/main/lan.ts',
