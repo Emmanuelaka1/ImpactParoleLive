@@ -13,6 +13,8 @@ import BibleBrowser, { type BibleBrowseTarget } from './BibleBrowser'
 import BiblePlanPanel from './BiblePlanPanel'
 import BibleSelectionHeader from '../BibleSelectionHeader'
 import BibleSearchWelcome from '../BibleSearchWelcome'
+import BibleImportBanner from '../BibleImportBanner'
+import { useBibleImportStatus } from '@/lib/bibleImport'
 import { isContextMenuKey, menuFocusTarget, useContextMenuA11y } from '../useContextMenuA11y'
 
 const MIN_SEARCH_CHARS = 2
@@ -98,6 +100,10 @@ export default function BibleScreen({
   const searchField = useRef<HTMLInputElement>(null)
   const searchSeq = useRef(0)
   const browseTargetSeq = useRef(0)
+  // Premier lancement : à la fin de l'import des Bibles, recherche, comparaison, livres et
+  // navigateur se relisent d'eux-mêmes (une seule fois, sans ressaisie).
+  const bibleImport = useBibleImportStatus()
+  const biblesReady = bibleImport.state !== 'running'
   const keywordPreviewTimer = useRef<number | null>(null)
   const clearKeywordPreviewTimer = (): void => {
     if (keywordPreviewTimer.current == null) return
@@ -207,7 +213,7 @@ export default function BibleScreen({
     return () => {
       cancelled = true
     }
-  }, [active])
+  }, [active, biblesReady])
 
   useEffect(() => {
     if (mode !== 'search') return
@@ -239,7 +245,7 @@ export default function BibleScreen({
         })
     }, searchKind === 'reference' ? 0 : 120)
     return () => clearTimeout(id)
-  }, [query, active, mode, searchKind])
+  }, [query, active, mode, searchKind, biblesReady])
 
   // Une référence trouvée entre dans l'historique après une courte pause : « Jean 3:1 », étape de la
   // frappe de « Jean 3:16 », n'y figure pas. Un nouveau résultat ou une nouvelle recherche relance la pause.
@@ -268,7 +274,7 @@ export default function BibleScreen({
         .finally(() => { if (!cancelled) setComparing(false) })
     }, 200)
     return () => { cancelled = true; clearTimeout(id) }
-  }, [query, mode, comparisonRetry])
+  }, [query, mode, comparisonRetry, biblesReady])
 
   /** Ligne de comparaison vue comme un verset (pour l'aperçu, la projection et le menu). */
   const comparisonResult = (reference: string, versionCode: string, text: string): VerseResult => ({
@@ -520,9 +526,10 @@ export default function BibleScreen({
           <button className={mode === 'compare' ? 'on' : ''} aria-pressed={mode === 'compare'} onClick={() => setMode('compare')}><i aria-hidden="true" className="ti ti-columns" /> {t('bible.compare')}</button>
         </div>
       </div>
+      <BibleImportBanner status={bibleImport} />
 
       {mode === 'browse' ? (
-        active != null && <BibleBrowser versionId={active} stage={browseStage} initialTarget={browseTarget} onTargetConsumed={() => setBrowseTarget(null)} />
+        active != null && <BibleBrowser key={biblesReady ? 'ready' : 'importing'} versionId={active} stage={browseStage} initialTarget={browseTarget} onTargetConsumed={() => setBrowseTarget(null)} />
       ) : mode === 'compare' ? (
         <div className="card">
           <div className="ch"><i className="ti ti-columns" /> {t('bible.compareTitle')}</div>

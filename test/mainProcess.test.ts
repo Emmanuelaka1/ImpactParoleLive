@@ -98,7 +98,23 @@ const fake = vi.hoisted(() => {
     showMessageBox: vi.fn(),
     showErrorBox: vi.fn()
   }
-  return { Emitter, FakeWindow, app, screen, handlers, ipcMain, dialog }
+  // Worker d'import des Bibles : on garde ses données et le nombre de fenêtres déjà ouvertes à sa création.
+  class FakeImportWorker extends Emitter {
+    windowsAtStart = FakeWindow.windows.length
+    terminate = vi.fn(async () => 1)
+    constructor(public data: { codes: string[]; stop: Int32Array }) { super() }
+  }
+  const importWorkers: FakeImportWorker[] = []
+  const createImportWorker = vi.fn((data: { codes: string[]; stop: Int32Array }) => {
+    const worker = new FakeImportWorker(data)
+    importWorkers.push(worker)
+    return worker
+  })
+  // Côté preload : de quoi l'importer avec ce même faux Electron et relever les canaux utilisés.
+  const contextBridge = { exposeInMainWorld: vi.fn() }
+  const ipcRenderer = { invoke: vi.fn(() => Promise.resolve()), on: vi.fn(), removeListener: vi.fn() }
+  const desktopCapturer = { getSources: vi.fn() }
+  return { Emitter, FakeWindow, app, screen, handlers, ipcMain, dialog, importWorkers, createImportWorker, contextBridge, ipcRenderer, desktopCapturer }
 })
 
 vi.mock('electron', () => ({
@@ -108,8 +124,10 @@ vi.mock('electron', () => ({
   ipcMain: fake.ipcMain,
   dialog: fake.dialog,
   protocol: { registerSchemesAsPrivileged: vi.fn(), handle: vi.fn() },
-  desktopCapturer: { getSources: vi.fn() },
-  nativeImage: {}
+  desktopCapturer: fake.desktopCapturer,
+  nativeImage: {},
+  contextBridge: fake.contextBridge,
+  ipcRenderer: fake.ipcRenderer
 }))
 // Vite 5 does not classify the newer node:sqlite builtin; delegate to Node (automock of db.ts).
 vi.mock('node:sqlite', async () => {
@@ -117,6 +135,8 @@ vi.mock('node:sqlite', async () => {
   return createRequire(import.meta.url)('node:sqlite')
 })
 vi.mock('../src/main/db')
+// Le vrai module importe le worker via `?nodeWorker`, que seul electron-vite sait construire.
+vi.mock('../src/main/bibleImportWorkerFactory', () => ({ createBibleImportWorker: fake.createImportWorker }))
 vi.mock('../src/main/pollServer')
 vi.mock('../src/main/liveBroadcast')
 vi.mock('../src/main/imageStudio')
@@ -165,6 +185,7 @@ async function boot(settings: { projectionScreen?: string | null; returnScreen?:
   const db = await import('../src/main/db')
   vi.mocked(db.initDb).mockReturnValue({} as ReturnType<Db['initDb']>)
   vi.mocked(db.getSettingsView).mockReturnValue({ projectionScreen: null, returnScreen: null, ...settings } as AppSettingsView)
+  vi.mocked(db.bundledBibleImportPlan).mockReturnValue({ dbFile: 'profil/impactparolelive.db', biblesDir: 'bibles', codes: [] })
   setup?.(db)
   await import('../src/main/index')
   await flush()
@@ -182,6 +203,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   vi.stubEnv('ELECTRON_RENDERER_URL', '')
   fake.FakeWindow.windows = []
+  fake.importWorkers.length = 0
   fake.app.removeAllListeners()
   fake.screen.removeAllListeners()
   fake.handlers.clear()
@@ -492,5 +514,345 @@ describe('processus principal : sauvegarde et restauration', () => {
     expect(db.installStagedBackup).toHaveBeenCalled()
     expect(fake.app.relaunch).not.toHaveBeenCalled()
     expect(fake.app.exit).toHaveBeenCalledWith(0)
+  })
+})
+
+describe('processus principal : import des Bibles en tâche de fond', () => {
+  const withPendingBibles = (db: Db): void => {
+    vi.mocked(db.bundledBibleImportPlan).mockReturnValue({ dbFile: 'profil/impactparolelive.db', biblesDir: 'bibles', codes: ['LSG', 'KJV'] })
+  }
+
+  it('starts no worker when every bundled Bible is already loaded', async () => {
+    await boot()
+    expect(fake.createImportWorker).not.toHaveBeenCalled()
+    expect(invoke('bible:importStatus')).toEqual({ state: 'done', done: 0, total: 0, current: null, revision: 0 })
+  })
+
+  it('opens the console and its outputs before the import, then relays the progress to the console only', async () => {
+    await boot({ projectionScreen: '2' }, withPendingBibles)
+    expect(fake.createImportWorker).toHaveBeenCalledTimes(1)
+    const [worker] = fake.importWorkers
+    // Console et projection existent déjà quand le worker démarre : rien n'attend l'import.
+    expect(worker.windowsAtStart).toBe(2)
+    expect(worker.data).toMatchObject({ dbFile: 'profil/impactparolelive.db', biblesDir: 'bibles', codes: ['LSG', 'KJV'] })
+    expect(invoke('bible:importStatus')).toMatchObject({ state: 'running', done: 0, total: 2 })
+
+    const operator = only('index')
+    const projection = only('projection')
+    worker.emit('message', { type: 'version-start', code: 'LSG' })
+    expect(operator.webContents.send).toHaveBeenLastCalledWith('bible:importStatus', expect.objectContaining({ state: 'running', current: 'LSG' }))
+    worker.emit('message', { type: 'version-done', code: 'LSG', count: 31102 })
+    worker.emit('message', { type: 'version-done', code: 'KJV', count: 31102 })
+    worker.emit('message', { type: 'done' })
+    expect(operator.webContents.send).toHaveBeenLastCalledWith('bible:importStatus', expect.objectContaining({ state: 'done', done: 2 }))
+    expect(projection.webContents.send).not.toHaveBeenCalledWith('bible:importStatus', expect.anything())
+    expect(invoke('bible:importStatus')).toMatchObject({ state: 'done', done: 2, total: 2 })
+  })
+
+  it('stops the import, and waits for its connection to close, before copying and replacing the base', async () => {
+    const db = await boot({}, withPendingBibles)
+    const [worker] = fake.importWorkers
+    fake.dialog.showOpenDialog.mockResolvedValue({ canceled: false, filePaths: ['C:/Sauvegardes/culte.db'] })
+    vi.mocked(db.stageBackup).mockReturnValue('profil/impactparolelive.db.restauration')
+    fake.dialog.showMessageBox.mockResolvedValue({ response: 1, checkboxChecked: false })
+
+    const restoring = invoke('backup:restore') as Promise<unknown>
+    await vi.waitFor(() => expect(Atomics.load(worker.data.stop, 0)).toBe(1))
+    await flush()
+    expect(db.createSafetyBackup).not.toHaveBeenCalled()
+    expect(db.installStagedBackup).not.toHaveBeenCalled()
+
+    worker.emit('message', { type: 'stopped' })
+    worker.emit('exit', 0)
+    await restoring
+    expect(db.createSafetyBackup).toHaveBeenCalled()
+    expect(db.installStagedBackup).toHaveBeenCalledWith('profil/impactparolelive.db.restauration')
+    expect(worker.terminate).not.toHaveBeenCalled()
+  })
+
+  it('terminates the worker when the application quits', async () => {
+    await boot({}, withPendingBibles)
+    fake.app.emit('will-quit')
+    expect(fake.importWorkers[0].terminate).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('processus principal : contrat IPC', () => {
+  it('registers each preload channel exactly once, and no channel the preload does not use', async () => {
+    await boot()
+    const registered = fake.ipcMain.handle.mock.calls.map(([channel]) => channel)
+    expect(new Set(registered).size).toBe(registered.length)
+
+    // Le vrai preload, appelé méthode par méthode : chaque canal qu'il invoque doit exister côté main.
+    await import('../src/preload')
+    const exposed = fake.contextBridge.exposeInMainWorld.mock.calls[0][1] as Record<string, Record<string, unknown>>
+    for (const domain of Object.values(exposed)) {
+      for (const [name, method] of Object.entries(domain)) {
+        const call = method as (...args: unknown[]) => unknown
+        if (name.startsWith('on')) call(() => {})
+        else void call()
+      }
+    }
+    const invoked = fake.ipcRenderer.invoke.mock.calls.map((args: unknown[]) => args[0] as string)
+    expect(invoked).toHaveLength(new Set(invoked).size)
+    expect([...invoked].sort()).toEqual([...registered].sort())
+    // Abonnements : seulement les canaux que le main pousse aux fenêtres.
+    const listened = new Set(fake.ipcRenderer.on.mock.calls.map((args: unknown[]) => args[0] as string))
+    expect([...listened].sort()).toEqual([
+      'bible:importStatus', 'projection:background', 'projection:control', 'projection:theme',
+      'projection:update', 'return:background', 'return:content', 'return:timer'
+    ])
+  })
+
+  it('gives the restricted preload argument to the output windows only', async () => {
+    const { OUTPUT_WINDOW_ARGUMENT } = await import('../src/shared/api')
+    await boot({ projectionScreen: '2', returnScreen: '3' })
+    invoke('screens:setMirror', [PRIMARY.id])
+    const windows = fake.FakeWindow.getAllWindows()
+    expect(windows).toHaveLength(4)
+    for (const win of windows) {
+      const args = win.options.webPreferences.additionalArguments
+      if (win === only('index')) expect(args).toBeUndefined()
+      else expect(args).toEqual([OUTPUT_WINDOW_ARGUMENT])
+    }
+  })
+})
+
+describe('processus principal : validation des arguments IPC', () => {
+  interface Modules {
+    db: Db
+    polls: typeof import('../src/main/pollServer')
+    openai: typeof import('../src/main/openai')
+    broadcast: typeof import('../src/main/liveBroadcast')
+  }
+  const voice = { stability: 0.5, similarityBoost: 0.5, style: 0, speed: 1, speakerBoost: true }
+  const cases: { channel: string; args: unknown[]; message: string; untouched: (m: Modules) => unknown }[] = [
+    { channel: 'songs:get', args: ['1 OR 1=1'], message: 'Identifiant du chant invalide : entier positif attendu.', untouched: (m) => m.db.getSong },
+    { channel: 'songs:remove', args: [0], message: 'Identifiant du chant invalide : entier positif attendu.', untouched: (m) => m.db.removeSong },
+    { channel: 'songs:save', args: [{ id: 1, title: 5, sections: [] }], message: 'Chant, champ « title » invalide : texte attendu.', untouched: (m) => m.db.saveSong },
+    { channel: 'songs:setCollections', args: [1, [2, '3']], message: 'Recueils du chant, élément 2 invalide : entier positif attendu.', untouched: (m) => m.db.setSongCollections },
+    { channel: 'collections:reorder', args: [1, 'abc'], message: 'Ordre des chants invalide : liste attendue.', untouched: (m) => m.db.reorderCollectionSongs },
+    { channel: 'bible:chapterVerses', args: [1, 2, 0], message: 'Chapitre invalide : entier entre 1 et', untouched: (m) => m.db.listChapterVerses },
+    { channel: 'bible:search', args: [{ query: 'Jean' }], message: 'Recherche biblique invalide : texte attendu.', untouched: (m) => m.db.searchVerses },
+    { channel: 'media:update', args: [3, { tags: 'louange' }], message: 'Modification du média, champ « tags » invalide : liste attendue.', untouched: (m) => m.db.updateMedia },
+    { channel: 'media:remove', args: [Number.NaN], message: 'Identifiant du média invalide : entier positif attendu.', untouched: (m) => m.db.removeMedia },
+    { channel: 'settings:save', args: [{ defaultProjectionScrim: '0.5' }], message: 'Réglages, champ « defaultProjectionScrim » invalide : nombre attendu.', untouched: (m) => m.db.saveSettings },
+    { channel: 'settings:save', args: [null], message: 'Réglages invalide : objet attendu.', untouched: (m) => m.db.saveSettings },
+    { channel: 'deroule:save', args: [[], null], message: 'Identifiant du culte invalide : entier positif attendu.', untouched: (m) => m.db.saveDeroule },
+    { channel: 'deroule:save', args: ['[]'], message: 'Déroulé invalide : liste attendue.', untouched: (m) => m.db.saveDeroule },
+    { channel: 'deroule:createFromTemplate', args: [2, ['Culte']], message: 'Titre du culte invalide : texte attendu.', untouched: (m) => m.db.createDerouleFromTemplate },
+    { channel: 'timers:create', args: [{ name: 12, durationSeconds: 60, warningThresholdSeconds: 0 }], message: 'Compte à rebours, champ « name » invalide : texte attendu.', untouched: (m) => m.db.createCountdownPreset },
+    { channel: 'audioHistory:updateStatus', args: [1, 'supprimé'], message: 'Statut de la suggestion invalide : une valeur parmi detected, previewed, queued, projected, ignored.', untouched: (m) => m.db.updateAudioSuggestionStatus },
+    { channel: 'audioHistory:record', args: [[{ transcript: 'Jean', confidence: Number.NaN }]], message: 'Suggestions IA Audio, élément 1, champ « reference » invalide : texte attendu.', untouched: (m) => m.db.recordAudioSuggestions },
+    // Un chemin n'est jamais accepté là où un identifiant suffit.
+    { channel: 'tts:remove', args: ['C:/Windows/win.ini'], message: 'Identifiant du discours invalide : entier positif attendu.', untouched: (m) => m.db.removeTtsGeneration },
+    { channel: 'tts:removeSample', args: [-1], message: 'Identifiant du modèle vocal invalide : entier positif attendu.', untouched: (m) => m.db.removeTtsVoiceSample },
+    { channel: 'tts:export', args: ['1'], message: 'Identifiant du discours invalide : entier positif attendu.', untouched: (m) => m.db.getTtsGenerationPath },
+    {
+      channel: 'tts:generate',
+      args: [{ provider: 'local', text: 'Bonjour', voiceId: 'local:1', voiceName: 'Voix', modelId: 'chatterbox_multilingual_v3', settings: voice, sampleId: '../voix.wav' }],
+      message: 'Demande de synthèse vocale, champ « sampleId » invalide : entier positif attendu.',
+      untouched: (m) => m.db.listTtsVoiceSamples
+    },
+    { channel: 'ai:transcribeAudio', args: [{ audioBase64: 42, mimeType: 'audio/webm' }], message: 'Enregistrement à transcrire, champ « audioBase64 » invalide : texte attendu.', untouched: (m) => m.openai.transcribeOpenAIAudio },
+    {
+      channel: 'ai:enhanceTtsText',
+      args: [{ text: 'Bonjour', language: 'de', provider: 'local', modelId: 'chatterbox_multilingual_v3', maxCharacters: 2000 }],
+      message: 'Texte à améliorer, champ « language » invalide : une valeur parmi fr, en.',
+      untouched: (m) => m.openai.enhanceTtsText
+    },
+    { channel: 'polls:export', args: ['xml'], message: 'Format d’export invalide : une valeur parmi json, csv.', untouched: (m) => m.polls.pollExportContent },
+    { channel: 'polls:adjustVote', args: [1, 1.5], message: 'Écart de votes invalide : entier entre', untouched: (m) => m.polls.adjustPollVote },
+    { channel: 'polls:start', args: [{ question: 'Q ?', options: 'Oui,Non' }], message: 'Sondage, champ « options » invalide : liste attendue.', untouched: (m) => m.polls.startPollServer },
+    { channel: 'broadcast:answer', args: ['offre', { sdp: 'v=0', type: 'offer' }], message: 'Réponse de diffusion, champ « type » invalide : une valeur parmi answer.', untouched: (m) => m.broadcast.answerBroadcastOffer },
+    { channel: 'capture:sources', args: ['desktop'], message: 'Type de source invalide : une valeur parmi screen, window.', untouched: () => fake.desktopCapturer.getSources }
+  ]
+
+  // Un seul démarrage pour toute la table : chaque relance réimporte tout le processus principal.
+  it('rejects invalid arguments with an explicit French error, before any database or file access', async () => {
+    const db = await boot()
+    const modules: Modules = {
+      db,
+      polls: await import('../src/main/pollServer'),
+      openai: await import('../src/main/openai'),
+      broadcast: await import('../src/main/liveBroadcast')
+    }
+    for (const { channel, args, message, untouched } of cases) {
+      await expect((async () => invoke(channel, ...args))(), channel).rejects.toThrow(message)
+      expect(untouched(modules), channel).not.toHaveBeenCalled()
+    }
+    expect(fake.dialog.showSaveDialog).not.toHaveBeenCalled()
+  })
+
+  it('never relays an invalid output command to the windows', async () => {
+    await boot({ projectionScreen: '2', returnScreen: '3' })
+    const outputs = [only('projection'), only('return')]
+    expect(() => invoke('projection:show', { kind: 'script', text: 'alert(1)' })).toThrow('Contenu projeté, champ « kind » invalide')
+    expect(() => invoke('projection:control', { action: 'eject' })).toThrow('Commande vidéo, champ « action » invalide')
+    expect(() => invoke('projection:theme', 42)).toThrow('Thème invalide : texte attendu.')
+    expect(() => invoke('projection:background', { src: 'media://m/1' })).toThrow('Fond de projection, champ « scrim » invalide : nombre attendu.')
+    expect(() => invoke('return:timer', { text: 5 })).toThrow('Décompteur pasteur, champ « text » invalide : texte attendu.')
+    expect(() => invoke('return:content', undefined)).toThrow('Contenu pasteur invalide : objet attendu.')
+    expect(() => invoke('return:background', 'noir')).toThrow('Fond pasteur invalide : objet attendu.')
+    for (const win of outputs) expect(win.webContents.send).not.toHaveBeenCalled()
+
+    expect(() => invoke('screens:setMirror', '1')).toThrow('Écrans miroirs invalide : liste attendue.')
+    expect(() => invoke('screens:setProjection', '3')).toThrow('Écran de projection invalide')
+    expect(fake.FakeWindow.getAllWindows()).toHaveLength(3)
+  })
+
+  it('passes detached, typed copies and keeps the previous meaning of optional arguments', async () => {
+    const db = await boot()
+    const song = { id: 4, title: 'Grâce', author: undefined, language: 'fr', ccli: null, sections: [{ type: 'Couplet 1', order: 7, lyrics: 'Grâce infinie' }], extra: true }
+    invoke('songs:save', song)
+    expect(db.saveSong).toHaveBeenCalledWith({ id: 4, title: 'Grâce', author: null, language: 'fr', ccli: null, sections: [{ type: 'Couplet 1', order: 7, lyrics: 'Grâce infinie' }] })
+    expect(vi.mocked(db.saveSong).mock.calls[0][0]).not.toBe(song)
+
+    // Correctif partiel : champs inconnus ignorés, null conservé, champ absent jamais ajouté.
+    invoke('settings:save', { theme: 'Daylight', returnScreen: null, inconnu: 1 })
+    const patch = vi.mocked(db.saveSettings).mock.calls[0][0]
+    expect(patch).toEqual({ theme: 'Daylight', returnScreen: null })
+    expect(Object.keys(patch)).toEqual(['theme', 'returnScreen'])
+
+    invoke('bible:search', 'Jean 3:16', null)
+    expect(db.searchVerses).toHaveBeenCalledWith('Jean 3:16', undefined)
+    invoke('bible:books')
+    expect(db.listBooks).toHaveBeenCalledWith(undefined)
+    invoke('songs:list')
+    expect(db.listSongs).toHaveBeenCalledWith(undefined)
+    // Extrait de paroles collé dans la recherche (titres et paroles) : cherché, jamais refusé.
+    const pastedLyrics = 'À toi la gloire, ô Ressuscité ! '.repeat(60)
+    expect(pastedLyrics.length).toBeGreaterThan(1_000)
+    invoke('songs:list', pastedLyrics)
+    expect(db.listSongs).toHaveBeenLastCalledWith(pastedLyrics)
+    invoke('media:list', 'Tous')
+    expect(db.listMedia).toHaveBeenCalledWith('Tous')
+    invoke('tts:history', 100)
+    expect(db.listTtsGenerations).toHaveBeenCalledWith(100)
+    const items = [{ id: 1, order: 1, type: 'verse', label: 'Jean 3:16' }]
+    invoke('deroule:save', items, 7)
+    expect(db.saveDeroule).toHaveBeenCalledWith(items, 7)
+    invoke('deroule:save', items)
+    expect(db.saveDeroule).toHaveBeenLastCalledWith(items, undefined)
+  })
+
+  it('closes the pastor screen for a null or missing display, as before', async () => {
+    await boot({ projectionScreen: '2', returnScreen: '3' })
+    const pastor = only('return')
+    invoke('screens:setReturn')
+    await flush()
+    expect(pastor.isDestroyed()).toBe(true)
+    invoke('screens:setReturn', PASTOR.id)
+    invoke('screens:setReturn', null)
+    await flush()
+    expect(pageWindows('return')).toEqual([])
+  })
+})
+
+describe('processus principal : utilitaires extraits', () => {
+  it('reads a saved display identifier', async () => {
+    const { storedDisplayId } = await import('../src/main/windows')
+    expect(storedDisplayId('2528732444')).toBe(2528732444)
+    expect(storedDisplayId(null)).toBeNull()
+    expect(storedDisplayId('')).toBeNull()
+    expect(storedDisplayId('écran')).toBeNull()
+  })
+
+  it('builds safe file names from voice labels', async () => {
+    const { safeFilePart } = await import('../src/main/ipc/tts')
+    expect(safeFilePart('Sébastien — Voix chaude !')).toBe('sebastien-voix-chaude')
+    expect(safeFilePart('../../Windows')).toBe('windows')
+    expect(safeFilePart('***')).toBe('visuel')
+    expect(safeFilePart('a'.repeat(80))).toHaveLength(54)
+  })
+
+  it('deletes only files stored in the owned folder', async () => {
+    const { removeOwnedFile } = await import('../src/main/ipc/tts')
+    const { mkdtempSync, mkdirSync, writeFileSync, existsSync, rmSync } = await import('node:fs')
+    const { join } = await import('node:path')
+    const { tmpdir } = await import('node:os')
+    const root = mkdtempSync(join(tmpdir(), 'ipl-owned-'))
+    try {
+      const owned = join(root, 'generated-speech')
+      const sibling = join(root, 'generated-speech-autre')
+      mkdirSync(owned)
+      mkdirSync(sibling)
+      const inside = join(owned, 'discours.wav')
+      const outside = join(sibling, 'discours.wav')
+      writeFileSync(inside, 'audio')
+      writeFileSync(outside, 'audio')
+      expect(removeOwnedFile(outside, owned)).toBe(false)
+      expect(existsSync(outside)).toBe(true)
+      expect(removeOwnedFile(inside, owned)).toBe(true)
+      expect(existsSync(inside)).toBe(false)
+      // Déjà absent : la ligne est supprimée, l'appel réussit quand même.
+      expect(removeOwnedFile(inside, owned)).toBe(true)
+      expect(removeOwnedFile(null, owned)).toBe(false)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('processus principal : relais vers les sorties', () => {
+  it('routes each live channel to its outputs and replays the state to a reloaded output', async () => {
+    await boot({ projectionScreen: '2', returnScreen: '3' })
+    invoke('screens:setMirror', [PRIMARY.id])
+    const [projection, mirror] = pageWindows('projection')
+    const pastor = only('return')
+    const room = { kind: 'text', text: 'Bienvenue' }
+    const background = { src: 'media://m/4', mediaType: 'image', scrim: 0.4 }
+    const timer = { text: '09:58', label: 'Prédication', alert: 'warn' }
+    invoke('projection:show', room)
+    invoke('projection:control', { action: 'play' })
+    invoke('projection:theme', 'Daylight')
+    invoke('projection:background', background)
+    invoke('return:timer', timer)
+    invoke('return:background', { scrim: 0.7 })
+    for (const win of [projection, mirror, pastor]) {
+      expect(win.webContents.send).toHaveBeenCalledWith('projection:update', room)
+      expect(win.webContents.send).toHaveBeenCalledWith('projection:control', { action: 'play' })
+      expect(win.webContents.send).toHaveBeenCalledWith('projection:theme', 'Daylight')
+    }
+    // Fond de l'assemblée et état pasteur ne se mélangent pas.
+    for (const win of [projection, mirror]) {
+      expect(win.webContents.send).toHaveBeenCalledWith('projection:background', background)
+      expect(win.webContents.send).not.toHaveBeenCalledWith('return:timer', expect.anything())
+    }
+    expect(pastor.webContents.send).not.toHaveBeenCalledWith('projection:background', expect.anything())
+    expect(pastor.webContents.send).toHaveBeenCalledWith('return:timer', timer)
+    expect(pastor.webContents.send).toHaveBeenCalledWith('return:background', { scrim: 0.7 })
+
+    // Un message dédié au pasteur survit à une mise à jour de vote, pas à une nouvelle projection.
+    const message = { kind: 'text', text: 'Conclure' }
+    invoke('return:content', message)
+    pastor.webContents.send.mockClear()
+    const poll = { kind: 'poll', question: 'Q ?', options: [], total: 0 }
+    expect(invoke('projection:show', poll, { preserveReturn: true })).toBe(true)
+    expect(projection.webContents.send).toHaveBeenLastCalledWith('projection:update', poll)
+    expect(pastor.webContents.send).not.toHaveBeenCalled()
+
+    pastor.webContents.emit('did-finish-load')
+    expect(pastor.webContents.send.mock.calls).toEqual([
+      ['return:content', message],
+      ['return:timer', timer],
+      ['return:background', { scrim: 0.7 }]
+    ])
+    projection.webContents.send.mockClear()
+    projection.webContents.emit('did-finish-load')
+    expect(projection.webContents.send.mock.calls).toEqual([
+      ['projection:update', poll],
+      ['projection:background', background]
+    ])
+
+    invoke('projection:show', room)
+    invoke('return:timer', { text: '' })
+    pastor.webContents.send.mockClear()
+    pastor.webContents.emit('did-finish-load')
+    // Miroir de la projection repris ; un décompteur masqué n'est pas rejoué.
+    expect(pastor.webContents.send.mock.calls).toEqual([
+      ['projection:update', room],
+      ['return:background', { scrim: 0.7 }]
+    ])
   })
 })

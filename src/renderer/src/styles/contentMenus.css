@@ -22,6 +22,64 @@
   font-weight: 650;
 }
 
+/* Préparation des Bibles au premier lancement : bandeau entre les versions et la recherche. */
+.content-bible .bible-import {
+  flex: 0 0 auto;
+  display: grid;
+  gap: 6px;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg2);
+}
+
+.content-bible .bible-import-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  font-size: 13px;
+  color: var(--txt);
+}
+
+.content-bible .bible-import-head i {
+  align-self: center;
+  color: var(--accent);
+}
+
+.content-bible .bible-import-count {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.content-bible .bible-import-bar {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--bg3);
+  overflow: hidden;
+}
+
+.content-bible .bible-import-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width .3s ease;
+}
+
+.content-bible .bible-import-hint {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.content-bible .bible-import-error {
+  flex: 0 0 auto;
+  margin: 0 2px 12px;
+}
+
 .op .content-bible .bible-search-field {
   min-height: 38px;
   flex: 0 0 auto;

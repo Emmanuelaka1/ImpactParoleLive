@@ -2,8 +2,14 @@ import { DatabaseSync } from 'node:sqlite'
 import { app } from 'electron'
 import { dirname, join, resolve } from 'path'
 import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmSync } from 'fs'
-import { gunzipSync } from 'zlib'
 import { parseVerseSpec } from './refs'
+import {
+  pendingBundledBibles,
+  replaceBibleVersion,
+  requestedBundledBibleCodes,
+  type BibleImportPlan,
+  type ImportVerse
+} from './bibleImport'
 import { createDerouleRepository } from './derouleRepository'
 import { createPosterStore, inspectPoster, isLocalMediaPath, type PosterStore } from './mediaPosters'
 import { bibleBookMatchesReference, normalizeBibleBookLookup } from '../shared/bibleReferences'
@@ -33,7 +39,7 @@ import type {
   TtsVoiceSample,
   TtsVoiceSettings
 } from '../shared/types'
-import { BIBLE_VERSION_CATALOG, BUNDLED_BIBLE_CODES } from '../shared/bibleCatalog'
+import { BIBLE_VERSION_CATALOG } from '../shared/bibleCatalog'
 import {
   DEFAULT_BACKGROUND_ASSETS,
   DEFAULT_BACKGROUND_DEV_RESOURCE_DIR,
@@ -42,13 +48,7 @@ import {
   defaultBackgroundSource
 } from '../shared/defaultBackgrounds'
 
-/** Verset au format d'import : { osis: "JHN", chapter, verse, text }. */
-export interface ImportVerse {
-  osis: string
-  chapter: number
-  verse: number
-  text: string
-}
+export type { ImportVerse }
 
 const MEDIA_COLORS: Record<string, string> = {
   image: '#1c2e4a',
@@ -69,9 +69,14 @@ export function getDbPath(): string {
   return dbFile
 }
 
-/** Transaction synchrone (node:sqlite n'a pas de helper `transaction`). */
+/**
+ * Transaction synchrone (node:sqlite n'a pas de helper `transaction`). IMMEDIATE : le verrou
+ * d'écriture est pris d'emblée, en attendant au plus busy_timeout que le worker d'import des
+ * Bibles libère le sien. Une transaction différée qui lit puis écrit échouerait aussitôt en
+ * SQLITE_BUSY (SQLite n'attend pas pour une connexion qui tient déjà une lecture).
+ */
 function txn<T>(fn: () => T): T {
-  db.exec('BEGIN')
+  db.exec('BEGIN IMMEDIATE')
   try {
     const r = fn()
     db.exec('COMMIT')
@@ -89,6 +94,11 @@ function resourcePath(rel: string): string {
   return app.isPackaged ? join(process.resourcesPath, rel) : join(app.getAppPath(), rel)
 }
 
+/**
+ * Ouvre la base et la met à niveau (schéma, seed, migrations, catalogue, fonds), de façon
+ * synchrone mais rapide. Les Bibles embarquées manquantes ne sont PAS importées ici : voir
+ * bundledBibleImportPlan, exécuté par le worker d'import pendant que la console s'ouvre.
+ */
 export function initDb(): DatabaseSync {
   const dir = app.getPath('userData')
   mkdirSync(dir, { recursive: true })
@@ -96,8 +106,8 @@ export function initDb(): DatabaseSync {
   db = new DatabaseSync(dbFile)
   db.exec('PRAGMA journal_mode = WAL')
   db.exec('PRAGMA foreign_keys = ON')
-  // Une seconde instance ou un outil externe peut tenir un verrou d'écriture
-  // pendant l'import initial : attendre plutôt qu'échouer aussitôt en SQLITE_BUSY.
+  // Le worker d'import des Bibles (ou un outil externe) tient le verrou d'écriture le temps
+  // d'une version : attendre plutôt qu'échouer aussitôt en SQLITE_BUSY.
   db.exec('PRAGMA busy_timeout = 5000')
   // Recherche insensible aux accents et à la ponctuation (lower() de SQLite ne traite que l'ASCII).
   db.function('ipl_norm', { deterministic: true }, (value) => (typeof value === 'string' ? normalize(value) : ''))
@@ -121,10 +131,21 @@ export function initDb(): DatabaseSync {
   migrate()
   posterStore = createPosterStore(db)
   derouleRepository = createDerouleRepository(db)
+  // Premier lancement : le culte courant est créé ici, avant que le worker d'import des Bibles
+  // ne prenne le verrou d'écriture, plutôt qu'à la première lecture du déroulé par la console.
+  derouleRepository.currentService()
   ensureBibleVersionCatalog()
   seedDefaultBackgrounds()
-  seedBundledBibles(!installed)
   return db
+}
+
+/**
+ * Bibles embarquées encore à importer (premier lancement : toutes ; ensuite, seulement une
+ * version manquante ou interrompue). Le catalogue est déjà synchronisé par initDb.
+ */
+export function bundledBibleImportPlan(): BibleImportPlan {
+  const biblesDir = resourcePath('bibles')
+  return { dbFile, biblesDir, codes: pendingBundledBibles(db, biblesDir, requestedBundledBibleCodes()) }
 }
 
 /** Migrations légères et idempotentes pour les bases créées avant une évolution de schéma. */
@@ -198,9 +219,6 @@ function migrate(): void {
   db.exec('INSERT OR IGNORE INTO app_settings (id) VALUES (1)')
 }
 
-/** Versions du domaine public livrées avec l'application (cf. dossier `bibles/`). */
-const BUNDLED_BIBLES = BUNDLED_BIBLE_CODES
-
 /** Ajoute/met à jour les versions connues sans injecter de textes non fournis. */
 function ensureBibleVersionCatalog(): void {
   const existing = db.prepare('SELECT id FROM bible_versions').all() as unknown as { id: number }[]
@@ -238,97 +256,6 @@ function ensureBibleVersionCatalog(): void {
       }
     }
   })
-}
-
-/**
- * Importe les Bibles du domaine public embarquées si elles ne sont pas déjà chargées.
- * Exécuté à chaque démarrage mais ne fait le travail qu'une fois par version
- * (les versions comptant déjà des versets sont ignorées). Tolérant aux erreurs :
- * un fichier manquant/corrompu n'empêche pas le démarrage.
- */
-function seedBundledBibles(firstInstall: boolean): void {
-  const requested = process.env['IMPACTPAROLELIVE_BUNDLED_BIBLES']
-    ?.split(',')
-    .map((code) => code.trim())
-    .filter((code) => BUNDLED_BIBLES.includes(code))
-  const bundledBibles = requested?.length ? requested : BUNDLED_BIBLES
-  const findVersion = db.prepare('SELECT id FROM bible_versions WHERE code = ?')
-  // We only need to know whether 1,000 rows exist, not count every verse of all
-  // 14 translations again on each launch. The reference index covers this probe.
-  const hasLoadedVerses = db.prepare('SELECT 1 FROM bible_verses WHERE version_id = ? LIMIT 1 OFFSET 999')
-
-  const load = (bulk: boolean): { code: string; count: number }[] => {
-    const imported: { code: string; count: number }[] = []
-    for (const code of bundledBibles) {
-      const ver = findVersion.get(code) as { id: number } | undefined
-      if (!ver) continue
-      if (hasLoadedVerses.get(ver.id)) continue // déjà chargée
-      let verses: ImportVerse[]
-      try {
-        const gz = resourcePath(`bibles/${code}.json.gz`)
-        const plain = resourcePath(`bibles/${code}.json`)
-        let buf: Buffer | null = null
-        if (existsSync(gz)) buf = gunzipSync(readFileSync(gz))
-        else if (existsSync(plain)) buf = readFileSync(plain)
-        if (!buf) continue
-        verses = (JSON.parse(buf.toString('utf8')) as { verses: ImportVerse[] }).verses
-      } catch (error) {
-        console.error(`[bibles] échec de l'import ${code} :`, error)
-        continue
-      }
-
-      if (!bulk) {
-        try { imported.push({ code, count: importBible(code, verses) }) }
-        catch (error) { console.error(`[bibles] échec de l'import ${code} :`, error) }
-        continue
-      }
-
-      db.exec('SAVEPOINT bundled_bible_version')
-      let count: number
-      try {
-        replaceBibleVerses(ver.id, verses)
-        count = (db.prepare('SELECT COUNT(*) n FROM bible_verses WHERE version_id = ?').get(ver.id) as { n: number }).n
-      } catch (error) {
-        // If rollback itself fails (for example an automatically aborted SQLite
-        // transaction), propagate it to the outer transaction. Never keep
-        // importing with the FTS triggers absent after a broken savepoint.
-        db.exec('ROLLBACK TO bundled_bible_version')
-        db.exec('RELEASE bundled_bible_version')
-        console.error(`[bibles] échec de l'import ${code} :`, error)
-        continue
-      }
-      db.exec('RELEASE bundled_bible_version')
-      imported.push({ code, count })
-    }
-    return imported
-  }
-
-  let imported: { code: string; count: number }[]
-  if (!firstInstall) imported = load(false)
-  else {
-    try {
-      // Only the first installation uses bulk indexing. The outer transaction
-      // covers rows, trigger DDL and FTS rebuild, so interruption restores all
-      // three together. Existing profiles and user imports keep their usual
-      // incremental FTS path, and all durability pragmas remain unchanged.
-      imported = txn(() => {
-        const triggers = db.prepare(`SELECT name, sql FROM sqlite_master WHERE type = 'trigger'
-          AND name IN ('bible_verses_ai', 'bible_verses_ad', 'bible_verses_au')`).all() as { name: string; sql: string }[]
-        if (triggers.length !== 3 || triggers.some((trigger) => !trigger.sql)) throw new Error('Déclencheurs FTS incomplets')
-        for (const trigger of triggers) db.exec(`DROP TRIGGER ${trigger.name}`)
-        const result = load(true)
-        for (const trigger of triggers) db.exec(trigger.sql)
-        db.exec("INSERT INTO bible_verses_fts(bible_verses_fts) VALUES ('rebuild')")
-        return result
-      })
-    } catch (error) {
-      // The previously valid seed remains available. The next launch retries
-      // missing versions using the ordinary incremental import path.
-      console.error('[bibles] échec de l’import initial groupé, transaction annulée :', error)
-      return
-    }
-  }
-  for (const { code, count } of imported) console.log(`[bibles] ${code} : ${count} versets importés`)
 }
 
 function defaultBackgroundDiskPath(fileName: string): string {
@@ -1491,41 +1418,15 @@ export function getCurrentService(): CurrentService {
   return derouleRepository.currentService()
 }
 
-/** Importe (ou remplace) les versets d'une version identifiée par son code. */
+/**
+ * Importe (ou remplace) les versets d'une version identifiée par son code, en une transaction
+ * (voir replaceBibleVersion). Pendant l'import des Bibles embarquées, attend au plus
+ * busy_timeout que le worker libère le verrou d'écriture.
+ */
 export function importBible(code: string, verses: ImportVerse[]): number {
   const version = db.prepare('SELECT id FROM bible_versions WHERE code = ?').get(code) as { id: number } | undefined
   if (!version) throw new Error(`Version inconnue : ${code}`)
-  const vid = version.id
-
-  txn(() => replaceBibleVerses(vid, verses))
-  return (db.prepare('SELECT COUNT(*) n FROM bible_verses WHERE version_id = ?').get(vid) as { n: number }).n
-}
-
-/** Shared insertion body; the caller owns the transaction or savepoint. */
-function replaceBibleVerses(vid: number, verses: ImportVerse[]): void {
-  db.prepare('DELETE FROM bible_verses WHERE version_id = ?').run(vid)
-  const findCanon = db.prepare('SELECT id, default_name_fr, default_name_en, testament, canonical_order FROM canonical_books WHERE osis_code = ?')
-  const findBook = db.prepare('SELECT id FROM bible_books WHERE version_id = ? AND canonical_book_id = ?')
-  const insBook = db.prepare('INSERT INTO bible_books (version_id, canonical_book_id, book_number, name, testament) VALUES (?,?,?,?,?)')
-  const insVerse = db.prepare('INSERT OR REPLACE INTO bible_verses (version_id, book_id, chapter, verse, text, normalized_text) VALUES (?,?,?,?,?,?)')
-  const lang = db.prepare('SELECT language FROM bible_versions WHERE id = ?').get(vid) as { language: string }
-  const bookCache = new Map<string, number>()
-
-  for (const r of verses) {
-    let bookId = bookCache.get(r.osis)
-    if (bookId == null) {
-      const canon = findCanon.get(r.osis) as
-        | { id: number; default_name_fr: string; default_name_en: string; testament: string; canonical_order: number }
-        | undefined
-      if (!canon) continue // livre hors canon : ignoré
-      const existing = findBook.get(vid, canon.id) as { id: number } | undefined
-      bookId = existing
-        ? existing.id
-        : Number(insBook.run(vid, canon.id, canon.canonical_order, lang.language === 'en' ? canon.default_name_en : canon.default_name_fr, canon.testament).lastInsertRowid)
-      bookCache.set(r.osis, bookId)
-    }
-    insVerse.run(vid, bookId, r.chapter, r.verse, r.text, normalize(r.text))
-  }
+  return replaceBibleVersion(db, version.id, verses)
 }
 
 const VIDEO_EXT = /\.(mp4|webm|mov|m4v|ogv|avi|mkv)$/i

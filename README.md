@@ -28,6 +28,8 @@ npm run dev          # lance l'app (fenêtre opérateur + fenêtre projection)
 
 Au premier lancement, la base est créée dans le dossier *userData* de l'app à partir de
 `db/schema_v1.sql` + `db/seed_v1.sql` (+ `db/seed_dev_verses.sql` pour quelques versets de démo).
+Les Bibles embarquées s'importent ensuite en tâche de fond (worker) : la console s'ouvre
+aussitôt et l'écran Bible affiche « Préparation des Bibles… » jusqu'à la fin de l'import.
 
 Essai rapide : taper `Jean 3:16` en mode Référence, puis **Projeter**.
 Pour un mot ou une expression, basculer en **Mots-clés** puis saisir `amour`, `foi`,

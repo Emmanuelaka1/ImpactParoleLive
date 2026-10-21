@@ -37,6 +37,10 @@ export default defineConfig({
         'src/renderer/src/lib/derouleMock.ts',
         'src/shared/deroule.ts',
         'src/main/derouleRepository.ts',
+        'src/main/bibleImport.ts',
+        'src/main/bibleImportService.ts',
+        'src/renderer/src/lib/bibleImport.ts',
+        'src/renderer/src/operator/BibleImportBanner.tsx',
         'src/main/imageStudio.ts',
         'src/shared/imageStudio.ts',
         'src/main/mediaPosters.ts',
@@ -77,7 +81,9 @@ export default defineConfig({
         'src/main/lan.ts',
         'src/main/httpClient.ts',
         'src/main/pollServer.ts',
-        'src/main/liveBroadcast.ts'
+        'src/main/liveBroadcast.ts',
+        'src/main/ipc/validate.ts',
+        'src/main/windows.ts'
       ],
       thresholds: { lines: 80, functions: 80, branches: 80, statements: 80 }
     }

@@ -3,6 +3,7 @@ import { subscribeLatest } from './subscribeLatest'
 import type {
   BibleVersion,
   BibleBook,
+  BibleImportStatus,
   VerseResult,
   VerseComparison,
   VideoControl,
@@ -49,6 +50,7 @@ import type {
   TtsVoice,
   TtsVoiceSample
 } from '../shared/types'
+import { OUTPUT_WINDOW_ARGUMENT, type Api, type OutputApi } from '../shared/api'
 
 /** Émetteur opérateur → main pour un canal projection (invoke). */
 const send = <T>(channel: string) => (payload: T): Promise<void> => ipcRenderer.invoke(channel, payload)
@@ -72,7 +74,8 @@ const projectionTheme = subscribeLatest<string>(ipcRenderer, 'projection:theme')
 const returnTimer = subscribeLatest<ReturnTimer>(ipcRenderer, 'return:timer')
 const returnBackground = subscribeLatest<ProjectionBackground>(ipcRenderer, 'return:background')
 
-const api = {
+// Contrat explicite (src/shared/api.ts), sans import d'electron : le renderer n'importe que lui.
+const api: Api = {
   bible: {
     versions: (): Promise<BibleVersion[]> => ipcRenderer.invoke('bible:versions'),
     searchReference: (query: string, versionId?: number): Promise<VerseResult[]> =>
@@ -83,7 +86,10 @@ const api = {
     chapterVerses: (versionId: number, bookId: number, chapter: number): Promise<VerseResult[]> =>
       ipcRenderer.invoke('bible:chapterVerses', versionId, bookId, chapter),
     compare: (query: string): Promise<VerseComparison[]> => ipcRenderer.invoke('bible:compare', query),
-    import: (): Promise<ActionResult> => ipcRenderer.invoke('bible:import')
+    import: (): Promise<ActionResult> => ipcRenderer.invoke('bible:import'),
+    // Préparation des Bibles embarquées (worker du premier lancement) : état courant, puis évolutions.
+    importStatus: (): Promise<BibleImportStatus> => ipcRenderer.invoke('bible:importStatus'),
+    onImportStatus: subscribe<BibleImportStatus>('bible:importStatus')
   },
   service: {
     current: (): Promise<CurrentService> => ipcRenderer.invoke('service:current')
@@ -227,6 +233,24 @@ const api = {
   }
 }
 
-contextBridge.exposeInMainWorld('api', api)
+// Fenêtres de sortie (projection, miroirs, retour pasteur), désignées par le main via
+// additionalArguments : abonnements au direct et lectures d'affichage seulement.
+const outputApi: OutputApi = {
+  projection: {
+    onUpdate: api.projection.onUpdate,
+    onControl: api.projection.onControl,
+    onBackground: api.projection.onBackground,
+    onTheme: api.projection.onTheme
+  },
+  returnScreen: {
+    onTimer: api.returnScreen.onTimer,
+    onContent: api.returnScreen.onContent,
+    onBackground: api.returnScreen.onBackground
+  },
+  settings: { get: api.settings.get },
+  media: { list: api.media.list }
+}
 
-export type Api = typeof api
+contextBridge.exposeInMainWorld('api', process.argv.includes(OUTPUT_WINDOW_ARGUMENT) ? outputApi : api)
+
+export type { Api }

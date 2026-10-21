@@ -39,6 +39,9 @@ import type {
   CountdownPresetDraft,
   AppSettingsView
 } from '@shared/types'
+// Contrat de l'API exposée par le preload (src/shared/api.ts, sans import d'electron),
+// déclaré sur `window.api` par src/preload/index.d.ts.
+import type { Api } from '@shared/api'
 import { BIBLE_VERSION_CATALOG } from '@shared/bibleCatalog'
 import { normalizeBibleBookLookup } from '@shared/bibleReferences'
 import {
@@ -62,8 +65,6 @@ function mkChannel<T>(name: string): { send: (m: T) => Promise<void>; on: (cb: (
   }
 }
 
-// Type de l'API exposée par le preload (déclarée globalement dans src/preload/index.d.ts)
-type Api = Window['api']
 const DEMO_REALTIME = typeof window !== 'undefined'
   && new URLSearchParams(window.location.search).get('demoRealtime') === '1'
 
@@ -352,7 +353,10 @@ function createBrowserMock(): Api {
         }
         return out
       },
-      import: async () => ({ ok: false, message: "Import de Bible disponible dans l'app Electron (fichier OSIS/Zefania/JSON)." })
+      import: async () => ({ ok: false, message: "Import de Bible disponible dans l'app Electron (fichier OSIS/Zefania/JSON)." }),
+      // Le jeu de démo est en mémoire : rien à préparer.
+      importStatus: async () => ({ state: 'done', done: 0, total: 0, current: null, revision: 0 }),
+      onImportStatus: () => () => {}
     },
     service: {
       current: async () => deroule.currentService()
