@@ -34,7 +34,10 @@ export function speedDurationChange(speed: number): SpeedDurationChange {
   }
 }
 
-/** Texte comparable sans accents ni casse (« Sébastien » trouve « sebastien »). */
+/**
+ * Texte comparable sans accents ni casse (« Sébastien » trouve « sebastien ») : les
+ * diacritiques combinants (U+0300 à U+036F) sont retirés après décomposition NFD.
+ */
 export function normalizedSearch(value: string): string {
   return value.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
 }
