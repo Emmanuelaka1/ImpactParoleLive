@@ -50,6 +50,7 @@ import type {
   TtsVoice,
   TtsVoiceSample
 } from '../shared/types'
+import type { Api } from '../shared/api'
 
 /** Émetteur opérateur → main pour un canal projection (invoke). */
 const send = <T>(channel: string) => (payload: T): Promise<void> => ipcRenderer.invoke(channel, payload)
@@ -73,7 +74,8 @@ const projectionTheme = subscribeLatest<string>(ipcRenderer, 'projection:theme')
 const returnTimer = subscribeLatest<ReturnTimer>(ipcRenderer, 'return:timer')
 const returnBackground = subscribeLatest<ProjectionBackground>(ipcRenderer, 'return:background')
 
-const api = {
+// Contrat explicite (src/shared/api.ts), sans import d'electron : le renderer n'importe que lui.
+const api: Api = {
   bible: {
     versions: (): Promise<BibleVersion[]> => ipcRenderer.invoke('bible:versions'),
     searchReference: (query: string, versionId?: number): Promise<VerseResult[]> =>
@@ -233,4 +235,4 @@ const api = {
 
 contextBridge.exposeInMainWorld('api', api)
 
-export type Api = typeof api
+export type { Api }

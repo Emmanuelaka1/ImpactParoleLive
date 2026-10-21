@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { subscribeLatest } from '../src/preload/subscribeLatest'
-import type { Api } from '../src/preload'
+import type { Api } from '../src/shared/api'
 
 type Listener = (event: unknown, payload: unknown) => void
 const bridge = vi.hoisted(() => ({

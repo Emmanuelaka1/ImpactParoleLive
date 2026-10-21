@@ -39,6 +39,9 @@ import type {
   CountdownPresetDraft,
   AppSettingsView
 } from '@shared/types'
+// Contrat de l'API exposée par le preload (src/shared/api.ts, sans import d'electron),
+// déclaré sur `window.api` par src/preload/index.d.ts.
+import type { Api } from '@shared/api'
 import { BIBLE_VERSION_CATALOG } from '@shared/bibleCatalog'
 import { normalizeBibleBookLookup } from '@shared/bibleReferences'
 import {
@@ -62,8 +65,6 @@ function mkChannel<T>(name: string): { send: (m: T) => Promise<void>; on: (cb: (
   }
 }
 
-// Type de l'API exposée par le preload (déclarée globalement dans src/preload/index.d.ts)
-type Api = Window['api']
 const DEMO_REALTIME = typeof window !== 'undefined'
   && new URLSearchParams(window.location.search).get('demoRealtime') === '1'
 
