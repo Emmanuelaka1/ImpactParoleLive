@@ -27,6 +27,11 @@ describe('validation des thèmes', () => {
     expect(() => customThemes([{ id: 'a', name: 'X', base: 'Studio', vars: {}, source: { mediaId: 0, title: '' } }], 'Thèmes')).toThrow('Thèmes')
   })
 
+  it('refuse deux thèmes de l’utilisateur au même identifiant', () => {
+    const theme = { id: 'a1', name: 'Bordeaux', base: 'Studio', vars: {} }
+    expect(() => customThemes([theme, { ...theme, name: 'Copie' }], 'Thèmes')).toThrow('identifiant unique attendu')
+  })
+
   it('valide le thème relayé aux sorties', () => {
     expect(themePayload({ name: 'custom:a1', vars: { '--bg': '#000' } }, 'Thème')).toEqual({ name: 'custom:a1', vars: { '--bg': '#000' } })
     expect(() => themePayload('Studio', 'Thème')).toThrow('Thème')

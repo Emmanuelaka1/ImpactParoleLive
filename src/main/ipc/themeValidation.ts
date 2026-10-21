@@ -35,8 +35,21 @@ export const customTheme = object<CustomTheme>({
   source: optional(object<{ mediaId: number; title: string }>({ mediaId: positiveId, title: text(500) }))
 })
 
-/** Liste complète des thèmes de l'utilisateur (remplace la liste enregistrée). */
-export const customThemes = list(customTheme, 50)
+const customThemeList = list(customTheme, 50)
+
+/**
+ * Liste complète des thèmes de l'utilisateur (remplace la liste enregistrée). Les identifiants
+ * sont uniques : `custom:<id>` ne désignerait sinon que le premier des thèmes homonymes.
+ */
+export const customThemes: Validator<CustomTheme[]> = (value, label) => {
+  const themes = customThemeList(value, label)
+  const seen = new Set<string>()
+  for (const theme of themes) {
+    if (seen.has(theme.id)) invalid(`${label}, identifiant « ${theme.id} »`, 'identifiant unique attendu')
+    seen.add(theme.id)
+  }
+  return themes
+}
 
 /** Thème relayé aux sorties : référence et variables résolues par la régie. */
 export const themePayload = object<ThemePayload>({

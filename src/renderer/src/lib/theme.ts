@@ -7,8 +7,11 @@
 import { readStored, writeStored } from './safeStorage'
 
 import type { CustomTheme, ThemePayload, ThemeVars } from '@shared/types'
+import { CUSTOM_THEME_PREFIX, customThemeId, customThemeRef } from '@shared/customThemeSettings'
 
 export type { CustomTheme, ThemePayload, ThemeVars }
+// Références `custom:<id>` : mêmes règles que le main et la maquette des réglages.
+export { CUSTOM_THEME_PREFIX, customThemeId, customThemeRef }
 
 /**
  * Dernier thème appliqué sur ce poste, partagé par la régie et les sorties (même origine).
@@ -20,8 +23,6 @@ export const THEME_STORAGE_KEY = 'ipl.theme'
  * il s'affiche ainsi dès le premier rendu, sorties comprises, avant la lecture des réglages.
  */
 export const THEME_VARS_STORAGE_KEY = 'ipl.theme.vars'
-/** Préfixe des références de thèmes personnalisés : `custom:<id>`. */
-export const CUSTOM_THEME_PREFIX = 'custom:'
 
 /** Face embarquée par @fontsource-variable, et police à empattements des modèles solennels. */
 const ARCHIVO_FONT = "'Archivo Variable', 'Archivo', system-ui, sans-serif"
@@ -183,14 +184,6 @@ const hasOwn = (object: object, key: string): boolean => Object.prototype.hasOwn
 /** Thème intégré (et non propriété héritée d'Object). */
 export const isBuiltinTheme = (name: string | null | undefined): name is string => name != null && hasOwn(THEMES, name)
 
-/** Référence d'un thème personnalisé : `custom:<id>`. */
-export const customThemeRef = (id: string): string => `${CUSTOM_THEME_PREFIX}${id}`
-
-/** Identifiant d'une référence `custom:<id>`, ou null. */
-export function customThemeId(ref: string | null | undefined): string | null {
-  if (ref == null || !ref.startsWith(CUSTOM_THEME_PREFIX)) return null
-  return ref.slice(CUSTOM_THEME_PREFIX.length) || null
-}
 
 /** Thème intégré de base d'un jeu de variables : Daylight pour un thème clair, Studio sinon. */
 const baseFor = (vars: ThemeVars): ThemeVars => (vars['--color-scheme'] === 'light' ? THEMES.Daylight : STUDIO)

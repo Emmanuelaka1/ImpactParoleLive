@@ -12,9 +12,10 @@ export const FALLBACK_THEME = 'Studio'
 /** `custom:<id>` pour un thème de l'utilisateur. */
 export const customThemeRef = (id: string): string => `${CUSTOM_THEME_PREFIX}${id}`
 
-/** Identifiant désigné par `custom:<id>`, ou null pour un thème intégré. */
-export function customThemeId(theme: string): string | null {
-  return theme.startsWith(CUSTOM_THEME_PREFIX) ? theme.slice(CUSTOM_THEME_PREFIX.length) : null
+/** Identifiant désigné par `custom:<id>`, ou null (thème intégré, référence absente ou sans id). */
+export function customThemeId(theme: string | null | undefined): string | null {
+  if (theme == null || !theme.startsWith(CUSTOM_THEME_PREFIX)) return null
+  return theme.slice(CUSTOM_THEME_PREFIX.length) || null
 }
 
 /**
