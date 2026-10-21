@@ -5,7 +5,7 @@
  * corriger un thème édité à la main. Logique pure, hors `loadImagePixels` (Image + canvas) et
  * `themeFromMedia` (lecture du média par le main).
  */
-import type { ThemeVars } from '@shared/types'
+import type { MediaItem, ThemeVars } from '@shared/types'
 import { api } from './api'
 import {
   adjustLightness, contrastRatio, ensureContrast, hueDistance, mixHex, oklchToHex, parseHex,
@@ -499,4 +499,32 @@ export async function themeFromMedia(mediaId: number, options: ThemeFromImageOpt
     return null
   }
   return themeFromImage(src, options)
+}
+
+/**
+ * Thème généré depuis une image déjà relue en data: URL (vignette d'une vidéo…) : une data: URL
+ * ne teinte pas le canvas. Null pour toute autre adresse, sans la charger.
+ */
+export function themeFromDataUrl(dataUrl: string | null | undefined, options: ThemeFromImageOptions = {}): Promise<GeneratedTheme | null> {
+  if (typeof dataUrl !== 'string' || !dataUrl.toLowerCase().startsWith('data:image/')) return Promise.resolve(null)
+  return themeFromImage(dataUrl, options)
+}
+
+/**
+ * Thème généré depuis la vignette d'une vidéo de la médiathèque, relue en data: URL par le main.
+ * Null sans lever si la vidéo n'a pas (encore) de vignette, ou si celle-ci est illisible.
+ */
+export async function themeFromPoster(mediaId: number, options: ThemeFromImageOptions = {}): Promise<GeneratedTheme | null> {
+  let src: string | null
+  try {
+    src = await api.media.posterData(mediaId)
+  } catch {
+    return null
+  }
+  return themeFromDataUrl(src, options)
+}
+
+/** Thème généré depuis un fond de la médiathèque : une image directement, une vidéo par sa vignette. */
+export function themeFromBackground(media: Pick<MediaItem, 'id' | 'type'>, options: ThemeFromImageOptions = {}): Promise<GeneratedTheme | null> {
+  return media.type === 'video' ? themeFromPoster(media.id, options) : themeFromMedia(media.id, options)
 }

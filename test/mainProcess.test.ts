@@ -882,6 +882,20 @@ describe('processus principal : usage des fonds', () => {
     vi.mocked(db.mostUsedBackground).mockReturnValue(null)
     expect(invoke('media:mostUsedBackground')).toBeNull()
   })
+
+  it('serves a video poster as a data: URL only through the poster store', async () => {
+    const db = await boot()
+    const posters = await import('../src/main/mediaPosters')
+    // Le chemin vient toujours du magasin des vignettes, jamais du renderer.
+    vi.mocked(db.getMediaPosterPath).mockReturnValue('profil/video-posters/5-abc.png')
+    vi.mocked(posters.posterDataUrl).mockReturnValue('data:image/png;base64,AAAA')
+    expect(invoke('media:posterData', 5)).toBe('data:image/png;base64,AAAA')
+    expect(db.getMediaPosterPath).toHaveBeenCalledWith(5)
+    expect(posters.posterDataUrl).toHaveBeenCalledWith('profil/video-posters/5-abc.png')
+    // L'identifiant est validé avant toute lecture.
+    expect(() => invoke('media:posterData', 'media://poster/5')).toThrow('Identifiant du média invalide')
+    expect(db.getMediaPosterPath).toHaveBeenCalledTimes(1)
+  })
 })
 
 describe('processus principal : relais vers les sorties', () => {

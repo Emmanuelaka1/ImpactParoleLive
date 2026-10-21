@@ -4,7 +4,7 @@ import type { DatabaseSync as SqliteDatabase } from 'node:sqlite'
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createPosterStore, createVideoPosterService, inspectPoster, isManagedPoster, videoSource } from '../src/main/mediaPosters'
+import { createPosterStore, createVideoPosterService, inspectPoster, isManagedPoster, posterDataUrl, videoSource } from '../src/main/mediaPosters'
 
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as typeof import('node:sqlite')
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64')
@@ -150,5 +150,21 @@ describe('vignettes vidéo persistantes', () => {
     await service.generate(1, true)
     service.remove(store.get(1)!.posterPath)
     expect(readdirSync(directory)).toEqual([])
+  })
+
+  it('relit une vignette en data: URL PNG pour la palette d’un thème, et rien d’autre', async () => {
+    const { root, service, store } = setup()
+    await service.generate(1)
+    expect(posterDataUrl(store.get(1)!.posterPath)).toBe(`data:image/png;base64,${PNG.toString('base64')}`)
+    // Absente, introuvable, pas un PNG ou trop grande : null, sans lever.
+    expect(posterDataUrl(null)).toBeNull()
+    expect(posterDataUrl(undefined)).toBeNull()
+    expect(posterDataUrl(join(root, 'absente.png'))).toBeNull()
+    const text = join(root, 'texte.png')
+    writeFileSync(text, 'pas une image, mais assez longue pour passer la taille minimale')
+    expect(posterDataUrl(text)).toBeNull()
+    const huge = join(root, 'enorme.png')
+    writeFileSync(huge, Buffer.concat([PNG, Buffer.alloc(2_000_000)]))
+    expect(posterDataUrl(huge)).toBeNull()
   })
 })

@@ -125,7 +125,8 @@ const api: Api = {
     generatePoster: (id: number, retry?: boolean): Promise<MediaItem | null> => ipcRenderer.invoke('media:generatePoster', id, retry),
     update: (id: number, patch: MediaPatch): Promise<MediaItem | null> => ipcRenderer.invoke('media:update', id, patch),
     remove: (id: number): Promise<boolean> => ipcRenderer.invoke('media:remove', id),
-    mostUsedBackground: (): Promise<MediaItem | null> => ipcRenderer.invoke('media:mostUsedBackground')
+    mostUsedBackground: (): Promise<MediaItem | null> => ipcRenderer.invoke('media:mostUsedBackground'),
+    posterData: (id: number): Promise<string | null> => ipcRenderer.invoke('media:posterData', id)
   },
   ai: {
     status: (): Promise<AiStatus> => ipcRenderer.invoke('ai:status'),
