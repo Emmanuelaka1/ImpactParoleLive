@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ThemeVars } from '@shared/types'
+import { api } from '@/lib/api'
 import { contrastRatio, hueDistance, relativeLuminance, rgbToOklch } from '@/lib/color'
-import { THEMES } from '@/lib/theme'
+import { THEMES, themeOverrides } from '@/lib/theme'
 import {
   auditThemeContrast, buildThemeFromPalette, extractPalette, GENERATED_THEME_BASE, loadImagePixels, projectionShadow,
-  repairThemeContrast, themeFromImage, type ImagePalette
+  repairThemeContrast, themeFromImage, themeFromMedia, type ImagePalette
 } from '@/lib/themeBuilder'
+import { customTheme, themePayload } from '../src/main/ipc/themeValidation'
 import { COLOR_TOKENS, themeConformanceFailures } from './themeConformance'
 
 type Rgba = [number, number, number, number?]
@@ -90,6 +92,16 @@ describe('extractPalette', () => {
     expect(extractPalette(image(2, 1, () => [10, 20, 30]), 10, 10).colors).toEqual([{ hex: '#0a141e', weight: 1 }])
   })
 
+  it('mesure l’agitation de données incomplètes sans voisin fictif (ni NaN dans l’ombre projetée)', () => {
+    // Dernier pixel présent en milieu de ligne : son voisin de droite n'existe pas.
+    expect(extractPalette(image(2, 1, () => [10, 20, 30]), 10, 10).busyness).toBe(0)
+    const partial = extractPalette(image(3, 1, (x) => (x ? [255, 255, 255] : [0, 0, 0])), 2, 2)
+    expect(Number.isFinite(partial.busyness)).toBe(true)
+    expect(buildThemeFromPalette(partial)['--p-shadow']).not.toContain('NaN')
+    // Palette altérée (NaN) : ombre par défaut plutôt qu'une valeur CSS invalide.
+    expect(projectionShadow({ luminance: Number.NaN, busyness: Number.NaN })).toBe('0 2px 18px rgba(0,0,0,0.60)')
+  })
+
   it('regroupe les nuances proches d’un dégradé en quelques couleurs représentatives', () => {
     const palette = paletteOf(40, 40, (x, y) => hsl(345, 0.7, 0.08 + (Math.hypot(x - 20, y - 20) < 8 ? 0.35 : x / 400)))
     expect(palette.colors.length).toBeLessThanOrEqual(8)
@@ -135,6 +147,18 @@ describe('buildThemeFromPalette', () => {
         expect(themeConformanceFailures(label, vars, { strict: true })).toEqual([])
         expect(auditThemeContrast(vars), label).toEqual([])
       }
+    }
+  })
+
+  it('produit des variables que le main accepte : relais aux sorties et thème enregistré', () => {
+    // rgba() des ombres multiples, polices entre guillemets, mots-clés : tout doit passer la validation IPC.
+    const generated = battery().flatMap(([name, palette]) => (['dark', 'light'] as const)
+      .map((mode): [string, ThemeVars] => [`${name} (${mode})`, buildThemeFromPalette(palette, { mode })]))
+    for (const [name, vars] of [...Object.entries(THEMES), ...generated]) {
+      expect(themePayload({ name: 'custom:a1', vars }, 'Thème'), name).toEqual({ name: 'custom:a1', vars })
+      const base = GENERATED_THEME_BASE[vars['--color-scheme'] === 'light' ? 'light' : 'dark']
+      const saved = { id: 'a1', name, base, vars: themeOverrides(vars, base), source: { mediaId: 3, title: 'Fond' } }
+      expect(customTheme(saved, 'Thème'), name).toEqual(saved)
     }
   })
 
@@ -248,6 +272,8 @@ describe('repairThemeContrast et auditThemeContrast', () => {
 
 describe('chargement d’une image', () => {
   const context = { drawImage: vi.fn(), getImageData: vi.fn() }
+  /** Adresses chargées par les images simulées. */
+  const sources: string[] = []
   const stubImage = (naturalWidth: number, naturalHeight: number): void => {
     vi.stubGlobal('Image', class {
       onload?: () => void
@@ -256,6 +282,7 @@ describe('chargement d’une image', () => {
       naturalWidth = naturalWidth
       naturalHeight = naturalHeight
       set src(value: string) {
+        sources.push(value)
         if (value === 'introuvable') this.onerror?.()
         else this.onload?.()
       }
@@ -270,6 +297,7 @@ describe('chargement d’une image', () => {
     vi.unstubAllGlobals()
     context.drawImage.mockReset()
     context.getImageData.mockReset()
+    sources.length = 0
   })
 
   it('réduit l’image à 64 pixels sur son plus grand côté, sans l’agrandir', async () => {
@@ -313,5 +341,21 @@ describe('chargement d’une image', () => {
     expect(await themeFromImage('introuvable')).toBeNull()
     stubCanvas(() => [255, 255, 255, 0])
     expect(await themeFromImage('media://transparent')).toBeNull()
+  })
+
+  it('génère un thème depuis un média lu en data: URL par le main, jamais depuis media:// (canvas teinté)', async () => {
+    const dataUrl = 'data:image/png;base64,iVBORw0KGgo='
+    const imageData = vi.spyOn(api.ai, 'imageData').mockResolvedValue(dataUrl)
+    stubImage(640, 360)
+    stubCanvas((x) => (x < 4 ? [240, 190, 40] : [80, 14, 36]))
+    const result = await themeFromMedia(7, { mode: 'dark' })
+    expect(imageData).toHaveBeenCalledWith(7)
+    expect(sources).toEqual([dataUrl])
+    expect(result?.palette.dominant).toBe('#500e24')
+    expect(result?.vars['--color-scheme']).toBe('dark')
+    // Média introuvable, vidéo ou format refusé par le main : null, sans charger d'image.
+    imageData.mockRejectedValueOnce(new Error('Une image source est introuvable.'))
+    expect(await themeFromMedia(8)).toBeNull()
+    expect(sources).toHaveLength(1)
   })
 })

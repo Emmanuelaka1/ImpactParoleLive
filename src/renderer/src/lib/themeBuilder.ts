@@ -2,9 +2,11 @@
  * Thème généré depuis un fond : palette d'une image (quantification déterministe, médiane puis
  * k-moyennes en OKLab), puis jeu complet de variables accordé à ses teintes. Les contrastes WCAG
  * exigés par les thèmes intégrés sont garantis par `repairThemeContrast`, utilisable aussi pour
- * corriger un thème édité à la main. Logique pure, hors `loadImagePixels` (Image + canvas).
+ * corriger un thème édité à la main. Logique pure, hors `loadImagePixels` (Image + canvas) et
+ * `themeFromMedia` (lecture du média par le main).
  */
 import type { ThemeVars } from '@shared/types'
+import { api } from './api'
 import {
   adjustLightness, contrastRatio, ensureContrast, hueDistance, mixHex, oklchToHex, parseHex,
   relativeLuminance, rgbToOklab, rgbToOklch, toHex, type Oklch
@@ -48,7 +50,8 @@ const MERGE_DISTANCE = 0.035
 /** Part minimale d'une couleur pour être retenue comme « la plus vive » ou comme seconde teinte. */
 const SIGNIFICANT_WEIGHT = 0.03
 
-const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value))
+/** Borne une valeur ; NaN (palette altérée) donne le minimum plutôt qu'une valeur CSS invalide. */
+const clamp = (value: number, min: number, max: number): number => (Number.isNaN(value) ? min : Math.min(max, Math.max(min, value)))
 const round = (value: number, digits = 4): number => Math.round(value * 10 ** digits) / 10 ** digits
 
 interface Cluster { count: number; lab: [number, number, number]; rgb: [number, number, number] }
@@ -80,7 +83,8 @@ export function extractPalette(pixels: Uint8ClampedArray, width: number, height:
   let pairs = 0
   for (let i = 0; i < total; i++) {
     if (Number.isNaN(lum[i])) continue
-    const right = (i % w) + 1 < w ? lum[i + 1] : Number.NaN
+    // Données incomplètes : au-delà de `total`, lum[i + 1] vaut undefined (et non NaN).
+    const right = (i % w) + 1 < w && i + 1 < total ? lum[i + 1] : Number.NaN
     const below = i + w < total ? lum[i + w] : Number.NaN
     if (!Number.isNaN(right)) { edgeSum += Math.abs(lum[i] - right); pairs++ }
     if (!Number.isNaN(below)) { edgeSum += Math.abs(lum[i] - below); pairs++ }
@@ -232,6 +236,8 @@ function mostVivid(colors: PaletteColor[]): string {
 /**
  * Pixels d'une image réduite à `maxSide` pixels sur son plus grand côté (navigateur : Image +
  * canvas). Renvoie null, sans lever, si l'image ne se charge pas ou si le canvas est illisible.
+ * Une URL `media://` est une autre origine que les fenêtres (file://, http://localhost) : sous
+ * Electron, elle « teinte » le canvas et donne null. Passer une data: URL (cf. `themeFromMedia`).
  */
 export function loadImagePixels(src: string, maxSide = 64): Promise<ImagePixels | null> {
   return new Promise((resolve) => {
@@ -306,8 +312,9 @@ export const VERSION_BADGE_INK = '#06140f'
  * Jeu complet de variables (exactement les clés de Studio) accordé à une palette. Console :
  * fonds teintés de la dominante (très sombres, ou très clairs en mode clair), accent tiré de la
  * couleur la plus vive, alertes reprises de la base. Projection : --slide = dominante assombrie,
- * texte et référence lisibles sur le fond voilé, ombre selon la clarté et l'agitation de l'image.
- * Mode sombre par défaut ; contrastes garantis par repairThemeContrast.
+ * texte et référence éclaircis pour le fond voilé (au mieux : sur une image très claire, seul le
+ * blanc et l'ombre renforcée y aident), ombre selon la clarté et l'agitation de l'image.
+ * Mode sombre par défaut ; contrastes sur --slide et la console garantis par repairThemeContrast.
  */
 export function buildThemeFromPalette(palette: ImagePalette, options: BuildThemeOptions = {}): ThemeVars {
   const mode: ThemeMode = options.mode === 'light' ? 'light' : 'dark'
@@ -462,14 +469,34 @@ export function auditThemeContrast(vars: ThemeVars): ThemeContrastIssue[] {
   return issues
 }
 
+export type ThemeFromImageOptions = BuildThemeOptions & { maxSide?: number }
+export interface GeneratedTheme { palette: ImagePalette; vars: ThemeVars }
+
 /**
- * Thème généré depuis une image (src chargeable par la fenêtre : media://…, data:…) : palette et
- * variables, ou null si l'image est illisible ou entièrement transparente.
+ * Thème généré depuis une image lisible dans un canvas de la fenêtre (data: URL, ou même origine
+ * dans la maquette navigateur) : palette et variables, ou null si l'image est illisible ou
+ * entièrement transparente. Pour un média de la bibliothèque, passer par `themeFromMedia`.
  */
-export async function themeFromImage(src: string, options: BuildThemeOptions & { maxSide?: number } = {}): Promise<{ palette: ImagePalette; vars: ThemeVars } | null> {
+export async function themeFromImage(src: string, options: ThemeFromImageOptions = {}): Promise<GeneratedTheme | null> {
   const image = await loadImagePixels(src, options.maxSide)
   if (!image) return null
   const palette = extractPalette(image.pixels, image.width, image.height)
   if (!palette.colors.length) return null
   return { palette, vars: buildThemeFromPalette(palette, { mode: options.mode }) }
+}
+
+/**
+ * Thème généré depuis une image de la médiathèque (fond le plus utilisé, fond choisi). Son
+ * `media://` teinterait le canvas sous Electron : l'image est relue en data: URL par le main,
+ * comme le fait le studio d'images (PNG, JPEG ou WebP de moins de 20 Mo). Null sans lever si
+ * le média est introuvable, n'est pas une image (vidéo…) ou reste illisible.
+ */
+export async function themeFromMedia(mediaId: number, options: ThemeFromImageOptions = {}): Promise<GeneratedTheme | null> {
+  let src: string
+  try {
+    src = await api.ai.imageData(mediaId)
+  } catch {
+    return null
+  }
+  return themeFromImage(src, options)
 }
