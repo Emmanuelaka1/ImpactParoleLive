@@ -58,8 +58,10 @@ function counterView(counter: Counter) {
 }
 
 /**
- * Secondes signées jusqu'à l'heure cible « HH:MM » (négatif = dépassement), sur l'occurrence la plus
- * proche de `now` : 00:15 réglé à 23:50 vise le lendemain, 23:50 vu à 00:10 vient de passer.
+ * Secondes signées jusqu'à l'heure cible « HH:MM » (négatif = dépassement). Un dépassement n'a de sens
+ * que juste après l'heure cible : passée depuis moins de 3 h, elle est décomptée en négatif (23:50 vu à
+ * 00:10 vient de passer) ; au-delà, c'est l'occurrence suivante qui est visée (00:15 réglé à 23:50 vise
+ * le lendemain, 19:30 réglé à 07:00 reste dans la journée).
  * `null` si l'heure est invalide (champ vidé) : rien à décompter, pas d'alerte.
  */
 export function targetSecondsUntil(targetHM: string, now: Date): number | null {
@@ -70,10 +72,11 @@ export function targetSecondsUntil(targetHM: string, now: Date): number | null {
   if (hours > 23 || minutes > 59) return null
   const target = new Date(now)
   target.setHours(hours, minutes, 0, 0)
-  const halfDay = 12 * 3600 * 1000
+  const day = 24 * 3600 * 1000
+  const recentOverrun = 3 * 3600 * 1000
   const gap = target.getTime() - now.getTime()
-  if (gap < -halfDay) target.setDate(target.getDate() + 1)
-  else if (gap > halfDay) target.setDate(target.getDate() - 1)
+  if (gap < -recentOverrun) target.setDate(target.getDate() + 1)
+  else if (gap > day - recentOverrun) target.setDate(target.getDate() - 1)
   // Arrondi comme le décompte (secondes entamées) ; `|| 0` évite un -0 pile à l'heure cible.
   return Math.ceil((target.getTime() - now.getTime()) / 1000) || 0
 }

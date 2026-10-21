@@ -31,11 +31,15 @@ const newPoll = (t: Translator): Poll => ({
   anonymous: true
 })
 
+interface LocalPollProjection { pollId: number; payload: PollProjectionPayload }
+
 interface PollSession {
   polls: Poll[]
   selId: number | null
   activePollId: number | null
   displayMode: PollProjectionMode
+  /** Sondage local projeté en résultats live : ses votes manuels continuent de mettre l'écran à jour au retour. */
+  localProjection: LocalPollProjection | null
 }
 
 // App démonte l'onglet à chaque changement : brouillons, sélection, sondage diffusé et mode projeté
@@ -73,7 +77,7 @@ export default function SondagesScreen({ stage, livePayload }: { stage: Stage; l
   const [session] = useState<PollSession>(() => {
     if (pollSession) return pollSession
     const poll = newPoll(t)
-    return { polls: [poll], selId: poll.id, activePollId: null, displayMode: 'question' }
+    return { polls: [poll], selId: poll.id, activePollId: null, displayMode: 'question', localProjection: null }
   })
   const [polls, setPolls] = useState<Poll[]>(session.polls)
   const [selId, setSelId] = useState<number | null>(session.selId)
@@ -84,7 +88,8 @@ export default function SondagesScreen({ stage, livePayload }: { stage: Stage; l
   const [notice, setNotice] = useState('')
   const [qrDataUrl, setQrDataUrl] = useState('')
   const [displayMode, setDisplayMode] = useState<PollProjectionMode>(session.displayMode)
-  const localProjection = useRef<{ pollId: number; payload: PollProjectionPayload } | null>(null)
+  // Repris de la session : l'effet de mise à jour l'oublie si un autre contenu a été projeté entre-temps.
+  const localProjection = useRef<LocalPollProjection | null>(session.localProjection)
   const serverRevision = useRef(0)
   const serverMutation = useRef(false)
   const sel = polls.find((poll) => poll.id === selId) ?? null
@@ -104,8 +109,12 @@ export default function SondagesScreen({ stage, livePayload }: { stage: Stage; l
   }, [])
 
   useEffect(() => {
-    pollSession = { polls, selId, activePollId, displayMode }
+    pollSession = { polls, selId, activePollId, displayMode, localProjection: localProjection.current }
   }, [polls, selId, activePollId, displayMode])
+  // Une référence ne relance pas l'effet ci-dessus : sa dernière valeur est conservée au démontage.
+  useEffect(() => () => {
+    if (pollSession) pollSession = { ...pollSession, localProjection: localProjection.current }
+  }, [])
 
   useEffect(() => {
     let cancelled = false

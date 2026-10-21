@@ -58,11 +58,11 @@ console.log('ImpactParoleLive preflight')
 console.log(`Racine: ${root}`)
 console.log(`Node: ${process.version}`)
 
-// Contrat « engines » de package.json : ^22.13.0 || >=24 (node:sqlite sans drapeau, jsdom 29).
+// Contrat « engines » de package.json : ^22.16.0 || >=24 (node:sqlite avec isOpen/isTransaction, jsdom 29).
 const [nodeMajor, nodeMinor] = process.versions.node.split('.').map(Number)
 if (nodeMajor >= 24) pass('Node compatible avec Electron 41 / node:sqlite')
-else if (nodeMajor === 22 && nodeMinor >= 13) warn('Node 22.13+ accepte pour les outils, mais Electron 41 embarque Node 24 (voir .nvmrc)')
-else fail(`Node ${process.version} hors contrat (package.json engines: ^22.13.0 || >=24)`)
+else if (nodeMajor === 22 && nodeMinor >= 16) warn('Node 22.16+ accepte pour les outils, mais Electron 41 embarque Node 24 (voir .nvmrc)')
+else fail(`Node ${process.version} hors contrat (package.json engines: ^22.16.0 || >=24)`)
 
 try {
   await import('node:sqlite')

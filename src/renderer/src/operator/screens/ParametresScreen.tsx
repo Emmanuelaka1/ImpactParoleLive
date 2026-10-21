@@ -46,7 +46,12 @@ function DefaultBackgroundRow({ t, target, labelKey, settings, backgrounds, onCh
   )
 }
 
-export default function ParametresScreen({ onSaved, onThemeChange }: { onSaved?: (s: AppSettingsView) => void; onThemeChange?: (theme: string) => void }): JSX.Element {
+export default function ParametresScreen({ onSaved, onThemeChange, onReturnScreenChange }: {
+  onSaved?: (s: AppSettingsView) => void
+  onThemeChange?: (theme: string) => void
+  /** Écran de retour réellement appliqué (dès le choix, sans attendre « Enregistrer ») : la régie le partage. */
+  onReturnScreenChange?: (id: number | null) => void
+}): JSX.Element {
   const t = useT()
   const [s, setS] = useState<AppSettingsView | null>(null)
   const [versions, setVersions] = useState<BibleVersion[]>([])
@@ -120,12 +125,17 @@ export default function ParametresScreen({ onSaved, onThemeChange }: { onSaved?:
     set(returnScreen === s.returnScreen ? { projectionScreen: value } : { projectionScreen: value, returnScreen })
     const id = Number(value)
     if (Number.isFinite(id)) void api.screens.setProjection(id).catch(reportError)
-    if (returnScreen !== s.returnScreen) void api.screens.setReturn(null).catch(reportError)
+    if (returnScreen !== s.returnScreen) {
+      void api.screens.setReturn(null).catch(reportError)
+      onReturnScreenChange?.(null)
+    }
   }
   const chooseReturn = (value: string): void => {
     set({ returnScreen: value || null })
     const id = value ? Number(value) : null
-    void api.screens.setReturn(Number.isFinite(id) ? id : null).catch(reportError)
+    const next = id !== null && Number.isFinite(id) ? id : null
+    void api.screens.setReturn(next).catch(reportError)
+    onReturnScreenChange?.(next)
   }
   const defaultVersionValue = versionCode(s.defaultVersion)
   const allVersionCodes = versions.map((v) => v.code)
@@ -175,9 +185,13 @@ export default function ParametresScreen({ onSaved, onThemeChange }: { onSaved?:
     // Patch partiel : le main le fusionne avec la base et renvoie la vue complète. Le thème ou les écrans
     // changés depuis le bandeau pendant que cet écran est ouvert ne sont donc pas réécrits.
     const patch: Partial<AppSettingsView> = { ...dirty.current }
-    // Premier enregistrement : mémorise l'écran de projection suggéré.
-    if (!s.projectionScreen && suggestedProjectionScreen && !('projectionScreen' in patch)) patch.projectionScreen = suggestedProjectionScreen
     try {
+      // Premier enregistrement : mémorise l'écran de projection suggéré, relu juste avant pour ne pas
+      // écraser (ni déplacer) une projection choisie entre-temps depuis le bandeau.
+      if (!s.projectionScreen && suggestedProjectionScreen && !('projectionScreen' in patch)) {
+        const current = await api.settings.get()
+        if (!current.projectionScreen) patch.projectionScreen = suggestedProjectionScreen
+      }
       const next = await api.settings.save(patch)
       if (!mounted.current) return
       if (revision === editRevision.current) {

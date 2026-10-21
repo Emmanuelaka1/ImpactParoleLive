@@ -19,6 +19,9 @@ const ADD: { type: DType; labelKey: string }[] = [
 ]
 const PER_PAGE_OPTIONS: PerPage[] = ['auto', 1, 2, 3, 4, 5, 6]
 
+/** Suppression annulable : l'élément, sa place et son état (en direct / actif) au moment de la suppression. */
+interface RemovedEntry { serviceId: number; item: DerouleItem; index: number; wasProjected: boolean; wasActive: boolean }
+
 export default function DerouleScreen({
   stage,
   refreshKey,
@@ -67,7 +70,7 @@ export default function DerouleScreen({
   const [bgPickFor, setBgPickFor] = useState<number | null>(null)
   const [contextMenu, setContextMenu] = useState<{ id: number; x: number; y: number } | null>(null)
   // Dernière suppression annulable : liée au déroulé où elle a eu lieu.
-  const [removed, setRemoved] = useState<{ serviceId: number; item: DerouleItem; index: number } | null>(null)
+  const [removed, setRemoved] = useState<RemovedEntry | null>(null)
   const undoTimer = useRef<ReturnType<typeof setTimeout>>()
   useEffect(() => () => clearTimeout(undoTimer.current), [])
 
@@ -296,7 +299,7 @@ export default function DerouleScreen({
     ;[next[i], next[j]] = [next[j], next[i]]
     void commit(next)
   }
-  const armUndo = (entry: { serviceId: number; item: DerouleItem; index: number }): void => {
+  const armUndo = (entry: RemovedEntry): void => {
     clearTimeout(undoTimer.current)
     setRemoved(entry)
     undoTimer.current = setTimeout(() => setRemoved(null), 6000)
@@ -305,9 +308,12 @@ export default function DerouleScreen({
     const index = items.findIndex((it) => it.id === id)
     const item = items[index]
     const serviceId = serviceIdRef.current
+    // Mémorisés avant l'écriture : une fois l'élément retiré de la liste, l'effet de nettoyage les remet à zéro.
+    const wasProjected = projectedRef.current === id
+    const wasActive = active === id
     void commit(items.filter((it) => it.id !== id)).then((saved) => {
       if (!saved || !item || serviceId == null || serviceIdRef.current !== serviceId) return
-      armUndo({ serviceId, item, index })
+      armUndo({ serviceId, item, index, wasProjected, wasActive })
     })
   }
   /** Réinsère l'élément dans la liste COURANTE (déplacements et ajouts faits entre-temps conservés). */
@@ -323,7 +329,17 @@ export default function DerouleScreen({
     next.splice(Math.min(pending.index, next.length), 0, item)
     // Échec de l'enregistrement : l'annulation reste proposée, sinon l'élément serait perdu.
     void commit(next).then((saved) => {
-      if (!saved && serviceIdRef.current === pending.serviceId) armUndo(pending)
+      if (!saved) {
+        if (serviceIdRef.current === pending.serviceId) armUndo(pending)
+        return
+      }
+      // L'élément revient avec son état EN DIRECT / actif (sous son nouvel id en cas de collision),
+      // sans écraser un autre élément projeté ou sélectionné entre-temps.
+      if (pending.wasProjected && projectedRef.current == null) {
+        projectedRef.current = item.id
+        setProjected(item.id)
+      }
+      if (pending.wasActive) setActive((current) => current ?? item.id)
     })
   }
   const duplicate = (it: DerouleItem): void => {

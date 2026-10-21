@@ -53,7 +53,7 @@ describe('packaging', () => {
   })
 
   it('aligne la version de Node sur node:sqlite et Electron 41', () => {
-    expect(pkg.engines?.node).toBe('^22.13.0 || >=24')
+    expect(pkg.engines?.node).toBe('^22.16.0 || >=24')
     expect(Number(read('.nvmrc').trim())).toBe(24)
   })
 

@@ -187,10 +187,10 @@
 
 .content-bible .bk.on > i { color: var(--accent); }
 
-/* Le navigateur rogne son contenu : l'anneau de focus du socle passe à l'intérieur.
-   Posé sur l'élément focalisé seulement : hérité par les chapitres (.num), l'anneau intérieur
-   disparaissait sur le fond accent du chapitre sélectionné. */
-.content-bible .browser :is(.bk, .ngrid):focus-visible { --focus-offset: -2px; }
+/* Le navigateur et la liste multi-versets rognent leur contenu : l'anneau de focus du socle passe à
+   l'intérieur. Posé sur l'élément focalisé seulement : hérité par les chapitres (.num), l'anneau
+   intérieur disparaissait sur le fond accent du chapitre sélectionné. */
+.content-bible :is(.browser :is(.bk, .ngrid), .ref-results .chapterread):focus-visible { --focus-offset: -2px; }
 
 .content-bible .num {
   min-height: 32px;
@@ -218,6 +218,9 @@
   padding: 0;
   margin-bottom: 6px;
 }
+
+/* Sans rembourrage, la carte (overflow:hidden) rognerait l'anneau extérieur du bouton : il passe dedans. */
+.content-bible .keyword-results .keyword-hit-main:focus-visible { --focus-offset: -2px; }
 
 .content-bible .selbar {
   background: var(--bg3);

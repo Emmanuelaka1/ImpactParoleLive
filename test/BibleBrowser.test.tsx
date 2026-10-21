@@ -7,10 +7,11 @@ import type { Stage } from '@/operator/stage'
 vi.mock('@/lib/api', () => ({
   api: { bible: { books: vi.fn(), chapterVerses: vi.fn() } }
 }))
-vi.mock('@/lib/deroule', () => ({ addToDeroule: vi.fn() }))
+vi.mock('@/lib/deroule', async (importOriginal) => ({ ...await importOriginal<typeof import('@/lib/deroule')>(), addToDeroule: vi.fn() }))
 
 import { api } from '@/lib/api'
 import { addToDeroule } from '@/lib/deroule'
+import { translate } from '@/lib/i18n'
 import BibleBrowser from '@/operator/screens/BibleBrowser'
 
 const books: BibleBook[] = [{ id: 43, name: 'Jean', osis: 'John', chapters: 3, group: 'evangiles' }]
@@ -185,6 +186,19 @@ describe('BibleBrowser — accessibilité et retours', () => {
     expect(alert).toHaveClass('flash', 'danger')
     expect(alert.querySelector('.ti-alert-triangle')).not.toBeNull()
     expect(alert.querySelector('.ti-check')).toBeNull()
+  })
+
+  it('explique un ajout refusé parce que le déroulé courant a changé', async () => {
+    vi.mocked(addToDeroule).mockRejectedValueOnce(new Error('service-changed'))
+    const { container } = render(<BibleBrowser versionId={1} stage={stage()} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Jean' }))
+    chooseChapter(container, 1)
+    fireEvent.click(await screen.findByText(verse(1).text))
+    fireEvent.click(screen.getByRole('button', { name: 'Ajouter au déroulé' }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).not.toHaveTextContent('service-changed')
+    expect(alert).toHaveTextContent(translate('fr', 'deroule.serviceChanged'))
   })
 
   it('ajoute au déroulé un groupe au même texte que la recherche (numéros en chiffres normaux)', async () => {

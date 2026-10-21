@@ -12,7 +12,7 @@ Cadrage complet : [docs/cahier_des_charges_ImpactParoleLive.md](docs/cahier_des_
 
 ## Prérequis
 
-- **Node.js 24** recommandé (`.nvmrc`), sinon **Node 22.13+** (champ `engines`) : les tests et le hook
+- **Node.js 24** recommandé (`.nvmrc`), sinon **Node 22.16+** (champ `engines`) : les tests et le hook
   pre-commit importent `node:sqlite`, absent de Node 20. **C'est tout** — Electron 41 embarque Node 24.
   Aucun outil de build natif (pas de Python, pas de Visual Studio Build Tools).
 - Le **TTS local** est optionnel : sa commande de préparation installe un Python 3.11 isolé

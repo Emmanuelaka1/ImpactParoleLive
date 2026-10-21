@@ -26,7 +26,7 @@ import { createLevelMeter, type LevelMeter } from '@/lib/levelMeter'
 import { micConstraints, useMicPreferences } from '@/lib/micPreferences'
 import { formatDateTime } from '@/lib/dateTime'
 import { tabListKeyDown } from '@/lib/ariaTabs'
-import { addToDeroule } from '@/lib/deroule'
+import { addToDeroule, derouleErrorKey } from '@/lib/deroule'
 import type { Stage } from '../stage'
 import EmptyState from '../EmptyState'
 
@@ -262,7 +262,8 @@ export default function IAAudioScreen({ stage }: { stage: Stage }): JSX.Element 
       // Seule la fin récente est relue : la transcription s'allonge pendant toute la
       // prédication, et les références anciennes sont déjà historisées.
       const recent = recentTranscriptWindow(cleanTranscript)
-      const refs = detectReferences(recent).slice(-8)
+      // Les 8 références citées en dernier, dans l'ordre du texte (detectReferences regroupe par forme reconnue).
+      const refs = detectReferences(recent).sort((a, b) => a.index - b.index).slice(-8)
       const fragments = candidateAudioSearches(recent).slice(0, 3)
       // Références explicites + fragments prononcés → recherches indépendantes en parallèle.
       const searches = [
@@ -656,8 +657,8 @@ export default function IAAudioScreen({ stage }: { stage: Stage }): JSX.Element 
         text: h.text,
         reference: `${h.reference} · ${h.versionCode}`
       })
-    } catch {
-      setHistoryError(t('core.addPlanError'))
+    } catch (reason) {
+      setHistoryError(t(derouleErrorKey(reason, 'core.addPlanError')))
       return
     }
     await markStatus(h, 'queued')

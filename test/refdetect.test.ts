@@ -57,6 +57,18 @@ describe('detectReferences', () => {
     expect(detectReferences('Romains 8 verset 28').map((r) => r.reference)).toEqual(['Romains 8:28'])
     expect(detectReferences('Jean 3:16 puis Romains 8 verset 28').map((r) => r.reference)).toEqual(['Romains 8:28', 'Jean 3:16'])
   })
+
+  it('donne la position de la dernière mention pour retrouver les références citées en dernier', () => {
+    // Les formes parlées sont listées en tête : seul l'index rend l'ordre du texte.
+    const text = 'Pendant 40 jours, avec 5 pains, il en resta 12 paniers, après 3 jours, ses 11 disciples, renié 3 fois, depuis 25 ans, dimanche 14. Ouvrons nos Bibles dans Jean chapitre 3 verset 16'
+    const refs = detectReferences(text)
+    expect(refs[0].reference).toBe('Jean 3:16')
+    const latest = [...refs].sort((a, b) => a.index - b.index).slice(-8).map((r) => r.reference)
+    expect(latest).toContain('Jean 3:16')
+    expect(latest[latest.length - 1]).toBe('Jean 3:16')
+    const repeated = detectReferences('Jean 3:16 puis Romains 8:28 et encore Jean 3:16')
+    expect(repeated.find((r) => r.reference === 'Jean 3:16')!.index).toBeGreaterThan(repeated.find((r) => r.reference === 'Romains 8:28')!.index)
+  })
   it('garde une référence chiffrée qui suit une forme parlée non reconnue', () => {
     // La forme parlée avale « vingt trois puis Jean » sans former de nombre : elle ne doit pas masquer Jean 3:16.
     expect(detectReferences('Psaume chapitre vingt trois puis Jean 3:16').map((r) => r.reference)).toContain('Jean 3:16')

@@ -9,6 +9,8 @@ export interface DetectedRef {
   book: string
   chapter: number
   verse?: number
+  /** Position de la dernière mention dans le texte (l'ordre du tableau suit les formes reconnues, pas le texte). */
+  index: number
 }
 
 // `\b` ignore les lettres accentuées (sans drapeau u, « É » n'est pas un caractère de mot) :
@@ -122,7 +124,7 @@ function parseNumber(value: string): number | undefined {
 }
 
 /** Ajoute la référence (une seule fois) ; false si le passage ne forme pas une référence valide. */
-function addRef(out: DetectedRef[], seen: Set<string>, bookRaw: string, chapterRaw: string, verseRaw?: string): boolean {
+function addRef(out: DetectedRef[], seen: Set<string>, index: number, bookRaw: string, chapterRaw: string, verseRaw?: string): boolean {
   const book = normalizeBook(bookRaw)
   if (!book) return false
   if (BAD_BOOKS.has(normalize(book))) return false
@@ -131,9 +133,14 @@ function addRef(out: DetectedRef[], seen: Set<string>, bookRaw: string, chapterR
   if (!chapter || chapter > 150 || (verseRaw && (!verse || verse > 176))) return false
   const reference = verse ? `${book} ${chapter}:${verse}` : `${book} ${chapter}`
   const key = reference.toLowerCase()
-  if (seen.has(key)) return true
+  if (seen.has(key)) {
+    // Référence citée à nouveau : elle redevient récente.
+    const previous = out.find((ref) => ref.reference.toLowerCase() === key)
+    if (previous && index > previous.index) previous.index = index
+    return true
+  }
   seen.add(key)
-  out.push({ reference, book, chapter, verse })
+  out.push({ reference, book, chapter, verse, index })
   return true
 }
 
@@ -148,19 +155,19 @@ export function detectReferences(text: string): DetectedRef[] {
   let m: RegExpExecArray | null
   SPOKEN_REF_RE.lastIndex = 0
   while ((m = SPOKEN_REF_RE.exec(text)) !== null) {
-    if (addRef(out, seen, m[1], m[2], m[3])) spoken.push([m.index, m.index + m[0].length])
+    if (addRef(out, seen, m.index, m[1], m[2], m[3])) spoken.push([m.index, m.index + m[0].length])
   }
 
   BOOK_VERSET_RE.lastIndex = 0
   while ((m = BOOK_VERSET_RE.exec(text)) !== null) {
-    if (addRef(out, seen, m[1], m[2], m[3])) spoken.push([m.index, m.index + m[0].length])
+    if (addRef(out, seen, m.index, m[1], m[2], m[3])) spoken.push([m.index, m.index + m[0].length])
   }
 
   REF_RE.lastIndex = 0
   while ((m = REF_RE.exec(text)) !== null) {
     const start = m.index
     if (spoken.some(([from, to]) => start >= from && start < to)) continue
-    addRef(out, seen, m[1], m[2], m[3])
+    addRef(out, seen, start, m[1], m[2], m[3])
   }
   return out
 }

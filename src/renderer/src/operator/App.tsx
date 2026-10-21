@@ -790,10 +790,10 @@ export default function App(): JSX.Element {
             setUiLang(toLang(st.appLanguage))
             setTheme(st.theme)
             setVerseLineBreak(st.verseLineBreak)
-            const savedReturn = st.returnScreen ? Number(st.returnScreen) : null
-            setReturnScreenId(savedReturn !== null && Number.isFinite(savedReturn) ? savedReturn : null)
             void applyDefaultBackgrounds(st).catch(reportOutputError)
-          }} onThemeChange={setTheme} />}
+            // L'écran de retour n'est pas relu ici : Paramètres le signale dès qu'il l'applique
+            // (onReturnScreenChange), y compris sans enregistrer, et la base peut citer un écran débranché.
+          }} onThemeChange={setTheme} onReturnScreenChange={setReturnScreenId} />}
 
           <section className={`monitor-dock monitor-dock-${monitorTarget}`} aria-labelledby="monitor-dock-title">
             <header className="monitor-dock-head">

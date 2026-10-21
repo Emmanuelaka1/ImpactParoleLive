@@ -4,7 +4,7 @@ import { bibleBookMatchesReference, normalizeBibleBookLookup } from '@shared/bib
 import { api } from '@/lib/api'
 import { useT } from '@/lib/i18n'
 import { buildVerseSelection, refRange, singleVerseSelection, type VerseSelection } from '@/lib/verses'
-import { addToDeroule } from '@/lib/deroule'
+import { addToDeroule, derouleErrorKey } from '@/lib/deroule'
 import type { Stage } from '../stage'
 import BibleSelectionHeader from '../BibleSelectionHeader'
 
@@ -236,7 +236,7 @@ export default function BibleBrowser({
     if (!b) return
     void addToDeroule(b.label, 'verse', b.payload)
       .then(() => flashMsg(t('core.addedToPlan', { label: b.label })))
-      .catch(() => flashMsg(t('core.addPlanError'), true))
+      .catch((reason: unknown) => flashMsg(t(derouleErrorKey(reason, 'core.addPlanError')), true))
   }
 
   const selList = selected()

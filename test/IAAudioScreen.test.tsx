@@ -40,7 +40,7 @@ vi.mock('@/lib/realtimeTranscription', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/realtimeTranscription')>()
   return { ...actual, connectRealtimeTranscription: h.connectRealtime }
 })
-vi.mock('@/lib/deroule', () => ({ addToDeroule: vi.fn() }))
+vi.mock('@/lib/deroule', async (importOriginal) => ({ ...await importOriginal<typeof import('@/lib/deroule')>(), addToDeroule: vi.fn() }))
 
 class NetworkSpeechRecognition {
   // Code d'erreur Web Speech simulé (la classe est lue une seule fois à l'import de l'écran).

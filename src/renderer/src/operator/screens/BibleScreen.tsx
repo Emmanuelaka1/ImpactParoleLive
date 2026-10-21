@@ -3,7 +3,7 @@ import type { BibleVersion, BibleBook, VerseResult, VerseComparison } from '@sha
 import { bibleBookMatchesReference, normalizeBibleBookLookup } from '@shared/bibleReferences'
 import { api } from '@/lib/api'
 import { buildVerseSelection, refRange, singleVerseSelection, verseTitle, type VerseSelection } from '@/lib/verses'
-import { addToDeroule } from '@/lib/deroule'
+import { addToDeroule, derouleErrorKey } from '@/lib/deroule'
 import type { PerPage } from '@/lib/derouleUi'
 import { useT } from '@/lib/i18n'
 import { filterVisibleBibleVersions, orderBibleVersions, pickDefaultBibleVersion } from '@/lib/bibleVersions'
@@ -72,12 +72,17 @@ export default function BibleScreen({
   const [comparisonRetry, setComparisonRetry] = useState(0)
   const [referenceBooks, setReferenceBooks] = useState<BibleBook[]>([])
   const [activeDerouleId, setActiveDerouleId] = useState<number | null>(null)
+  // Élément du déroulé réellement envoyé à l'écran depuis ce panneau (distinct de l'élément seulement
+  // ciblé) : seul lui reçoit tout de suite un fond propre. Un verset projeté depuis la recherche ou
+  // le navigateur le remplace à l'écran, donc l'efface.
+  const [projectedDerouleId, setProjectedDerouleId] = useState<number | null>(null)
   const [keywordMenu, setKeywordMenu] = useState<{ id: string; x: number; y: number } | null>(null)
   const keywordMenuRef = useRef<HTMLDivElement>(null)
   const keywordMenuTrigger = useRef<HTMLElement | null>(null)
   const [browseTarget, setBrowseTarget] = useState<BibleBrowseTarget | null>(null)
   const [flash, setFlash] = useState('')
-  const [addError, setAddError] = useState(false)
+  // Clé i18n de la dernière erreur d'ajout au déroulé ('' = aucune).
+  const [addError, setAddError] = useState('')
   const flashTimer = useRef<number | undefined>(undefined)
   const [searching, setSearching] = useState(false)
   const [searchError, setSearchError] = useState('')
@@ -102,20 +107,29 @@ export default function BibleScreen({
   /** Ajout au déroulé via la file partagée : l'erreur reste affichée jusqu'au prochain ajout réussi. */
   const addDer = ({ label, payload }: Pick<VerseSelection, 'label' | 'payload'>): void => {
     void addToDeroule(label, 'verse', payload).then(() => {
-      setAddError(false)
+      setAddError('')
       showFlash(t('core.addedToPlan', { label }))
-    }).catch(() => {
+    }).catch((reason: unknown) => {
       window.clearTimeout(flashTimer.current)
       setFlash('')
-      setAddError(true)
+      setAddError(derouleErrorKey(reason, 'core.addPlanError'))
     })
   }
   const previewSelection = (selection: VerseSelection | null): void => {
     if (selection) stage.preview(selection.slide, selection.payload)
   }
   const projectSelection = (selection: VerseSelection | null): void => {
-    if (selection) stage.go(selection.payload, selection.slide)
+    if (!selection) return
+    setProjectedDerouleId(null)
+    stage.go(selection.payload, selection.slide)
   }
+  const browseStage = useMemo<Stage>(() => ({
+    ...stage,
+    go: (...args) => {
+      setProjectedDerouleId(null)
+      stage.go(...args)
+    }
+  }), [stage])
 
   useEffect(() => () => {
     clearKeywordPreviewTimer()
@@ -424,7 +438,7 @@ export default function BibleScreen({
   const selectionCount = selectedGroupResults.length
   const selectionSummary = `${t(selectionCount > 1 ? 'bible.verses' : 'bible.verse')}${selectionCount ? ` · ${refRange(selectedGroupResults.map((r) => r.verse))}` : t('bible.selectedSuffix')}`
   const addErrorLine = addError && (
-    <div className="hintline danger" role="alert"><i className="ti ti-alert-triangle" aria-hidden="true" /> {t('core.addPlanError')}</div>
+    <div className="hintline danger" role="alert"><i className="ti ti-alert-triangle" aria-hidden="true" /> {t(addError)}</div>
   )
 
   return (
@@ -450,7 +464,7 @@ export default function BibleScreen({
       </div>
 
       {mode === 'browse' ? (
-        active != null && <BibleBrowser versionId={active} stage={stage} initialTarget={browseTarget} onTargetConsumed={() => setBrowseTarget(null)} />
+        active != null && <BibleBrowser versionId={active} stage={browseStage} initialTarget={browseTarget} onTargetConsumed={() => setBrowseTarget(null)} />
       ) : mode === 'compare' ? (
         <div className="card">
           <div className="ch"><i className="ti ti-columns" /> {t('bible.compareTitle')}</div>
@@ -650,7 +664,7 @@ export default function BibleScreen({
             )}
           </div>
 
-          <BiblePlanPanel stage={stage} perPage={perPage} onPerPageChange={onPerPageChange} activeId={activeDerouleId} onActiveChange={setActiveDerouleId} />
+          <BiblePlanPanel stage={stage} perPage={perPage} onPerPageChange={onPerPageChange} activeId={activeDerouleId} onActiveChange={setActiveDerouleId} projectedId={projectedDerouleId} onProjectedChange={setProjectedDerouleId} />
         </div>
       )}
       {keywordMenu && keywordMenuItem && (

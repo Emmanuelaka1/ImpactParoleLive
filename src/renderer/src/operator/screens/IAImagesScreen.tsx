@@ -6,7 +6,7 @@ import { LangContext, useT, type Translator } from '@/lib/i18n'
 import { formatDateTime } from '@/lib/dateTime'
 import { buildMockVisual, VISUAL_STYLES } from '@/lib/visuals'
 import { composeImage } from '@/lib/imageComposition'
-import { addToDeroule } from '@/lib/deroule'
+import { addToDeroule, derouleErrorKey } from '@/lib/deroule'
 import type { Stage } from '../stage'
 import EmptyState from '../EmptyState'
 import './imageStudio.css'
@@ -217,7 +217,12 @@ export default function IAImagesScreen({ stage }: { stage: Stage }): JSX.Element
   const addDer = async (): Promise<void> => {
     if (!selected) return
     try { await addToDeroule(selected.prompt || t('visual.fallbackTitle'), 'image', { kind: 'image', label: selected.prompt, src: selected.src, mediaType: 'image' }); setNotice('visual.addedToPlan') }
-    catch (reason) { reportError('core.addPlanError', reason) }
+    catch (reason) {
+      // Le déroulé courant a changé : message dédié, sans le code interne en « détail de l'erreur ».
+      const key = derouleErrorKey(reason, 'core.addPlanError')
+      if (key === 'core.addPlanError') reportError(key, reason)
+      else { setError(key); setErrorDetails('') }
+    }
   }
   const show = (project: boolean): void => {
     if (!selected) return

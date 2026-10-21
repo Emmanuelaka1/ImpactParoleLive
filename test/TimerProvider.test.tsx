@@ -236,6 +236,15 @@ describe('targetSecondsUntil — heure cible', () => {
     expect(targetSecondsUntil('23:50', at(0, 10))).toBe(-20 * 60)
   })
 
+  it('ne montre un dépassement que juste après l’heure cible, jamais pour une heure future de la journée', () => {
+    // Culte du soir réglé le matin : plus de 12 h d'avance, pas un dépassement.
+    expect(targetSecondsUntil('19:30', at(7, 0))).toBe(12 * 3600 + 30 * 60)
+    // Heure du matin revue le soir : c'est celle du lendemain qui est visée.
+    expect(targetSecondsUntil('11:00', at(22, 30))).toBe(12 * 3600 + 30 * 60)
+    // Dépassement récent (moins de 3 h) : décompté en négatif.
+    expect(targetSecondsUntil('11:00', at(13, 0))).toBe(-2 * 3600)
+  })
+
   it.each(['', '25:00', '12:75', 'midi'])('ignore une heure invalide (« %s »)', (value) => {
     expect(targetSecondsUntil(value, at(10, 0))).toBeNull()
   })

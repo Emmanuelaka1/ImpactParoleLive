@@ -21,7 +21,9 @@ export default function BiblePlanPanel({
   perPage,
   onPerPageChange,
   activeId,
-  onActiveChange
+  onActiveChange,
+  projectedId,
+  onProjectedChange
 }: {
   stage: Stage
   perPage: PerPage
@@ -29,6 +31,9 @@ export default function BiblePlanPanel({
   /** Dernier élément projeté ou ciblé, conservé par l'écran quand on change de mode. */
   activeId: number | null
   onActiveChange: (id: number | null) => void
+  /** Élément projeté depuis ce panneau (jamais un élément seulement ciblé) : seul lui applique un fond en direct. */
+  projectedId: number | null
+  onProjectedChange: (id: number | null) => void
 }): JSX.Element {
   const t = useT()
   const [items, setItems] = useState<DerouleItem[]>([])
@@ -78,6 +83,7 @@ export default function BiblePlanPanel({
   useEffect(() => {
     if (!loaded) return
     if (activeId != null && !items.some((item) => item.id === activeId)) onActiveChange(null)
+    if (projectedId != null && !items.some((item) => item.id === projectedId)) onProjectedChange(null)
     if (bgPickFor != null && !items.some((item) => item.id === bgPickFor)) setBgPickFor(null)
   }, [items, loaded])
 
@@ -98,6 +104,7 @@ export default function BiblePlanPanel({
 
   const projectItem = (item: DerouleItem): void => {
     onActiveChange(item.id)
+    onProjectedChange(item.id)
     projectDerouleItem(item, stage)
   }
   const previewItem = (item: DerouleItem): void => {
@@ -109,13 +116,15 @@ export default function BiblePlanPanel({
   }
   const removeItem = (id: number): void => {
     if (activeId === id) onActiveChange(null)
+    if (projectedId === id) onProjectedChange(null)
     void mutate(() => removeDerouleItem(id))
   }
   const setItemBg = async (item: DerouleItem, media: MediaItem | null): Promise<void> => {
     const background = media ? mediaBackground(media) : undefined
     setBgPickFor(null)
     if (!await mutate(() => updateDerouleItem(item.id, { background }))) return
-    if (activeId !== item.id || !background) return
+    // Un élément ciblé par le menu contextuel n'est pas à l'écran : seul l'élément projeté change le direct.
+    if (projectedId !== item.id || !background) return
     try { await setProjectionBackground(background) }
     catch { if (mounted.current) setError('deroule.backgroundApplyError') }
   }

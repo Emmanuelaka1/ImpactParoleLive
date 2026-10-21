@@ -193,7 +193,7 @@
 .op .monitor-flash .hlhint { margin-top: 0; }
 .op .hlhint.err { color: var(--danger); }
 /* Badge pasteur sans écran de retour assigné : le signal existe mais personne ne le voit. */
-.op .monitor-signal.unassigned { color: var(--warn); background: color-mix(in srgb, var(--warn) 11%, transparent); }
+.op .monitor-signal.unassigned { color: color-mix(in srgb, var(--warn) 84%, var(--txt)); background: color-mix(in srgb, var(--warn) 11%, transparent); }
 /* Sélecteur de sorties : déclencheur, lignes et interrupteur miroir sont de vrais boutons. */
 .op .seg.btn-out { padding: 0; font-family: inherit; line-height: inherit; text-align: left; }
 .op .popr { cursor: default; }

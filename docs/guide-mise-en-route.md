@@ -23,7 +23,7 @@ L'app utilise **`node:sqlite`**, le module SQLite **intégré à Node/Electron**
 
 | Outil | Version | Notes |
 |---|---|---|
-| **Node.js** | 24 recommandé (`.nvmrc`), sinon 22.13+ | Pour `npm`, les outils de build et les tests, qui importent `node:sqlite` (absent de Node 20). |
+| **Node.js** | 24 recommandé (`.nvmrc`), sinon 22.16+ | Pour `npm`, les outils de build et les tests, qui importent `node:sqlite` (absent de Node 20). |
 | Git | (optionnel) | — |
 
 > Electron 41 embarque **Node 24**, qui fournit `node:sqlite` (avec FTS5). **Aucun Python, aucun Visual Studio Build Tools, aucun Xcode requis.**
@@ -452,7 +452,7 @@ le passage sous zéro.
 
 | Étape | Qui | Quand |
 |---|---|---|
-| `npm install` + `npm run dev` | N'importe quelle machine avec Node 24 (recommandé) ou 22.13+ (**aucun build tool**) | Pour développer/lancer |
+| `npm install` + `npm run dev` | N'importe quelle machine avec Node 24 (recommandé) ou 22.16+ (**aucun build tool**) | Pour développer/lancer |
 | **7 Bibles PD** | **Livrées + auto-importées au 1er lancement** | ✅ Fait |
 | Versions supplémentaires | Optionnel, via l'import (§3) | À la demande |
 
