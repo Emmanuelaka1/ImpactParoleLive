@@ -260,6 +260,11 @@ describe('usage des fonds', () => {
     rmSync(join(root, 'medias', 'perdue.png'))
     expect(mostUsedBackground()?.id).toBe(lumiere.id)
 
+    // Image d'un format dont on ne lit pas la palette (BMP) : écartée même si elle est la plus utilisée.
+    const scan = addMedia('scan.bmp', '2026-01-05T00:00:00.000Z')
+    for (let i = 0; i < 9; i++) recordBackgroundUse(scan.id)
+    expect(mostUsedBackground()?.id).toBe(lumiere.id)
+
     givePoster(boucle)
     const video = mostUsedBackground()
     expect(video).toMatchObject({ id: boucle.id, type: 'video' })

@@ -130,7 +130,8 @@ const api: Api = {
     update: (id: number, patch: MediaPatch): Promise<MediaItem | null> => ipcRenderer.invoke('media:update', id, patch),
     remove: (id: number): Promise<boolean> => ipcRenderer.invoke('media:remove', id),
     mostUsedBackground: (): Promise<MediaItem | null> => ipcRenderer.invoke('media:mostUsedBackground'),
-    posterData: (id: number): Promise<string | null> => ipcRenderer.invoke('media:posterData', id)
+    posterData: (id: number): Promise<string | null> => ipcRenderer.invoke('media:posterData', id),
+    imageData: (id: number): Promise<string | null> => ipcRenderer.invoke('media:imageData', id)
   },
   ai: {
     status: (): Promise<AiStatus> => ipcRenderer.invoke('ai:status'),

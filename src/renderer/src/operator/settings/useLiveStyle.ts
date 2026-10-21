@@ -51,7 +51,10 @@ export function useLiveStyle<T extends object>({ initial, normalize, publish, ap
       const results = await Promise.allSettled([handlers.current.apply(next), handlers.current.save(next)])
       const failure = results.find((result): result is PromiseRejectedResult => result.status === 'rejected')
       if (failure) throw failure.reason
-      if (mounted.current && current === revision.current) setStatus('saved')
+      if (mounted.current && current === revision.current) {
+        setError('')
+        setStatus('saved')
+      }
     } catch (reason) {
       // Un échec dépassé par un réglage plus récent n'est plus pertinent.
       if (!mounted.current || current !== revision.current) return
@@ -76,6 +79,8 @@ export function useLiveStyle<T extends object>({ initial, normalize, publish, ap
     setStatus('saving')
     // Régie aussitôt ; sorties et réglages après l'anti-rebond.
     publish(normalized)
+    // Un enregistrement encore en vol est dépassé dès ce réglage : son résultat n'affiche plus rien.
+    revision.current++
     pending.current = normalized
     clearTimeout(timer.current)
     if (immediate) void commit()

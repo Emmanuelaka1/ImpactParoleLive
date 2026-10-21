@@ -127,6 +127,8 @@ export interface Api {
      * vidéo n'a pas (encore) de vignette ou si le média n'est pas une vidéo.
      */
     posterData: (id: number) => Promise<string | null>
+    /** Image d'un fond en data: URL pour en lire la palette (PNG, JPEG, WebP, GIF ≤ 20 Mo), ou null. */
+    imageData: (id: number) => Promise<string | null>
   }
   ai: {
     status: () => Promise<AiStatus>

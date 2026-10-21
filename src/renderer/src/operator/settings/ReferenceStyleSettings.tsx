@@ -193,7 +193,7 @@ export function ReferenceStyleSettings({ initial }: { initial?: ReferenceStyle }
             <span className="frange">
               <input
                 className="vvol refstyle-range"
-                type="range" min={0} max={100} step={5} value={background}
+                type="range" min={0} max={100} step={1} value={background}
                 onChange={(event) => change({ background: Number(event.target.value) / 100 })}
                 aria-label={t('refstyle.background')}
                 aria-valuetext={`${background} %`}

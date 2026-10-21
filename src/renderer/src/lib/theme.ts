@@ -180,6 +180,8 @@ export const THEMES: Record<string, ThemeVars> = {
 export const THEME_KEYS: readonly string[] = Object.freeze(Object.keys(STUDIO))
 
 const hasOwn = (object: object, key: string): boolean => Object.prototype.hasOwnProperty.call(object, key)
+/** Surfaces de console qu'un habillage de thème intégré code en dur : les modifier rompt l'habillage. */
+const SKIN_KEYS = ['--bg', '--bg2', '--bg3', '--line', '--txt', '--muted', '--hint', '--color-scheme']
 
 /** Thème intégré (et non propriété héritée d'Object). */
 export const isBuiltinTheme = (name: string | null | undefined): name is string => name != null && hasOwn(THEMES, name)
@@ -378,6 +380,13 @@ export function applyTheme(ref: string | undefined, vars?: ThemeVars): void {
   root.classList.add('theme-switching')
   for (const [k, v] of Object.entries(applied)) root.style.setProperty(k, v)
   root.dataset.theme = name
+  // Habillage propre à un thème intégré (règles :root[data-theme-skin="Contraste"]… de studio.css) :
+  // repris par une copie personnelle qui ne modifie pas les surfaces de console qu'il code en dur.
+  const custom = isBuiltinTheme(name) ? undefined : findCustomTheme(name)
+  const skin = isBuiltinTheme(name) ? name
+    : custom && isBuiltinTheme(custom.base) && !SKIN_KEYS.some((key) => hasOwn(custom.vars, key)) ? custom.base : ''
+  if (skin) root.dataset.themeSkin = skin
+  else delete root.dataset.themeSkin
   // Thème clair, intégré ou personnalisé : anneau de focus et libellés posés sur --slide (studio.css).
   root.dataset.scheme = applied['--color-scheme'] === 'light' ? 'light' : 'dark'
   const release = (): void => { root.classList.remove('theme-switching') }

@@ -488,17 +488,17 @@ export async function themeFromImage(src: string, options: ThemeFromImageOptions
 /**
  * Thème généré depuis une image de la médiathèque (fond le plus utilisé, fond choisi). Son
  * `media://` teinterait le canvas sous Electron : l'image est relue en data: URL par le main,
- * comme le fait le studio d'images (PNG, JPEG ou WebP de moins de 20 Mo). Null sans lever si
+ * par media:imageData (PNG, JPEG, WebP ou GIF de 20 Mo au plus). Null sans lever si
  * le média est introuvable, n'est pas une image (vidéo…) ou reste illisible.
  */
 export async function themeFromMedia(mediaId: number, options: ThemeFromImageOptions = {}): Promise<GeneratedTheme | null> {
-  let src: string
+  let src: string | null
   try {
-    src = await api.ai.imageData(mediaId)
+    src = await api.media.imageData(mediaId)
   } catch {
     return null
   }
-  return themeFromImage(src, options)
+  return src ? themeFromImage(src, options) : null
 }
 
 /**

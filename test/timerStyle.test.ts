@@ -112,14 +112,14 @@ describe('styles de l’horloge et des minuteurs : validation IPC', () => {
     expect(timerStyle(normalizeTimerStyle(null), 'Style des minuteurs')).toEqual(DEFAULT_TIMER_STYLE)
   })
 
-  it('accepts every style the settings screen can send (normalized, slider by steps of 5 %, color picker)', () => {
+  it('accepts every style the settings screen can send (normalized, slider 0–100 %, color picker)', () => {
     let count = 0
     for (const preset of TIMER_DISPLAY_PRESETS) for (const size of TIMER_DISPLAY_SIZES) for (const colors of TIMER_DISPLAY_COLORS) {
       for (const format of CLOCK_FORMATS) for (const hour12 of [false, true]) {
         for (const label of TIMER_LABEL_PLACEMENTS) for (const progress of [false, true]) {
           const countdownPreset = COUNTDOWN_PRESETS[count % COUNTDOWN_PRESETS.length]
           const percent = (count * 5) % 105
-          // « Rétablir » envoie des champs vidés ; la pipette donne #rrggbb, le curseur 0–100 par pas de 5.
+          // « Rétablir » envoie des champs vidés ; la pipette donne #rrggbb, le curseur 0–100 (échantillonné par pas de 5).
           const color = count % 3 === 0 ? undefined : '#A1b2C3'
           const background = count % 4 === 0 ? undefined : percent / 100
           const sent = normalizeTimerStyle({

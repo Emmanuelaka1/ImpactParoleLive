@@ -4,7 +4,7 @@
  * projection et libellés de l'audit de contraste. Sans DOM ni appel au main, testable.
  */
 import type { CustomTheme, ThemeVars } from '@shared/types'
-import { parseHex, toHex } from './color'
+import { parseHex, relativeLuminance, toHex } from './color'
 import { completeThemeVars, isBuiltinTheme, THEMES, themeOverrides } from './theme'
 import { GENERATED_THEME_BASE, VERSION_BADGE_INK, type ThemeContrastIssue, type ThemeMode } from './themeBuilder'
 
@@ -94,6 +94,22 @@ export function setThemeVar(theme: CustomTheme, key: string, value: string): Cus
   const vars = { ...theme.vars }
   if (value === THEMES[themeBase(theme.base)][key]) delete vars[key]
   else vars[key] = value
+  const next = { ...theme, vars }
+  return key === '--bg' ? withDerivedScheme(next) : next
+}
+
+/**
+ * Schéma clair/sombre déduit du fond (--bg) : il pilote les contrôles natifs, data-scheme et le
+ * sens de « Corriger les contrastes ». Enregistré seulement s'il diffère de celui de la base
+ * (0,18 = luminance où le noir et le blanc contrastent autant).
+ */
+function withDerivedScheme(theme: CustomTheme): CustomTheme {
+  const vars = { ...theme.vars }
+  delete vars['--color-scheme']
+  const base = THEMES[themeBase(theme.base)]
+  const bg = completeThemeVars(vars, base)['--bg']
+  const scheme = parseHex(bg) ? (relativeLuminance(bg) > 0.18 ? 'light' : 'dark') : base['--color-scheme']
+  if (scheme !== base['--color-scheme']) vars['--color-scheme'] = scheme
   return { ...theme, vars }
 }
 
@@ -106,7 +122,7 @@ export function rebaseTheme(theme: CustomTheme, base: string): CustomTheme {
   const reference = THEMES[next]
   const vars: ThemeVars = {}
   for (const [key, value] of Object.entries(theme.vars)) if (reference[key] !== value) vars[key] = value
-  return { ...theme, base: next, vars }
+  return withDerivedScheme({ ...theme, base: next, vars })
 }
 
 /** Remplace (ou ajoute à la fin) un thème de la liste complète enregistrée. */

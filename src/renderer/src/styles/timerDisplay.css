@@ -86,6 +86,11 @@
   background: color-mix(in srgb, var(--td-color) 18%, rgba(0, 0, 0, .55));
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--td-color) 60%, transparent);
 }
+/* La mention est une pastille posée au coin supérieur droit du minuteur, hors du flux : le passage au
+   seuil ne fait ni grandir le panneau ni sauter le verset du pasteur, et rien n'est réservé à l'état normal. */
+.td[data-td-kind="timer"] { position: relative; }
+.td[data-td-kind="timer"] > .td-state { position: absolute; z-index: 1; top: 0; right: .3em; margin: 0; transform: translateY(-55%); }
+.td[data-td-state="normal"] .td-state { display: none; }
 .td .td-state-icon { flex: none; width: 1.15em; height: 1.15em; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 /* Barre de progression : part écoulée de la durée, à la couleur de l'état. */
 .td .td-progress {
@@ -135,7 +140,11 @@
 }
 .td[data-td-style="capsule"] .td-label { color: var(--p-color, #ffffff); opacity: .86; }
 /* Plusieurs rangées (état, barre) : coins adoucis plutôt qu'une pilule étirée. */
-.td[data-td-kind="timer"][data-td-style="capsule"]:is([data-td-label="above"], :has(> .td-state, > .td-progress)) { border-radius: .42em; padding-block: .2em .24em; }
+.td[data-td-kind="timer"][data-td-style="capsule"]:is([data-td-label="above"], :has(> .td-progress)) { border-radius: .42em; padding-block: .2em .24em; }
+/* Minuteur sur le verre : verre plus sombre et encre rapprochée du blanc, pour que la couleur d'état
+   (rouge du dépassement, sarcelle de Daylight…) reste lisible ; l'horloge, à l'encre blanche, n'est pas concernée. */
+.td[data-td-kind="timer"][data-td-style="capsule"] { --td-glass: color-mix(in srgb, var(--td-color) 10%, #2b3244); }
+.td[data-td-kind="timer"][data-td-style="capsule"] :is(.td-value, .td-state) { color: color-mix(in srgb, var(--td-ink) 80%, #ffffff); }
 
 /* ---------- 3. Minimal : chiffres seuls, lisibles par leur ombre ---------- */
 .td[data-td-style="minimal"] {
@@ -226,7 +235,7 @@
 .rprev .rprev-clock-timer.td { --td-fs: 21px; justify-self: center; max-width: 92%; }
 /* Libellé de la miniature lisible (proportion d'avant les styles : 11,5 px pour 21 px). */
 .rprev .rprev-clock-timer.td .td-label { font-size: .55em; }
-.rprev .td .td-state { font-size: 8px; margin-top: 4px; }
+.rprev .td .td-state { font-size: 8px; }
 .rprev .td .td-progress { height: 3px; margin-top: 4px; }
 .content-preview-grid > .monitor-dock .rprev .rprev-clock.td:not(.rprev-clock-timer) { --td-fs: 11px; }
 /* Dock bas (≈ 85 px par cellule en 1024 × 768) : le minuteur tient sur une rangée (l'état n'y garde

@@ -90,14 +90,14 @@ describe('style de la référence : validation IPC', () => {
     expect(referenceStyle({ ...DEFAULT_REFERENCE_STYLE }, 'Style de référence')).toEqual(DEFAULT_REFERENCE_STYLE)
   })
 
-  it('accepts every style the settings screen can send (normalized, slider by steps of 5 %, color picker)', () => {
+  it('accepts every style the settings screen can send (normalized, slider 0–100 %, color picker)', () => {
     let count = 0
     for (const preset of REFERENCE_PRESETS) for (const position of REFERENCE_POSITIONS) for (const size of REFERENCE_SIZES)
       for (const version of REFERENCE_VERSIONS) for (const transform of REFERENCE_TRANSFORMS) for (const colors of REFERENCE_COLORS) {
         const percent = (count * 5) % 105
         const sent = normalizeReferenceStyle({
           preset, position, size, version, transform, colors,
-          // « Rétablir » envoie des champs vidés ; la pipette donne #rrggbb, le curseur 0–100 par pas de 5.
+          // « Rétablir » envoie des champs vidés ; la pipette donne #rrggbb, le curseur 0–100 (échantillonné par pas de 5).
           accent: count % 3 === 0 ? undefined : '#A1b2C3',
           background: count % 4 === 0 ? undefined : percent / 100
         })

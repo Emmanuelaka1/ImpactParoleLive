@@ -96,6 +96,21 @@ describe('thèmes de l’utilisateur', () => {
     expect(isLightTheme('custom:clair')).toBe(true)
   })
 
+  it('garde l’habillage d’un thème intégré pour une copie qui ne modifie pas ses surfaces de console', () => {
+    setCustomThemes([
+      custom({ id: 'copie', name: 'Copie', base: 'Studio Vert', vars: { '--accent': '#22ccaa' } }),
+      custom({ id: 'fonds', name: 'Fonds', base: 'Contraste', vars: { '--bg': '#101010' } })
+    ])
+    applyTheme('Contraste')
+    expect(document.documentElement.dataset.themeSkin).toBe('Contraste')
+    applyTheme('custom:copie')
+    expect(document.documentElement.dataset.theme).toBe('custom:copie')
+    expect(document.documentElement.dataset.themeSkin).toBe('Studio Vert')
+    // Surfaces de console modifiées : l'habillage, qui les code en dur, n'est pas repris.
+    applyTheme('custom:fonds')
+    expect(document.documentElement.dataset.themeSkin).toBeUndefined()
+  })
+
   it('retombe sur Studio pour un thème supprimé, et sur la base Studio pour une base inconnue', () => {
     setCustomThemes([custom({ base: 'Disparu' })])
     expect(resolveTheme('custom:a1')['--txt']).toBe(THEMES.Studio['--txt'])

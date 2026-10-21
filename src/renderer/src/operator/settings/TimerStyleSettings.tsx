@@ -43,7 +43,13 @@ import './timerStyleSettings.css'
 export const TIMER_STYLE_COMMIT_DELAY = 250
 
 type Part = 'clock' | 'timer' | 'countdown'
-const PARTS: readonly Part[] = ['clock', 'timer', 'countdown']
+/**
+ * Onglets affichés. Le compte à rebours projeté sur l'assemblée n'est pas proposé : aucune action de
+ * la régie n'envoie aujourd'hui de compte à rebours à la projection (les minuteurs vont à l'écran
+ * pasteur). Son style reste enregistré et rejoué (anciens éléments de déroulé) ; l'onglet reviendra
+ * avec un émetteur.
+ */
+const PARTS: readonly Part[] = ['clock', 'timer']
 const PART_ICON: Record<Part, string> = { clock: 'ti-clock-hour-4', timer: 'ti-hourglass', countdown: 'ti-device-tv' }
 /** État du minuteur montré dans les aperçus (mêmes valeurs que ses couleurs). */
 type PreviewState = TimerStateColor
@@ -115,14 +121,14 @@ function Switch({ label, checked, onChange, on, off }: { label: string; checked:
   )
 }
 
-/** Curseur d'opacité du fond (0–100 % par pas de 5). */
+/** Curseur d'opacité du fond (0–100 % au pour cent près : les valeurs par défaut des styles, 84 %, 92 %…, restent exactes). */
 function BackgroundRange({ label, value, onChange }: { label: string; value: number; onChange: (opacity: number) => void }): JSX.Element {
   const percent = Math.round(value * 100)
   return (
     <span className="frange">
       <input
         className="vvol refstyle-range"
-        type="range" min={0} max={100} step={5} value={percent}
+        type="range" min={0} max={100} step={1} value={percent}
         onChange={(event) => onChange(Number(event.target.value) / 100)}
         aria-label={label}
         aria-valuetext={`${percent} %`}

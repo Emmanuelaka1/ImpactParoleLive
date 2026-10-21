@@ -2199,336 +2199,336 @@ button { font-family: inherit; color: inherit; cursor: pointer; }
 .themesel select:focus-visible { outline: 0 !important; }
 
 /* ---------- theme Contraste ---------- */
-:root[data-theme="Contraste"] {
+:root[data-theme-skin="Contraste"] {
   --radius: 8px;
 }
-:root[data-theme="Contraste"] body { background: var(--bg); }
-:root[data-theme="Contraste"] .main { background: #090d13; }
-:root[data-theme="Contraste"] .nav {
+:root[data-theme-skin="Contraste"] body { background: var(--bg); }
+:root[data-theme-skin="Contraste"] .main { background: #090d13; }
+:root[data-theme-skin="Contraste"] .nav {
   background: #11161d;
   border-right-color: #252e38;
   box-shadow: none;
 }
-:root[data-theme="Contraste"] .logo .ic {
+:root[data-theme-skin="Contraste"] .logo .ic {
   background: var(--accent);
   color: #081016;
   border-radius: 8px;
 }
-:root[data-theme="Contraste"] .logo .sb { color: var(--hint); }
-:root[data-theme="Contraste"] .top {
+:root[data-theme-skin="Contraste"] .logo .sb { color: var(--hint); }
+:root[data-theme-skin="Contraste"] .top {
   background: #090d13;
   border-bottom-color: #202a35;
   box-shadow: none;
 }
-:root[data-theme="Contraste"] .navsec-t,
-:root[data-theme="Contraste"] .mh {
+:root[data-theme-skin="Contraste"] .navsec-t,
+:root[data-theme-skin="Contraste"] .mh {
   letter-spacing: .08em;
 }
-:root[data-theme="Contraste"] .navsec-t { color: #94a3b8; }
-:root[data-theme="Contraste"] .nitem { border-radius: 7px; }
-:root[data-theme="Contraste"] .nitem.on {
+:root[data-theme-skin="Contraste"] .navsec-t { color: #94a3b8; }
+:root[data-theme-skin="Contraste"] .nitem { border-radius: 7px; }
+:root[data-theme-skin="Contraste"] .nitem.on {
   color: var(--accent);
   background: rgba(255,194,41,.15);
   border-color: rgba(255,194,41,.14);
   box-shadow: none;
 }
-:root[data-theme="Contraste"] .nitem.on::before {
+:root[data-theme-skin="Contraste"] .nitem.on::before {
   background: var(--accent);
   top: 7px;
   bottom: 7px;
 }
-:root[data-theme="Contraste"] .headproj,
-:root[data-theme="Contraste"] .top .seg,
-:root[data-theme="Contraste"] .top .themesel,
-:root[data-theme="Contraste"] .top .chip,
-:root[data-theme="Contraste"] .top .clock,
-:root[data-theme="Contraste"] .search,
-:root[data-theme="Contraste"] .fselect,
-:root[data-theme="Contraste"] .finput,
-:root[data-theme="Contraste"] .ftitle,
-:root[data-theme="Contraste"] .ftext {
+:root[data-theme-skin="Contraste"] .headproj,
+:root[data-theme-skin="Contraste"] .top .seg,
+:root[data-theme-skin="Contraste"] .top .themesel,
+:root[data-theme-skin="Contraste"] .top .chip,
+:root[data-theme-skin="Contraste"] .top .clock,
+:root[data-theme-skin="Contraste"] .search,
+:root[data-theme-skin="Contraste"] .fselect,
+:root[data-theme-skin="Contraste"] .finput,
+:root[data-theme-skin="Contraste"] .ftitle,
+:root[data-theme-skin="Contraste"] .ftext {
   background: #151a22;
   border-color: #2a3440;
   box-shadow: none;
 }
 /* Le rouge reste réservé à la prise d'antenne ; les actions de formulaire prennent l'accent jaune. */
-:root[data-theme="Contraste"] .btn.primary {
+:root[data-theme-skin="Contraste"] .btn.primary {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--accent-ink);
   font-weight: 700;
 }
-:root[data-theme="Contraste"] .btn.primary:hover {
+:root[data-theme-skin="Contraste"] .btn.primary:hover {
   background: color-mix(in srgb, var(--accent) 88%, white);
   border-color: color-mix(in srgb, var(--accent) 88%, white);
   color: var(--accent-ink);
 }
-:root[data-theme="Contraste"] .qbtn.go,
-:root[data-theme="Contraste"] .tb.go,
-:root[data-theme="Contraste"] .headproj .tb.go {
+:root[data-theme-skin="Contraste"] .qbtn.go,
+:root[data-theme-skin="Contraste"] .tb.go,
+:root[data-theme-skin="Contraste"] .headproj .tb.go {
   background: var(--danger);
   border-color: var(--danger);
   color: var(--danger-ink);
   font-weight: 700;
 }
-:root[data-theme="Contraste"] .qbtn.go:hover,
-:root[data-theme="Contraste"] .tb.go:hover,
-:root[data-theme="Contraste"] .headproj .tb.go:hover:not(:disabled) {
+:root[data-theme-skin="Contraste"] .qbtn.go:hover,
+:root[data-theme-skin="Contraste"] .tb.go:hover,
+:root[data-theme-skin="Contraste"] .headproj .tb.go:hover:not(:disabled) {
   background: #ff6962;
   border-color: #ff6962;
   color: var(--danger-ink);
 }
-:root[data-theme="Contraste"] .qbtn:hover,
-:root[data-theme="Contraste"] .tb:hover,
-:root[data-theme="Contraste"] .btn:hover,
-:root[data-theme="Contraste"] .iconbtn:hover {
+:root[data-theme-skin="Contraste"] .qbtn:hover,
+:root[data-theme-skin="Contraste"] .tb:hover,
+:root[data-theme-skin="Contraste"] .btn:hover,
+:root[data-theme-skin="Contraste"] .iconbtn:hover {
   border-color: color-mix(in srgb, var(--accent) 58%, #2a3440);
 }
-:root[data-theme="Contraste"] .cp {
+:root[data-theme-skin="Contraste"] .cp {
   background: #171d27;
 }
-:root[data-theme="Contraste"] .row.on {
+:root[data-theme-skin="Contraste"] .row.on {
   color: var(--accent);
   background: transparent;
   border-color: var(--accent);
   box-shadow: inset 0 0 0 1px rgba(255,194,41,.12);
 }
-:root[data-theme="Contraste"] .seg span.on {
+:root[data-theme-skin="Contraste"] .seg span.on {
   color: var(--txt);
   background: #1a202a;
 }
-:root[data-theme="Contraste"] .dot {
+:root[data-theme-skin="Contraste"] .dot {
   background: var(--accent2);
   box-shadow: 0 0 0 3px rgba(40,212,232,.16);
 }
-:root[data-theme="Contraste"] .slidebox,
-:root[data-theme="Contraste"] .rprev {
+:root[data-theme-skin="Contraste"] .slidebox,
+:root[data-theme-skin="Contraste"] .rprev {
   background: var(--slide);
   border-color: #2b6177;
 }
-:root[data-theme="Contraste"] .slidebox-scrim,
-:root[data-theme="Contraste"] .rprev-scrim {
+:root[data-theme-skin="Contraste"] .slidebox-scrim,
+:root[data-theme-skin="Contraste"] .rprev-scrim {
   background: rgba(6,13,24,.34);
 }
 /* Anneau « à l'antenne » seulement quand le direct porte un signal. */
-:root[data-theme="Contraste"] .monitor-assembly > .monitor-live.has-signal > .slidebox {
+:root[data-theme-skin="Contraste"] .monitor-assembly > .monitor-live.has-signal > .slidebox {
   border-color: var(--accent2);
   box-shadow: 0 0 0 2px rgba(40,212,232,.8), inset 0 0 0 1px rgba(255,255,255,.04);
 }
-:root[data-theme="Contraste"] .monitor-pastor > .monitor-live.has-signal > .rprev {
+:root[data-theme-skin="Contraste"] .monitor-pastor > .monitor-live.has-signal > .rprev {
   border-color: #8c7aff;
   box-shadow: 0 0 0 2px rgba(140,122,255,.76), inset 0 0 0 1px rgba(255,255,255,.04);
 }
-:root[data-theme="Contraste"] .drow {
+:root[data-theme-skin="Contraste"] .drow {
   background: #141922;
   border-color: #242e3a;
   border-radius: 8px;
 }
-:root[data-theme="Contraste"] .drow:hover {
+:root[data-theme-skin="Contraste"] .drow:hover {
   background: #181f29;
   border-color: color-mix(in srgb, var(--accent) 32%, #2c3744);
 }
-:root[data-theme="Contraste"] .drow.on {
+:root[data-theme-skin="Contraste"] .drow.on {
   background: rgba(255,91,82,.16);
   border-color: rgba(255,91,82,.78);
   box-shadow: inset 3px 0 0 var(--danger);
 }
-:root[data-theme="Contraste"] .drow .n {
+:root[data-theme-skin="Contraste"] .drow .n {
   background: #17202b;
   border-color: #25313e;
 }
-:root[data-theme="Contraste"] .drow.on .n {
+:root[data-theme-skin="Contraste"] .drow.on .n {
   color: #180807;
   background: var(--danger);
   border-color: var(--danger);
 }
-:root[data-theme="Contraste"] .drow .lab i {
+:root[data-theme-skin="Contraste"] .drow .lab i {
   color: var(--accent);
   background: #171d27;
   border-color: #293441;
 }
-:root[data-theme="Contraste"] .drow.on .lab i {
+:root[data-theme-skin="Contraste"] .drow.on .lab i {
   color: var(--danger);
   background: rgba(255,91,82,.1);
   border-color: rgba(255,91,82,.45);
 }
-:root[data-theme="Contraste"] .deroule-count,
-:root[data-theme="Contraste"] .pageind,
-:root[data-theme="Contraste"] .monpage .pg {
+:root[data-theme-skin="Contraste"] .deroule-count,
+:root[data-theme-skin="Contraste"] .pageind,
+:root[data-theme-skin="Contraste"] .monpage .pg {
   color: var(--accent2);
 }
-:root[data-theme="Contraste"] .keyword-hit {
+:root[data-theme-skin="Contraste"] .keyword-hit {
   background: #10151d;
   border-color: #273340;
 }
-:root[data-theme="Contraste"] .keyword-hit:hover {
+:root[data-theme-skin="Contraste"] .keyword-hit:hover {
   border-color: var(--accent2);
   box-shadow: inset 3px 0 0 var(--accent2);
 }
-:root[data-theme="Contraste"] .keyword-ref,
-:root[data-theme="Contraste"] .keyword-score {
+:root[data-theme-skin="Contraste"] .keyword-ref,
+:root[data-theme-skin="Contraste"] .keyword-score {
   color: var(--accent2);
 }
 
 /* ---------- theme Studio Vert ---------- */
-:root[data-theme="Studio Vert"] {
+:root[data-theme-skin="Studio Vert"] {
   --radius: 8px;
 }
-:root[data-theme="Studio Vert"] body { background: var(--bg); }
-:root[data-theme="Studio Vert"] .main {
+:root[data-theme-skin="Studio Vert"] body { background: var(--bg); }
+:root[data-theme-skin="Studio Vert"] .main {
   background: #090e15;
 }
-:root[data-theme="Studio Vert"] .nav {
+:root[data-theme-skin="Studio Vert"] .nav {
   background: #0d121a;
   border-right-color: #202a36;
   box-shadow: none;
 }
-:root[data-theme="Studio Vert"] .logo .ic {
+:root[data-theme-skin="Studio Vert"] .logo .ic {
   background: #172536;
   border: 1px solid #2c4055;
   color: var(--accent);
 }
-:root[data-theme="Studio Vert"] .logo .sb { color: var(--hint); }
-:root[data-theme="Studio Vert"] .top {
+:root[data-theme-skin="Studio Vert"] .logo .sb { color: var(--hint); }
+:root[data-theme-skin="Studio Vert"] .top {
   background: #0b1017;
   border-bottom-color: #202a36;
   box-shadow: none;
 }
-:root[data-theme="Studio Vert"] .navsec-t,
-:root[data-theme="Studio Vert"] .mh {
+:root[data-theme-skin="Studio Vert"] .navsec-t,
+:root[data-theme-skin="Studio Vert"] .mh {
   letter-spacing: .08em;
 }
-:root[data-theme="Studio Vert"] .navsec-t { color: #7890a9; }
-:root[data-theme="Studio Vert"] .nitem {
+:root[data-theme-skin="Studio Vert"] .navsec-t { color: #7890a9; }
+:root[data-theme-skin="Studio Vert"] .nitem {
   border-radius: 8px;
 }
-:root[data-theme="Studio Vert"] .nitem:hover {
+:root[data-theme-skin="Studio Vert"] .nitem:hover {
   background: #121a25;
   border-color: #273545;
 }
-:root[data-theme="Studio Vert"] .nitem.on {
+:root[data-theme-skin="Studio Vert"] .nitem.on {
   color: var(--accent);
   background: rgba(46,214,173,.12);
   border-color: rgba(46,214,173,.28);
   box-shadow: none;
 }
-:root[data-theme="Studio Vert"] .nitem.on::before {
+:root[data-theme-skin="Studio Vert"] .nitem.on::before {
   background: var(--accent);
 }
-:root[data-theme="Studio Vert"] .headproj,
-:root[data-theme="Studio Vert"] .top .seg,
-:root[data-theme="Studio Vert"] .top .themesel,
-:root[data-theme="Studio Vert"] .top .chip,
-:root[data-theme="Studio Vert"] .top .clock,
-:root[data-theme="Studio Vert"] .search,
-:root[data-theme="Studio Vert"] .fselect,
-:root[data-theme="Studio Vert"] .finput,
-:root[data-theme="Studio Vert"] .ftitle,
-:root[data-theme="Studio Vert"] .ftext {
+:root[data-theme-skin="Studio Vert"] .headproj,
+:root[data-theme-skin="Studio Vert"] .top .seg,
+:root[data-theme-skin="Studio Vert"] .top .themesel,
+:root[data-theme-skin="Studio Vert"] .top .chip,
+:root[data-theme-skin="Studio Vert"] .top .clock,
+:root[data-theme-skin="Studio Vert"] .search,
+:root[data-theme-skin="Studio Vert"] .fselect,
+:root[data-theme-skin="Studio Vert"] .finput,
+:root[data-theme-skin="Studio Vert"] .ftitle,
+:root[data-theme-skin="Studio Vert"] .ftext {
   background: #151b24;
   border-color: #253141;
   box-shadow: none;
 }
-:root[data-theme="Studio Vert"] .bcol {
+:root[data-theme-skin="Studio Vert"] .bcol {
   border-color: #202a36;
 }
-:root[data-theme="Studio Vert"] .btn.primary,
-:root[data-theme="Studio Vert"] .qbtn.go,
-:root[data-theme="Studio Vert"] .tb.go,
-:root[data-theme="Studio Vert"] .headproj .tb.go {
+:root[data-theme-skin="Studio Vert"] .btn.primary,
+:root[data-theme-skin="Studio Vert"] .qbtn.go,
+:root[data-theme-skin="Studio Vert"] .tb.go,
+:root[data-theme-skin="Studio Vert"] .headproj .tb.go {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--accent-ink);
   font-weight: 700;
 }
-:root[data-theme="Studio Vert"] .btn.primary:hover,
-:root[data-theme="Studio Vert"] .qbtn.go:hover,
-:root[data-theme="Studio Vert"] .tb.go:hover,
-:root[data-theme="Studio Vert"] .headproj .tb.go:hover:not(:disabled) {
+:root[data-theme-skin="Studio Vert"] .btn.primary:hover,
+:root[data-theme-skin="Studio Vert"] .qbtn.go:hover,
+:root[data-theme-skin="Studio Vert"] .tb.go:hover,
+:root[data-theme-skin="Studio Vert"] .headproj .tb.go:hover:not(:disabled) {
   background: #39e0ba;
   border-color: #39e0ba;
   color: var(--accent-ink);
 }
-:root[data-theme="Studio Vert"] .cp {
+:root[data-theme-skin="Studio Vert"] .cp {
   background: #111923;
 }
-:root[data-theme="Studio Vert"] .row.on {
+:root[data-theme-skin="Studio Vert"] .row.on {
   color: var(--accent);
   background: rgba(46,214,173,.12);
   border-color: rgba(46,214,173,.48);
   box-shadow: inset 0 0 0 1px rgba(46,214,173,.08);
 }
-:root[data-theme="Studio Vert"] .seg span.on,
-:root[data-theme="Studio Vert"] .seg button.on {
+:root[data-theme-skin="Studio Vert"] .seg span.on,
+:root[data-theme-skin="Studio Vert"] .seg button.on {
   color: var(--txt);
   background: #1a2230;
 }
-:root[data-theme="Studio Vert"] .dot {
+:root[data-theme-skin="Studio Vert"] .dot {
   background: var(--accent);
   box-shadow: 0 0 0 3px rgba(46,214,173,.17);
 }
-:root[data-theme="Studio Vert"] .slidebox,
-:root[data-theme="Studio Vert"] .rprev {
+:root[data-theme-skin="Studio Vert"] .slidebox,
+:root[data-theme-skin="Studio Vert"] .rprev {
   background: var(--slide);
   border-color: #24505a;
 }
-:root[data-theme="Studio Vert"] .slidebox-scrim,
-:root[data-theme="Studio Vert"] .rprev-scrim {
+:root[data-theme-skin="Studio Vert"] .slidebox-scrim,
+:root[data-theme-skin="Studio Vert"] .rprev-scrim {
   background: rgba(6,12,20,.36);
 }
-:root[data-theme="Studio Vert"] .drow {
+:root[data-theme-skin="Studio Vert"] .drow {
   background: #121821;
   border-color: #222d3a;
   border-radius: 8px;
 }
-:root[data-theme="Studio Vert"] .drow:hover {
+:root[data-theme-skin="Studio Vert"] .drow:hover {
   background: #151d27;
   border-color: rgba(46,214,173,.36);
 }
-:root[data-theme="Studio Vert"] .drow.on {
+:root[data-theme-skin="Studio Vert"] .drow.on {
   background: #13213a;
   border-color: #2f72e8;
   box-shadow: inset 3px 0 0 #2f72e8;
 }
-:root[data-theme="Studio Vert"] .drow .n {
+:root[data-theme-skin="Studio Vert"] .drow .n {
   background: #17202b;
   border-color: #263342;
 }
-:root[data-theme="Studio Vert"] .drow.on .n {
+:root[data-theme-skin="Studio Vert"] .drow.on .n {
   color: #9ec5ff;
   background: #182944;
   border-color: #315fba;
 }
-:root[data-theme="Studio Vert"] .drow .lab i {
+:root[data-theme-skin="Studio Vert"] .drow .lab i {
   color: #9ec5ff;
   background: #151d27;
   border-color: #293748;
 }
-:root[data-theme="Studio Vert"] .drow.on .lab i {
+:root[data-theme-skin="Studio Vert"] .drow.on .lab i {
   color: #7bb1ff;
   border-color: #315fba;
   background: rgba(47,114,232,.14);
 }
-:root[data-theme="Studio Vert"] .deroule-count,
-:root[data-theme="Studio Vert"] .pageind,
-:root[data-theme="Studio Vert"] .monpage .pg {
+:root[data-theme-skin="Studio Vert"] .deroule-count,
+:root[data-theme-skin="Studio Vert"] .pageind,
+:root[data-theme-skin="Studio Vert"] .monpage .pg {
   color: var(--accent);
 }
-:root[data-theme="Studio Vert"] .keyword-hit {
+:root[data-theme-skin="Studio Vert"] .keyword-hit {
   background: #121821;
   border-color: #263241;
   box-shadow: inset 3px 0 0 var(--accent);
 }
-:root[data-theme="Studio Vert"] .keyword-hit:hover {
+:root[data-theme-skin="Studio Vert"] .keyword-hit:hover {
   border-color: rgba(46,214,173,.58);
   background: #151d27;
 }
-:root[data-theme="Studio Vert"] .keyword-ref,
-:root[data-theme="Studio Vert"] .keyword-score,
-:root[data-theme="Studio Vert"] .keyword-hit .vn {
+:root[data-theme-skin="Studio Vert"] .keyword-ref,
+:root[data-theme-skin="Studio Vert"] .keyword-score,
+:root[data-theme-skin="Studio Vert"] .keyword-hit .vn {
   color: var(--accent);
 }
-:root[data-theme="Studio Vert"] .keyword-score {
+:root[data-theme-skin="Studio Vert"] .keyword-score {
   border-color: rgba(46,214,173,.44);
   background: rgba(46,214,173,.08);
 }

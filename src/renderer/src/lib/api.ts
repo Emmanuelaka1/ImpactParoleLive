@@ -495,6 +495,11 @@ function createBrowserMock(): Api {
       posterData: async (id: number): Promise<string | null> => {
         const item = MEDIA.find((media) => media.id === id)
         return item?.type === 'video' ? item.poster ?? null : null
+      },
+      // Images de démonstration servies par la même origine : le canvas les lit sans data: URL.
+      imageData: async (id: number): Promise<string | null> => {
+        const item = MEDIA.find((media) => media.id === id)
+        return item?.type === 'image' ? item.src ?? null : null
       }
     },
     ai: {

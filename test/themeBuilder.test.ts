@@ -345,7 +345,7 @@ describe('chargement d’une image', () => {
 
   it('génère un thème depuis un média lu en data: URL par le main, jamais depuis media:// (canvas teinté)', async () => {
     const dataUrl = 'data:image/png;base64,iVBORw0KGgo='
-    const imageData = vi.spyOn(api.ai, 'imageData').mockResolvedValue(dataUrl)
+    const imageData = vi.spyOn(api.media, 'imageData').mockResolvedValue(dataUrl)
     stubImage(640, 360)
     stubCanvas((x) => (x < 4 ? [240, 190, 40] : [80, 14, 36]))
     const result = await themeFromMedia(7, { mode: 'dark' })
@@ -356,13 +356,16 @@ describe('chargement d’une image', () => {
     // Média introuvable, vidéo ou format refusé par le main : null, sans charger d'image.
     imageData.mockRejectedValueOnce(new Error('Une image source est introuvable.'))
     expect(await themeFromMedia(8)).toBeNull()
+    // Format non lisible ou image trop lourde : le main répond null, rien n'est chargé.
+    imageData.mockResolvedValueOnce(null)
+    expect(await themeFromMedia(9)).toBeNull()
     expect(sources).toHaveLength(1)
   })
 
   it('génère un thème depuis la vignette d’une vidéo relue en data: URL, et seulement depuis une data: URL', async () => {
     const poster = 'data:image/png;base64,iVBORw0KGgo='
     const posterData = vi.spyOn(api.media, 'posterData').mockResolvedValue(poster)
-    const imageData = vi.spyOn(api.ai, 'imageData')
+    const imageData = vi.spyOn(api.media, 'imageData')
     stubImage(320, 180)
     stubCanvas((x) => (x < 4 ? [40, 200, 210] : [6, 30, 40]))
     const result = await themeFromBackground({ id: 9, type: 'video' }, { mode: 'light' })

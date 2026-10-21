@@ -11,7 +11,7 @@ import {
   type ImportVerse
 } from './bibleImport'
 import { createDerouleRepository } from './derouleRepository'
-import { createPosterStore, inspectPoster, isLocalMediaPath, type PosterStore } from './mediaPosters'
+import { createPosterStore, inspectPoster, isLocalMediaPath, paletteImageType, type PosterStore } from './mediaPosters'
 import { bibleBookMatchesReference, normalizeBibleBookLookup } from '../shared/bibleReferences'
 import type {
   BibleVersion,
@@ -920,9 +920,14 @@ export function recordBackgroundUse(mediaId: number): boolean {
   }
 }
 
-/** Fond dont on peut lire les couleurs : une image présente sur le disque, ou une vidéo qui a une vignette. */
-const hasColorSource = (media: MediaItem): boolean =>
-  (media.type === 'image' && !!media.src) || (media.type === 'video' && !!media.poster)
+/**
+ * Fond dont on peut lire les couleurs : une image PNG, JPEG, WebP ou GIF présente sur le disque et de
+ * 20 Mo au plus (relue par media:imageData), ou une vidéo qui a une vignette.
+ */
+const hasColorSource = (media: MediaItem): boolean => {
+  if (media.type === 'video') return !!media.poster
+  return media.type === 'image' && !!media.src && paletteImageType(getMediaPath(media.id)) != null
+}
 
 /**
  * Fond le plus utilisé, pour générer un thème accordé à ses couleurs : nombre d'applications
@@ -950,7 +955,7 @@ export function mostUsedBackground(): MediaItem | null {
     'SELECT default_projection_background_id AS projection, default_home_background_id AS home FROM app_settings WHERE id = 1'
   ).get() as { projection: number | null; home: number | null } | undefined
   return usable(defaults?.projection) ?? usable(defaults?.home)
-    ?? media.find((item) => item.type === 'image' && !!item.src) ?? null
+    ?? media.find((item) => item.type === 'image' && hasColorSource(item)) ?? null
 }
 
 interface AudioSuggestionRow {

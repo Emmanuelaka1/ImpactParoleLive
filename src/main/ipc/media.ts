@@ -1,8 +1,8 @@
 import { app, dialog, ipcMain } from 'electron'
 import { basename, join } from 'path'
-import { createVideoPosterService, posterDataUrl } from '../mediaPosters'
+import { createVideoPosterService, mediaImageDataUrl, posterDataUrl } from '../mediaPosters'
 import { captureVideoPoster } from '../videoPosterCapture'
-import { getMediaPosterPath, getMediaPosterStore, insertMedia, listMedia, mostUsedBackground, removeMedia, updateMedia } from '../db'
+import { getMediaPath, getMediaPosterPath, getMediaPosterStore, insertMedia, listMedia, mostUsedBackground, removeMedia, updateMedia } from '../db'
 import type { MediaPatch } from '../../shared/types'
 import { boolean, list, object, omittable, optional, positiveId, text } from './validate'
 
@@ -20,6 +20,9 @@ export function registerMediaIpc(): void {
   // Vignette d'une vidéo relue en data: URL : le canvas de la régie peut en extraire la palette.
   ipcMain.handle('media:posterData', (_e, rawId: unknown) =>
     posterDataUrl(getMediaPosterPath(positiveId(rawId, 'Identifiant du média'))))
+  // Image d'un fond relue en data: URL (PNG, JPEG, WebP, GIF ≤ 20 Mo), même usage que la vignette.
+  ipcMain.handle('media:imageData', (_e, rawId: unknown) =>
+    mediaImageDataUrl(getMediaPath(positiveId(rawId, 'Identifiant du média'))))
   const videoPosters = createVideoPosterService({
     directory: join(app.getPath('userData'), 'video-posters'),
     store: getMediaPosterStore(),

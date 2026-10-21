@@ -89,6 +89,19 @@ describe('brouillons', () => {
     expect(rebaseTheme(draft, 'n’existe pas').base).toBe('Studio')
   })
 
+  it('garde un schéma clair/sombre accordé au fond, quelle que soit la base', () => {
+    // Fonds sombres posés sur une base claire : le thème reste sombre (contrôles natifs, « Corriger »).
+    const dark = theme('a', 'A', { vars: { '--bg': '#0f0918', '--bg2': '#18101f', '--txt': '#f0edf5' } })
+    const rebased = rebaseTheme(dark, 'Daylight')
+    expect(customThemeVars(rebased)['--color-scheme']).toBe('dark')
+    expect(rebased.vars['--color-scheme']).toBe('dark')
+    // Fond clair posé sur Studio : le schéma devient clair et n'est enregistré que s'il diffère de la base.
+    const light = setThemeVar(theme('b', 'B'), '--bg', '#f4f6fb')
+    expect(customThemeVars(light)['--color-scheme']).toBe('light')
+    expect(setThemeVar(light, '--bg', THEMES.Studio['--bg']).vars['--color-scheme']).toBeUndefined()
+    expect(rebaseTheme(theme('c', 'C'), 'Daylight').vars['--color-scheme']).toBeUndefined()
+  })
+
   it('remplace un thème de la liste complète à sa place, ou l’ajoute à la fin', () => {
     const list = [theme('a', 'A'), theme('b', 'B')]
     expect(upsertTheme(list, theme('a', 'A2')).map((entry) => entry.name)).toEqual(['A2', 'B'])

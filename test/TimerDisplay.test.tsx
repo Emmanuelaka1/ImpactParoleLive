@@ -73,7 +73,7 @@ describe('minuteur de l’écran pasteur', () => {
     expect(timer.querySelector('.rtimer-l')).toHaveTextContent('Prédication')
     expect(timer.querySelector('.rtimer-v')).toHaveTextContent('07:24')
     expect(timer.querySelector('.td-progress')).toBeNull()
-    expect(timer.querySelector('.td-state')).toBeNull()
+    expect(timer.querySelector('.td-state')).toHaveAttribute('aria-hidden', 'true') // place réservée, masquée
     // Libellé puis valeur dans une même rangée qui se replie (libellé au-dessus) quand la place
     // manque, comme avant les styles ; état et barre restent dessous.
     const row = timer.querySelector(':scope > .td-main') as HTMLElement

@@ -19,15 +19,24 @@ export type TimerDisplayPrefix = 'r' | 'rprev-' | 'tdprev-'
 const OUTPUT_BACKDROP = '#10131c'
 const inks = new Map<string, string>()
 
+/** Fond réel des sorties dans le thème actif (--slide, posé en ligne sur :root par applyTheme). */
+function currentSlide(): string {
+  if (typeof document === 'undefined') return OUTPUT_BACKDROP
+  const slide = getComputedStyle(document.documentElement).getPropertyValue('--slide').trim()
+  return /^#[0-9a-f]{6}$/i.test(slide) ? slide : OUTPUT_BACKDROP
+}
+
 /**
  * Couleur personnalisée lisible sur les sorties : la même teinte, éclaircie au besoin jusqu'à un
- * contraste de 4,5:1 (un bleu nuit choisi reste bleu, mais se lit de loin).
+ * contraste de 4,5:1 sur le fond de référence ET sur le --slide du thème (Contraste, thèmes
+ * générés…) : un bleu nuit choisi reste bleu, mais se lit de loin.
  */
-export function readableInk(hex: string): string {
-  let ink = inks.get(hex)
+export function readableInk(hex: string, slide: string = currentSlide()): string {
+  const key = `${hex}|${slide}`
+  let ink = inks.get(key)
   if (!ink) {
-    ink = ensureContrast(hex, [OUTPUT_BACKDROP], 4.5, 'lighter')
-    inks.set(hex, ink)
+    ink = ensureContrast(hex, [OUTPUT_BACKDROP, slide], 4.5, 'lighter')
+    inks.set(key, ink)
   }
   return ink
 }
@@ -116,13 +125,12 @@ export function PastorTimer({ timer, prefix, lang, style }: {
         {label !== 'hidden' && <span className={`${prefix}timer-l td-label`}>{timer.label}</span>}
         <span className={`${prefix}timer-v td-value`} data-ghost={segmentsGhost(timer.text)}>{timer.text}</span>
       </span>
-      {/* L'état ne repose pas sur la seule couleur (WCAG 1.4.1) : icône et mention écrite. */}
-      {timer.alert && (
-        <span className="td-state">
-          <StateIcon alert={timer.alert} />
-          {translate(lang, timer.alert === 'over' ? 'timer.alertOver' : 'timer.alertWarn')}
-        </span>
-      )}
+      {/* L'état ne repose pas sur la seule couleur (WCAG 1.4.1) : icône et mention écrite, en pastille hors du
+          flux (timerDisplay.css) — le passage au seuil ne fait pas sauter le verset du pasteur. */}
+      <span className="td-state" aria-hidden={timer.alert ? undefined : true}>
+        <StateIcon alert={timer.alert ?? 'warn'} />
+        {translate(lang, timer.alert === 'over' ? 'timer.alertOver' : 'timer.alertWarn')}
+      </span>
       {showProgress && <span className="td-progress" aria-hidden="true"><i /></span>}
     </span>
   )

@@ -44,7 +44,7 @@ describe('Paramètres › Horloge et minuteurs', () => {
   it('présente l’horloge d’abord : sept styles aux aperçus réels, le style enregistré sélectionné', () => {
     render(<TimerStyleSettings initial={saved} />)
     expect(tab(/Horloge pasteur/)).toHaveAttribute('aria-selected', 'true')
-    expect(within(section()).getAllByRole('tab')).toHaveLength(3)
+    expect(within(section()).getAllByRole('tab')).toHaveLength(2)
     const tiles = within(group('Style de l’horloge')).getAllByRole('radio')
     expect(tiles.map((tile) => tile.querySelector('.refstyle-tile-name')?.textContent)).toEqual(['Panneau', 'Capsule', 'Minimal', 'Contour', 'Segments', 'Néon', 'Classique'])
     expect(within(group('Style de l’horloge')).getByRole('radio', { name: /Contour/ })).toHaveAttribute('aria-checked', 'true')
@@ -162,7 +162,12 @@ describe('Paramètres › Horloge et minuteurs', () => {
     expect((section().querySelector('.tstyle-preview .td') as HTMLElement).style.getPropertyValue('--td-custom-color')).toBe('#a000c8')
   })
 
-  it('règle le compte à rebours projeté : quatre styles, taille et libellé', async () => {
+  it('ne propose pas le compte à rebours projeté tant qu’aucune action ne le projette', () => {
+    render(<TimerStyleSettings initial={saved} />)
+    expect(screen.getAllByRole('tab').map((entry) => entry.textContent?.trim())).toEqual(['Horloge pasteur', 'Minuteur pasteur'])
+  })
+
+  it.skip('règle le compte à rebours projeté : quatre styles, taille et libellé (onglet masqué, cf. TimerStyleSettings)', async () => {
     render(<TimerStyleSettings initial={saved} />)
     fireEvent.click(tab(/Compte à rebours projeté/))
     const tiles = within(group('Style du compte à rebours')).getAllByRole('radio')
@@ -198,7 +203,7 @@ describe('Paramètres › Horloge et minuteurs', () => {
     expect(tab(/Minuteur pasteur/)).toHaveAttribute('aria-selected', 'true')
     expect(tab(/Minuteur pasteur/)).toHaveFocus()
     fireEvent.keyDown(document.activeElement as Element, { key: 'End' })
-    expect(tab(/Compte à rebours projeté/)).toHaveFocus()
+    expect(tab(/Minuteur pasteur/)).toHaveFocus()
     fireEvent.keyDown(document.activeElement as Element, { key: 'Home' })
     expect(tab(/Horloge pasteur/)).toHaveAttribute('aria-selected', 'true')
     const panneau = within(group('Style de l’horloge')).getByRole('radio', { name: /Panneau/ })
