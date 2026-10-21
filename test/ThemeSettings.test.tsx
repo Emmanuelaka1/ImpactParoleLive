@@ -259,6 +259,7 @@ describe('Paramètres › Thèmes : éditeur', () => {
 
     fireEvent.change(hex, { target: { value: '#AbC' } })
     expect(picker).toHaveValue('#aabbcc')
+    expect(hex).toHaveValue('#AbC')
     fireEvent.change(picker, { target: { value: '#123456' } })
     expect(hex).toHaveValue('#123456')
     const consolePreview = screen.getByRole('img', { name: 'Aperçu en direct — Console' })
@@ -293,7 +294,26 @@ describe('Paramètres › Thèmes : éditeur', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Annuler les modifications' }))
     expect(hex).toHaveValue(THEMES['Océan']['--accent'])
     expect(projection.style.getPropertyValue('--p-align')).toBe('center')
-    expect(screen.getByRole('button', { name: 'Annuler les modifications' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Annuler les modifications' })).toHaveAttribute('aria-disabled', 'true')
+  })
+
+  it('laisse taper un code à six chiffres caractère par caractère, sans réécrire « #abc » en cours de frappe', async () => {
+    renderScreen()
+    fireEvent.click(await screen.findByRole('button', { name: 'Dupliquer Océan' }))
+    await screen.findByRole('heading', { name: 'Nouveau thème' })
+    const picker = screen.getByLabelText('Accent', { exact: true })
+    const hex = screen.getByRole('textbox', { name: 'Accent — code hexadécimal' })
+    for (const typed of ['#', '#a', '#ab', '#abc']) fireEvent.change(hex, { target: { value: typed } })
+    // « #abc » est déjà une couleur valide : appliquée à l'aperçu, mais la saisie n'est pas réécrite.
+    expect(picker).toHaveValue('#aabbcc')
+    expect(hex).toHaveValue('#abc')
+    for (const typed of ['#abcd', '#abcde', '#abcdef']) fireEvent.change(hex, { target: { value: typed } })
+    expect(hex).toHaveValue('#abcdef')
+    expect(picker).toHaveValue('#abcdef')
+    // En quittant le champ, une forme courte est écrite en entier.
+    fireEvent.change(hex, { target: { value: '#fed' } })
+    fireEvent.blur(hex)
+    expect(hex).toHaveValue('#ffeedd')
   })
 
   it('audite les contrastes en direct et les corrige', async () => {
@@ -308,8 +328,12 @@ describe('Paramètres › Thèmes : éditeur', () => {
     expect(within(audit).getByText(/^Texte secondaire sur fond : \d(,\d)?:1, 4,5:1 attendu$/)).toBeInTheDocument()
     expect(within(audit).getByText(/^Texte secondaire sur panneau : \d(,\d)?:1, 4,5:1 attendu$/)).toBeInTheDocument()
     expect(within(audit).getByText('Encre sur accent : 1:1, 4,5:1 attendu')).toBeInTheDocument()
-    fireEvent.click(within(audit).getByRole('button', { name: 'Corriger les contrastes' }))
+    const fix = within(audit).getByRole('button', { name: 'Corriger les contrastes' })
+    fix.focus()
+    fireEvent.click(fix)
     expect(within(audit).getByText('Tous les textes sont lisibles (WCAG AA).')).toBeInTheDocument()
+    // Le bouton a disparu avec les écarts : le focus clavier passe au titre du bilan, pas au document.
+    expect(within(audit).getByRole('heading', { name: 'Contrastes' })).toHaveFocus()
     expect(screen.getByRole('status')).toHaveTextContent('Contrastes corrigés')
     expect(screen.getByRole('textbox', { name: 'Texte secondaire — code hexadécimal' })).not.toHaveValue('#3a4a50')
   })
@@ -405,7 +429,7 @@ describe('Paramètres › Thèmes : éditeur', () => {
     mocks.save.mockRejectedValueOnce(new Error('Disque plein'))
     fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Le thème n’a pas pu être enregistré : Disque plein')
-    expect(screen.getByRole('button', { name: 'Enregistrer' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Enregistrer' })).toHaveAttribute('aria-disabled', 'false')
     mocks.save.mockRejectedValueOnce(new Error('Base verrouillée'))
     fireEvent.click(screen.getByRole('button', { name: 'Supprimer' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Le thème n’a pas pu être supprimé : Base verrouillée')
@@ -438,14 +462,102 @@ describe('Paramètres › Thèmes : éditeur', () => {
     mocks.save.mockImplementationOnce((patch: Partial<AppSettingsView>) => new Promise<AppSettingsView>((done) => {
       resolve = (value) => done({ ...value, ...patch })
     }))
-    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }))
-    expect(screen.getByRole('button', { name: 'Enregistrer' })).toBeDisabled()
+    const save = screen.getByRole('button', { name: 'Enregistrer' })
+    save.focus()
+    fireEvent.click(save)
+    // Indisponible sans être disabled : le bouton activé au clavier garde le focus.
+    expect(save).toHaveAttribute('aria-disabled', 'true')
+    expect(save).toBeEnabled()
+    expect(save).toHaveFocus()
     expect(screen.getByRole('status')).toHaveTextContent('Enregistrement du thème…')
+    // Pendant l'enregistrement, un nouveau clic et le retour à la galerie sont sans effet.
+    fireEvent.click(save)
+    fireEvent.click(screen.getByRole('button', { name: 'Retour aux thèmes' }))
+    expect(mocks.save).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('heading', { name: 'Modifier « Premier »' })).toBeInTheDocument()
     const hex = screen.getByRole('textbox', { name: 'Texte — code hexadécimal' })
     fireEvent.change(hex, { target: { value: '#fafafa' } })
     await act(async () => { resolve(current) })
     expect(hex).toHaveValue('#fafafa')
     expect(screen.getByText('Modifications non enregistrées')).toBeInTheDocument()
+  })
+})
+
+describe('Paramètres › Thèmes : courses', () => {
+  it('n’envoie qu’un enregistrement pour deux clics traités avant le rendu suivant', async () => {
+    renderScreen()
+    fireEvent.click(await screen.findByRole('button', { name: 'Dupliquer Océan' }))
+    await screen.findByRole('heading', { name: 'Nouveau thème' })
+    const save = screen.getByRole('button', { name: 'Enregistrer' })
+    await act(async () => {
+      save.click()
+      save.click()
+    })
+    expect(mocks.save).toHaveBeenCalledTimes(1)
+    expect(mocks.save.mock.calls[0][0].customThemes).toHaveLength(1)
+  })
+
+  it('relaie un enregistrement et applique le thème même si Paramètres est quitté pendant l’enregistrement', async () => {
+    const a = mine('a1', 'Premier')
+    setup({ customThemes: [a] })
+    setCustomThemes([a])
+    const onThemeChange = vi.fn()
+    const view = renderScreen({ onThemeChange })
+    fireEvent.click(await screen.findByRole('button', { name: 'Dupliquer Océan' }))
+    await screen.findByRole('heading', { name: 'Nouveau thème' })
+    let resolve!: () => void
+    mocks.save.mockImplementationOnce((patch: Partial<AppSettingsView>) => new Promise<AppSettingsView>((done) => {
+      resolve = () => { current = { ...current, ...patch }; done(current) }
+    }))
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer et appliquer' }))
+    const sent = mocks.save.mock.calls[0][0] as Partial<AppSettingsView>
+    const created = sent.customThemes?.[1] as CustomTheme
+    // L'opérateur change d'onglet avant la réponse du main.
+    view.unmount()
+    await act(async () => { resolve() })
+    // La régie connaît la nouvelle liste et applique le thème enregistré comme actif.
+    expect(getCustomThemes().map((theme) => theme.id)).toEqual(['a1', created.id])
+    expect(onThemeChange).toHaveBeenCalledWith(`custom:${created.id}`)
+  })
+
+  it('relaie une suppression même si Paramètres est quitté pendant la suppression : rien ne ressuscite', async () => {
+    const a = mine('a1', 'Premier')
+    const b = mine('b2', 'Second')
+    setup({ theme: 'custom:b2', customThemes: [a, b] })
+    setCustomThemes([a, b])
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const onThemeChange = vi.fn()
+    const view = renderScreen({ onThemeChange, activeTheme: 'custom:b2' })
+    fireEvent.click(await screen.findByRole('button', { name: 'Modifier Second' }))
+    await screen.findByRole('heading', { name: 'Modifier « Second »' })
+    let resolve!: () => void
+    mocks.save.mockImplementationOnce((patch: Partial<AppSettingsView>) => new Promise<AppSettingsView>((done) => {
+      resolve = () => { current = { ...current, ...patch, theme: 'Studio' }; done(current) }
+    }))
+    fireEvent.click(screen.getByRole('button', { name: 'Supprimer' }))
+    view.unmount()
+    await act(async () => { resolve() })
+    expect(getCustomThemes()).toEqual([a])
+    expect(onThemeChange).toHaveBeenCalledWith('Studio')
+  })
+
+  it('n’écrase pas un brouillon ouvert pendant une génération lente', async () => {
+    let finish!: (value: unknown) => void
+    mocks.themeFromBackground.mockImplementationOnce(() => new Promise((done) => { finish = done }))
+    renderScreen()
+    fireEvent.click(await screen.findByRole('button', { name: 'Créer depuis mon fond le plus utilisé' }))
+    expect(screen.getByRole('status')).toHaveTextContent('Analyse des couleurs du fond…')
+    // Pendant l'analyse, l'opérateur duplique un modèle et commence à le modifier.
+    fireEvent.click(screen.getByRole('button', { name: 'Dupliquer Océan' }))
+    const name = await screen.findByRole('textbox', { name: 'Nom' })
+    fireEvent.change(name, { target: { value: 'Océan du soir' } })
+    await act(async () => { finish({ palette: { colors: [], dominant: '#000000', vivid: '#000000', luminance: 0, busyness: 0 }, vars: generatedVars }) })
+    expect(screen.getByRole('textbox', { name: 'Nom' })).toHaveValue('Océan du soir')
+    expect(screen.getByRole('combobox', { name: 'Thème de base' })).toHaveValue('Océan')
+    // Revenu à la galerie, la création est de nouveau possible.
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Retour aux thèmes' }))
+    expect(screen.getByRole('button', { name: 'Créer depuis mon fond le plus utilisé' })).toHaveAttribute('aria-disabled', 'false')
   })
 })
 

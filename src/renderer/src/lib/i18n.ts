@@ -935,7 +935,7 @@ export const DICT: Record<string, { fr: string; en: string }> = {
   'themes.issueInvalid': { fr: '{token} sur {against} : couleur non valide', en: '{token} on {against}: invalid colour' },
   'themes.issueStandalone': { fr: '{token} : {ratio}:1, {min}:1 attendu', en: '{token}: {ratio}:1, {min}:1 expected' },
   'themes.issueStandaloneInvalid': { fr: '{token} : couleur non valide', en: '{token}: invalid colour' },
-  'themes.issue.badgeInk': { fr: 'Encre du badge de version', en: 'Version badge ink' },
+  'themes.issue.badgeInk': { fr: 'Badge de version sous son texte', en: 'Version badge under its text' },
   'themes.on.bg': { fr: 'fond', en: 'background' },
   'themes.on.bg2': { fr: 'panneau', en: 'panel' },
   'themes.on.bg3': { fr: 'surface en relief', en: 'raised surface' },

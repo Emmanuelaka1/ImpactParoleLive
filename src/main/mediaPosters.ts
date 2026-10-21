@@ -74,8 +74,11 @@ const MAX_POSTER_BYTES = 2_000_000
 export function posterDataUrl(path: string | null | undefined): string | null {
   if (!path) return null
   try {
+    // Taille contrôlée avant la lecture : un fichier démesuré n'est jamais chargé en mémoire.
+    const { size } = statSync(path)
+    if (size < 24 || size > MAX_POSTER_BYTES) return null
     const png = readFileSync(path)
-    if (png.length < 24 || png.length > MAX_POSTER_BYTES || !png.subarray(0, 8).equals(PNG_SIGNATURE)) return null
+    if (png.length > MAX_POSTER_BYTES || !png.subarray(0, 8).equals(PNG_SIGNATURE)) return null
     return `data:image/png;base64,${png.toString('base64')}`
   } catch {
     return null

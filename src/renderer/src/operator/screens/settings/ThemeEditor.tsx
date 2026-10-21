@@ -22,8 +22,15 @@ function ColorField({ token, value, onChange, t }: { token: string; value: strin
   const id = useId()
   const label = t(themeTokenLabelKey(token))
   const [text, setText] = useState(value)
-  // Valeur changée ailleurs (sélecteur, base, correction des contrastes) : le champ la reprend.
-  useEffect(() => { setText(value) }, [value])
+  // Valeur changée ailleurs (sélecteur, base, correction des contrastes) : le champ la reprend. Une
+  // saisie qui désigne déjà cette couleur reste telle quelle : « #abc » (= #aabbcc) n'est pas réécrit
+  // pendant la frappe, sans quoi « #abcdef » ne pourrait plus être tapé (7 caractères au plus).
+  useEffect(() => {
+    setText((current) => {
+      const typed = normalizeHex(current)
+      return typed != null && typed === normalizeHex(value) ? current : value
+    })
+  }, [value])
   const invalid = normalizeHex(text) == null
   return (
     <div className="theme-color-field">
@@ -45,7 +52,7 @@ function ColorField({ token, value, onChange, t }: { token: string; value: strin
             const hex = normalizeHex(event.target.value)
             if (hex) onChange(hex)
           }}
-          onBlur={() => { if (invalid) setText(value) }}
+          onBlur={() => setText(value)}
         />
       </div>
       {invalid && <span className="theme-field-error" id={`${id}-error`}>{t('themes.hexInvalid')}</span>}
@@ -83,6 +90,8 @@ export default function ThemeEditor({
   const [isNew, setIsNew] = useState(initiallyNew)
   const [nameTouched, setNameTouched] = useState(false)
   const [busy, setBusy] = useState<'save' | 'apply' | 'delete' | null>(null)
+  // Garde synchrone : deux clics traités avant le rendu suivant n'envoient qu'un enregistrement.
+  const busyRef = useRef(false)
   const [status, setStatus] = useState('')
   const [error, setError] = useState('')
   const mounted = useRef(true)
@@ -91,6 +100,7 @@ export default function ThemeEditor({
   const rootRef = useRef<HTMLElement>(null)
   const headingRef = useRef<HTMLHeadingElement>(null)
   const nameRef = useRef<HTMLInputElement>(null)
+  const contrastHeadingRef = useRef<HTMLHeadingElement>(null)
 
   useEffect(() => {
     mounted.current = true
@@ -138,9 +148,12 @@ export default function ThemeEditor({
     setDraft((theme) => ({ ...theme, vars: themeOverrides(repairThemeContrast(customThemeVars(theme)), themeBase(theme.base)) }))
     setError('')
     setStatus(t('themes.contrastFixed'))
+    // Le bouton disparaît avec les écarts : le focus clavier passe au titre du bilan.
+    contrastHeadingRef.current?.focus()
   }
 
   const revert = (): void => {
+    if (busyRef.current || !dirty) return
     setDraft(baseline)
     setNameTouched(false)
     setError('')
@@ -148,12 +161,13 @@ export default function ThemeEditor({
   }
 
   const close = (): void => {
+    if (busyRef.current) return
     if ((dirty || isNew) && !window.confirm(t('themes.discardConfirm'))) return
     onClose()
   }
 
   const commit = async (apply: boolean): Promise<void> => {
-    if (busy) return
+    if (busyRef.current) return
     if (nameError) {
       setNameTouched(true)
       nameRef.current?.focus()
@@ -166,11 +180,15 @@ export default function ThemeEditor({
     const submitted = draft
     const theme: CustomTheme = { ...submitted, name: trimmedName.slice(0, THEME_NAME_MAX) }
     const list = upsertTheme(themes, theme)
+    busyRef.current = true
     setBusy(apply ? 'apply' : 'save')
     setError('')
     setStatus(t('themes.saving'))
     try {
       const next = await api.settings.save(apply ? { customThemes: list, theme: customThemeRef(theme.id) } : { customThemes: list })
+      // La liste enregistrée rejoint Paramètres et la régie même si l'écran a été quitté entre-temps :
+      // sinon le prochain enregistrement repartirait d'une liste périmée (thème perdu ou ressuscité).
+      onSaved(next)
       if (!mounted.current) return
       const saved = (next.customThemes ?? []).find((entry) => entry.id === theme.id) ?? theme
       setBaseline(saved)
@@ -178,33 +196,35 @@ export default function ThemeEditor({
       if (draftRef.current === submitted) setDraft(saved)
       setIsNew(false)
       setNameTouched(false)
-      onSaved(next)
       setStatus(t(apply ? 'themes.savedApplied' : 'themes.saved'))
     } catch (reason) {
       if (!mounted.current) return
       setStatus('')
       setError(t('themes.saveError', { message: errorMessage(reason) }))
     } finally {
+      busyRef.current = false
       if (mounted.current) setBusy(null)
     }
   }
 
   const remove = async (): Promise<void> => {
-    if (busy) return
+    if (busyRef.current) return
     const name = baseline.name.trim() || t('app.untitledTheme')
     if (!window.confirm(t('themes.deleteConfirm', { name }))) return
+    busyRef.current = true
     setBusy('delete')
     setError('')
     setStatus(t('themes.deleting'))
     try {
       const next = await api.settings.save({ customThemes: themes.filter((entry) => entry.id !== draft.id) })
-      if (!mounted.current) return
+      // Relayé même si l'écran a été quitté entre-temps (liste à jour, retour éventuel à Studio).
       // Thème actif supprimé : le main repasse au thème par défaut, la réponse fait foi.
       const notice = activeTheme === ref && next.theme !== ref
         ? t('themes.deletedFallback', { name, active: labelOf(next.theme, next.customThemes ?? []) })
         : t('themes.deleted', { name })
       onDeleted(next, notice)
     } catch (reason) {
+      busyRef.current = false
       if (!mounted.current) return
       setStatus('')
       setError(t('themes.deleteError', { message: errorMessage(reason) }))
@@ -221,7 +241,7 @@ export default function ThemeEditor({
   return (
     <section className="theme-editor" ref={rootRef} aria-labelledby={`${ids}-title`} aria-busy={busy != null}>
       <header className="theme-editor-head">
-        <button type="button" className="btn mini" onClick={close}><i className="ti ti-arrow-left" aria-hidden="true" /> {t('themes.back')}</button>
+        <button type="button" className="btn mini" aria-disabled={busy != null} onClick={close}><i className="ti ti-arrow-left" aria-hidden="true" /> {t('themes.back')}</button>
         <h3 id={`${ids}-title`} ref={headingRef} tabIndex={-1}>
           {isNew ? t('themes.editorNew') : t('themes.editorEdit', { name: baseline.name.trim() || t('app.untitledTheme') })}
         </h3>
@@ -359,7 +379,7 @@ export default function ThemeEditor({
           </div>
           <ThemeLivePreview vars={vars} background={background} scrim={scrim} t={t} />
           <section className={`theme-contrast${issues.length ? ' has-issues' : ''}`} aria-labelledby={`${ids}-contrast`}>
-            <h4 id={`${ids}-contrast`}><i className="ti ti-contrast-2" aria-hidden="true" /> {t('themes.contrast')}</h4>
+            <h4 id={`${ids}-contrast`} ref={contrastHeadingRef} tabIndex={-1}><i className="ti ti-contrast-2" aria-hidden="true" /> {t('themes.contrast')}</h4>
             {issues.length === 0
               ? <p className="theme-contrast-ok"><i className="ti ti-circle-check" aria-hidden="true" /> {t('themes.contrastOk')}</p>
               : (
@@ -375,18 +395,19 @@ export default function ThemeEditor({
         </aside>
       </div>
 
+      {/* aria-disabled plutôt que disabled : le bouton activé au clavier garde le focus pendant l'enregistrement. */}
       <footer className="theme-editor-actions">
-        <button type="button" className="btn primary" disabled={busy != null} aria-busy={busy === 'save'} onClick={() => void commit(false)}>
+        <button type="button" className="btn primary" aria-disabled={busy != null} aria-busy={busy === 'save'} onClick={() => void commit(false)}>
           <i className="ti ti-device-floppy" aria-hidden="true" /> {t('themes.save')}
         </button>
-        <button type="button" className="btn" disabled={busy != null} aria-busy={busy === 'apply'} onClick={() => void commit(true)}>
+        <button type="button" className="btn" aria-disabled={busy != null} aria-busy={busy === 'apply'} onClick={() => void commit(true)}>
           <i className="ti ti-palette" aria-hidden="true" /> {t('themes.saveApply')}
         </button>
-        <button type="button" className="btn" disabled={busy != null || !dirty} onClick={revert}>
+        <button type="button" className="btn" aria-disabled={busy != null || !dirty} onClick={revert}>
           <i className="ti ti-arrow-back-up" aria-hidden="true" /> {t('themes.revert')}
         </button>
         {!isNew && (
-          <button type="button" className="btn danger theme-delete" disabled={busy != null} aria-busy={busy === 'delete'} onClick={() => void remove()}>
+          <button type="button" className="btn danger theme-delete" aria-disabled={busy != null} aria-busy={busy === 'delete'} onClick={() => void remove()}>
             <i className="ti ti-trash" aria-hidden="true" /> {t('themes.delete')}
           </button>
         )}

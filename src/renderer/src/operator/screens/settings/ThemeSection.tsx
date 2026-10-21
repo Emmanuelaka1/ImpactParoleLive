@@ -7,7 +7,7 @@ import { themeFromBackground, type ThemeMode } from '@/lib/themeBuilder'
 import {
   customThemeVars, duplicateThemeDraft, generatedThemeDraft, MAX_CUSTOM_THEMES, mediaDisplayTitle, newThemeId, uniqueThemeName
 } from '@/lib/themeEditor'
-import { DEFAULT_SCRIM } from '@/lib/backgrounds'
+import { defaultBackgroundId, defaultBackgroundScrim } from '@/lib/backgrounds'
 import ThemeEditor from './ThemeEditor'
 import { ThemeSwatch } from './ThemePreviews'
 import './themes.css'
@@ -50,6 +50,9 @@ export default function ThemeSection({ settings, activeTheme, backgrounds, onApp
   const [generating, setGenerating] = useState(false)
   const [focusIndex, setFocusIndex] = useState<number | null>(null)
   const mounted = useRef(true)
+  // Génération en cours : son résultat n'ouvre l'éditeur que si aucun autre brouillon (dupliquer,
+  // modifier) ne s'est ouvert entre-temps — il remplacerait sinon, sans confirmation, celui en cours.
+  const generation = useRef(0)
   const sectionRef = useRef<HTMLDivElement>(null)
   const generateRef = useRef<HTMLButtonElement>(null)
   // Carte à refocaliser à la fermeture de l'éditeur ('' : bouton de création ; null : rien à faire).
@@ -91,6 +94,7 @@ export default function ThemeSection({ settings, activeTheme, backgrounds, onApp
   const pickable = useMemo(() => backgrounds.filter(hasColorSource), [backgrounds])
 
   const openEditor = (draft: CustomTheme, isNew: boolean): void => {
+    generation.current++
     setNotice(null)
     setPickerOpen(false)
     setEditor({ draft, isNew })
@@ -104,11 +108,13 @@ export default function ThemeSection({ settings, activeTheme, backgrounds, onApp
 
   const generate = async (): Promise<void> => {
     if (!source || generating || limitReached()) return
+    const run = ++generation.current
     setGenerating(true)
     setNotice(null)
     const generated = await themeFromBackground(source, { mode }).catch(() => null)
     if (!mounted.current) return
     setGenerating(false)
+    if (run !== generation.current) return
     if (!generated) {
       setNotice({ kind: 'alert', text: t(source.type === 'video' ? 'themes.videoNoPoster' : 'themes.generateError') })
       return
@@ -206,8 +212,6 @@ export default function ThemeSection({ settings, activeTheme, backgrounds, onApp
     )
   }
 
-  const defaultBackgroundId = settings.defaultProjectionBackgroundId ?? null
-
   return (
     <div className="theme-settings" ref={sectionRef}>
       {notice && (
@@ -223,8 +227,8 @@ export default function ThemeSection({ settings, activeTheme, backgrounds, onApp
           themes={themes}
           activeTheme={activeTheme}
           backgrounds={backgrounds}
-          defaultBackgroundId={defaultBackgroundId}
-          scrim={settings.defaultProjectionScrim ?? DEFAULT_SCRIM}
+          defaultBackgroundId={defaultBackgroundId(settings, 'projection')}
+          scrim={defaultBackgroundScrim(settings, 'projection')}
           labelOf={labelOf}
           onSaved={onThemesSaved}
           onDeleted={(next, text) => {
@@ -271,7 +275,7 @@ export default function ThemeSection({ settings, activeTheme, backgrounds, onApp
                 </div>
               </fieldset>
               <div className="theme-create-actions">
-                <button ref={generateRef} type="button" className="btn primary" disabled={!source || generating} aria-busy={generating} onClick={() => void generate()}>
+                <button ref={generateRef} type="button" className="btn primary" disabled={!source} aria-disabled={generating} aria-busy={generating} onClick={() => void generate()}>
                   <i className={`ti ${generating ? 'ti-loader-2' : 'ti-wand'}`} aria-hidden="true" /> {t(chosen ? 'themes.createFromChosen' : 'themes.createFromMostUsed')}
                 </button>
                 <button type="button" className="btn" aria-expanded={pickerOpen} aria-controls={`${ids}-picker`} onClick={() => setPickerOpen((open) => !open)}>

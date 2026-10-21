@@ -13,6 +13,9 @@
 .theme-notice { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--accent2); font-size: var(--fs-sm); line-height: 1.45; }
 .theme-notice.danger { color: var(--danger); }
 .theme-notice .ti-loader-2 { animation: theme-spin 1s linear infinite; }
+/* Indisponible le temps d'un enregistrement ou d'une génération : aria-disabled (le bouton garde le
+   focus clavier, contrairement à disabled), même aspect que .btn:disabled, sans effet de survol. */
+.theme-settings .btn[aria-disabled="true"] { opacity: .42; filter: grayscale(.35); pointer-events: none; }
 @keyframes theme-spin { to { transform: rotate(360deg); } }
 
 /* --- Création depuis un fond --- */
@@ -217,6 +220,8 @@
 .theme-contrast { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg2); }
 .theme-contrast.has-issues { border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); }
 .theme-contrast h4 > i { color: var(--accent2); }
+.theme-contrast h4:focus { outline: none; }
+.theme-contrast h4:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; border-radius: 4px; }
 .theme-contrast.has-issues h4 > i { color: var(--warn); }
 .theme-contrast p { margin: 0; font-size: var(--fs-xs); line-height: 1.45; }
 .theme-contrast-ok { display: flex; align-items: center; gap: 6px; color: var(--accent2); }
