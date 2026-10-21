@@ -50,7 +50,7 @@
     "@vitejs/plugin-react": "^4.3.4",
     "@vitest/coverage-v8": "^2.1.9",
     "7zip-bin": "^5.2.0",
-    "electron": "^41.0.0",
+    "electron": "^41.10.7",
     "electron-builder": "^25.1.8",
     "electron-vite": "^2.3.0",
     "jsdom": "^29.1.1",
