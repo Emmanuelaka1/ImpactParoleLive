@@ -460,6 +460,31 @@ export interface AppSettingsView {
   defaultReturnHomeBackgroundId?: number | null
   defaultReturnHomeScrim?: number
   verseLineBreak: boolean
+  /** Thèmes créés par l'utilisateur ; `theme` les désigne par `custom:<id>`. */
+  customThemes?: CustomTheme[]
+}
+
+/** Jeu de variables CSS d'un thème (`--bg`, `--accent`, `--p-color`…), appliqué sur :root. */
+export type ThemeVars = Record<string, string>
+
+/** Thème créé par l'utilisateur (éditeur ou généré depuis un fond), enregistré dans les réglages. */
+export interface CustomTheme {
+  /** Identifiant stable ; `AppSettingsView.theme` vaut `custom:<id>` quand ce thème est actif. */
+  id: string
+  /** Nom affiché (unique parmi les thèmes de l'utilisateur). */
+  name: string
+  /** Thème intégré de départ : les variables absentes de `vars` en sont reprises. */
+  base: string
+  /** Variables surchargées : sous-ensemble des clés des thèmes intégrés. */
+  vars: ThemeVars
+  /** Fond d'origine quand le thème a été généré depuis une image de la médiathèque. */
+  source?: { mediaId: number; title: string }
+}
+
+/** Thème transmis aux sorties : référence (`Studio`, `custom:<id>`…) et variables déjà résolues par la régie. */
+export interface ThemePayload {
+  name: string
+  vars: ThemeVars
 }
 
 /** Décompteur affiché sur l'écran de retour pasteur (§4.3). text vide = masquer. */

@@ -2,6 +2,7 @@ import { ipcMain } from 'electron'
 import { getSettingsView, saveSettings } from '../db'
 import type { AppSettingsView } from '../../shared/types'
 import { anyNumber, boolean, finite, list, nullable, object, optional, text } from './validate'
+import { customThemes } from './themeValidation'
 
 const backgroundId = optional(nullable(finite()))
 /** Voile : saveSettings le borne entre 0 et 1 (une valeur non finie retombe sur la valeur par défaut). */
@@ -29,7 +30,8 @@ export const settingsPatch = object<Partial<AppSettingsView>>({
   defaultReturnScrim: scrim,
   defaultReturnHomeBackgroundId: backgroundId,
   defaultReturnHomeScrim: scrim,
-  verseLineBreak: optional(boolean)
+  verseLineBreak: optional(boolean),
+  customThemes: optional(customThemes)
 })
 
 export function registerSettingsIpc(): void {

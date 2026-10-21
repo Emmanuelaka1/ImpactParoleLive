@@ -4,7 +4,9 @@
  */
 import { readStored, writeStored } from './safeStorage'
 
-export type ThemeVars = Record<string, string>
+import type { ThemeVars } from '@shared/types'
+
+export type { ThemeVars }
 
 /**
  * Dernier thème appliqué sur ce poste, partagé par la régie et les sorties (même origine).
