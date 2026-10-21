@@ -76,7 +76,9 @@ test('parcours réel Electron : contenus, direct, IA locale, sorties et persista
     const actualUserData = await application.evaluate(({ app }) => app.getPath('userData'))
     expect(resolve(actualUserData)).toBe(resolve(appData))
     const missingMediaTitle = 'Média déplacé E2E'
-    const externalDb = new DatabaseSync(join(actualUserData, 'impactparolelive.db'))
+    // Premier lancement : le worker importe encore LSG et tient le verrou d'écriture le temps
+    // de cette version ; on l'attend, comme le fait la connexion du processus principal.
+    const externalDb = new DatabaseSync(join(actualUserData, 'impactparolelive.db'), { timeout: 15_000 })
     try {
       externalDb.prepare('INSERT INTO media_files (type, title, file_path) VALUES (?, ?, ?)')
         .run('image', missingMediaTitle, join(tempRoot, 'fichier-absent.png'))

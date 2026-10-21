@@ -3,6 +3,7 @@ import { subscribeLatest } from './subscribeLatest'
 import type {
   BibleVersion,
   BibleBook,
+  BibleImportStatus,
   VerseResult,
   VerseComparison,
   VideoControl,
@@ -83,7 +84,10 @@ const api = {
     chapterVerses: (versionId: number, bookId: number, chapter: number): Promise<VerseResult[]> =>
       ipcRenderer.invoke('bible:chapterVerses', versionId, bookId, chapter),
     compare: (query: string): Promise<VerseComparison[]> => ipcRenderer.invoke('bible:compare', query),
-    import: (): Promise<ActionResult> => ipcRenderer.invoke('bible:import')
+    import: (): Promise<ActionResult> => ipcRenderer.invoke('bible:import'),
+    // Préparation des Bibles embarquées (worker du premier lancement) : état courant, puis évolutions.
+    importStatus: (): Promise<BibleImportStatus> => ipcRenderer.invoke('bible:importStatus'),
+    onImportStatus: subscribe<BibleImportStatus>('bible:importStatus')
   },
   service: {
     current: (): Promise<CurrentService> => ipcRenderer.invoke('service:current')

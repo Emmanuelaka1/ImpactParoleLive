@@ -87,6 +87,12 @@ try {
   const details = await application.evaluate(({ app }) => ({ packaged: app.isPackaged, userData: app.getPath('userData'), version: app.getVersion() }))
   check(details.packaged && details.version === pkg.version && resolve(details.userData) === resolve(profile), 'Vrai exécutable packagé et profil isolé')
   report.packaged = details.packaged
+  // Premier lancement : la console s'ouvre pendant l'import, fait par un worker chargé depuis app.asar.
+  const importAtOpen = await operator.evaluate(() => window.api.bible.importStatus())
+  report.bibleImportAtOpen = importAtOpen
+  check(importAtOpen.state === 'running' && importAtOpen.total === bibles.length, 'Console ouverte pendant l’import des Bibles embarquées')
+  await expect.poll(() => operator.evaluate(async () => (await window.api.bible.importStatus()).state), { timeout: 300_000 }).toBe('done')
+  check(true, 'Import des Bibles terminé par le worker chargé depuis app.asar')
   const initial = await operator.evaluate(async () => {
     const versions = await window.api.bible.versions()
     const lsg = versions.find(item => item.code === 'LSG')

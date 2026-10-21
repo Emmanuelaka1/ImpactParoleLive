@@ -98,7 +98,19 @@ const fake = vi.hoisted(() => {
     showMessageBox: vi.fn(),
     showErrorBox: vi.fn()
   }
-  return { Emitter, FakeWindow, app, screen, handlers, ipcMain, dialog }
+  // Worker d'import des Bibles : on garde ses données et le nombre de fenêtres déjà ouvertes à sa création.
+  class FakeImportWorker extends Emitter {
+    windowsAtStart = FakeWindow.windows.length
+    terminate = vi.fn(async () => 1)
+    constructor(public data: { codes: string[]; stop: Int32Array }) { super() }
+  }
+  const importWorkers: FakeImportWorker[] = []
+  const createImportWorker = vi.fn((data: { codes: string[]; stop: Int32Array }) => {
+    const worker = new FakeImportWorker(data)
+    importWorkers.push(worker)
+    return worker
+  })
+  return { Emitter, FakeWindow, app, screen, handlers, ipcMain, dialog, importWorkers, createImportWorker }
 })
 
 vi.mock('electron', () => ({
@@ -117,6 +129,8 @@ vi.mock('node:sqlite', async () => {
   return createRequire(import.meta.url)('node:sqlite')
 })
 vi.mock('../src/main/db')
+// Le vrai module importe le worker via `?nodeWorker`, que seul electron-vite sait construire.
+vi.mock('../src/main/bibleImportWorkerFactory', () => ({ createBibleImportWorker: fake.createImportWorker }))
 vi.mock('../src/main/pollServer')
 vi.mock('../src/main/liveBroadcast')
 vi.mock('../src/main/imageStudio')
@@ -165,6 +179,7 @@ async function boot(settings: { projectionScreen?: string | null; returnScreen?:
   const db = await import('../src/main/db')
   vi.mocked(db.initDb).mockReturnValue({} as ReturnType<Db['initDb']>)
   vi.mocked(db.getSettingsView).mockReturnValue({ projectionScreen: null, returnScreen: null, ...settings } as AppSettingsView)
+  vi.mocked(db.bundledBibleImportPlan).mockReturnValue({ dbFile: 'profil/impactparolelive.db', biblesDir: 'bibles', codes: [] })
   setup?.(db)
   await import('../src/main/index')
   await flush()
@@ -182,6 +197,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   vi.stubEnv('ELECTRON_RENDERER_URL', '')
   fake.FakeWindow.windows = []
+  fake.importWorkers.length = 0
   fake.app.removeAllListeners()
   fake.screen.removeAllListeners()
   fake.handlers.clear()
@@ -492,5 +508,65 @@ describe('processus principal : sauvegarde et restauration', () => {
     expect(db.installStagedBackup).toHaveBeenCalled()
     expect(fake.app.relaunch).not.toHaveBeenCalled()
     expect(fake.app.exit).toHaveBeenCalledWith(0)
+  })
+})
+
+describe('processus principal : import des Bibles en tâche de fond', () => {
+  const withPendingBibles = (db: Db): void => {
+    vi.mocked(db.bundledBibleImportPlan).mockReturnValue({ dbFile: 'profil/impactparolelive.db', biblesDir: 'bibles', codes: ['LSG', 'KJV'] })
+  }
+
+  it('starts no worker when every bundled Bible is already loaded', async () => {
+    await boot()
+    expect(fake.createImportWorker).not.toHaveBeenCalled()
+    expect(invoke('bible:importStatus')).toEqual({ state: 'done', done: 0, total: 0, current: null, revision: 0 })
+  })
+
+  it('opens the console and its outputs before the import, then relays the progress to the console only', async () => {
+    await boot({ projectionScreen: '2' }, withPendingBibles)
+    expect(fake.createImportWorker).toHaveBeenCalledTimes(1)
+    const [worker] = fake.importWorkers
+    // Console et projection existent déjà quand le worker démarre : rien n'attend l'import.
+    expect(worker.windowsAtStart).toBe(2)
+    expect(worker.data).toMatchObject({ dbFile: 'profil/impactparolelive.db', biblesDir: 'bibles', codes: ['LSG', 'KJV'] })
+    expect(invoke('bible:importStatus')).toMatchObject({ state: 'running', done: 0, total: 2 })
+
+    const operator = only('index')
+    const projection = only('projection')
+    worker.emit('message', { type: 'version-start', code: 'LSG' })
+    expect(operator.webContents.send).toHaveBeenLastCalledWith('bible:importStatus', expect.objectContaining({ state: 'running', current: 'LSG' }))
+    worker.emit('message', { type: 'version-done', code: 'LSG', count: 31102 })
+    worker.emit('message', { type: 'version-done', code: 'KJV', count: 31102 })
+    worker.emit('message', { type: 'done' })
+    expect(operator.webContents.send).toHaveBeenLastCalledWith('bible:importStatus', expect.objectContaining({ state: 'done', done: 2 }))
+    expect(projection.webContents.send).not.toHaveBeenCalledWith('bible:importStatus', expect.anything())
+    expect(invoke('bible:importStatus')).toMatchObject({ state: 'done', done: 2, total: 2 })
+  })
+
+  it('stops the import, and waits for its connection to close, before copying and replacing the base', async () => {
+    const db = await boot({}, withPendingBibles)
+    const [worker] = fake.importWorkers
+    fake.dialog.showOpenDialog.mockResolvedValue({ canceled: false, filePaths: ['C:/Sauvegardes/culte.db'] })
+    vi.mocked(db.stageBackup).mockReturnValue('profil/impactparolelive.db.restauration')
+    fake.dialog.showMessageBox.mockResolvedValue({ response: 1, checkboxChecked: false })
+
+    const restoring = invoke('backup:restore') as Promise<unknown>
+    await vi.waitFor(() => expect(Atomics.load(worker.data.stop, 0)).toBe(1))
+    await flush()
+    expect(db.createSafetyBackup).not.toHaveBeenCalled()
+    expect(db.installStagedBackup).not.toHaveBeenCalled()
+
+    worker.emit('message', { type: 'stopped' })
+    worker.emit('exit', 0)
+    await restoring
+    expect(db.createSafetyBackup).toHaveBeenCalled()
+    expect(db.installStagedBackup).toHaveBeenCalledWith('profil/impactparolelive.db.restauration')
+    expect(worker.terminate).not.toHaveBeenCalled()
+  })
+
+  it('terminates the worker when the application quits', async () => {
+    await boot({}, withPendingBibles)
+    fake.app.emit('will-quit')
+    expect(fake.importWorkers[0].terminate).toHaveBeenCalledTimes(1)
   })
 })

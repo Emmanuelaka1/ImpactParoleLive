@@ -3,6 +3,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdir
 import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
 import { createRequire } from 'node:module'
+import { Worker } from 'node:worker_threads'
 import type { DatabaseSync } from 'node:sqlite'
 import { DEFAULT_BACKGROUND_ASSETS, DEFAULT_BACKGROUND_DEV_RESOURCE_DIR, defaultBackgroundSource } from '../src/shared/defaultBackgrounds'
 
@@ -19,23 +20,29 @@ vi.mock('node:sqlite', async () => {
 })
 
 import {
+  bundledBibleImportPlan,
   closeDb,
   compareVerses,
   createBackup,
   createSafetyBackup,
+  createSong,
   discardStagedBackup,
+  getDerouleDocument,
   getSettingsView,
   importBible,
   initDb,
   installStagedBackup,
   listBooks,
   listSongs,
+  saveDeroule,
   saveSettings,
+  saveSong,
   searchReference,
   searchVerses,
   stageBackup,
   validateBackup
 } from '../src/main/db'
+import { requestedBundledBibleCodes, runBibleImportWorker, type BibleImportWorkerMessage } from '../src/main/bibleImport'
 import { BUNDLED_BIBLE_CODES } from '../src/shared/bibleCatalog'
 const { DatabaseSync: NativeDatabase } = createRequire(import.meta.url)('node:sqlite') as typeof import('node:sqlite')
 
@@ -47,10 +54,17 @@ describe('database startup', () => {
     text: `Texte de test amour et foi numéro ${index + 1}`
   }))
 
+  /** Corps du worker d'import, sur sa propre connexion à la base ouverte par initDb (comme l'application). */
+  const runImport = (stop = new Int32Array(new SharedArrayBuffer(4))): BibleImportWorkerMessage[] => {
+    const posted: BibleImportWorkerMessage[] = []
+    runBibleImportWorker({ ...bundledBibleImportPlan(), stop }, (message) => posted.push(message))
+    return posted
+  }
   const reopen = (): DatabaseSync => {
     // A restore closes the connection itself.
     if (database?.isOpen) database.close()
     database = initDb()
+    runImport()
     return database
   }
   const livePath = (): string => join(paths.profile, 'impactparolelive.db')
@@ -96,6 +110,8 @@ describe('database startup', () => {
     first.prepare("INSERT INTO songs (title) VALUES ('Chant personnel conservé')").run()
     const second = reopen()
     expect(second.prepare('SELECT total_changes() AS count').get()).toEqual({ count: 0 })
+    // Plus rien à importer : le worker n'est même pas nécessaire au lancement suivant.
+    expect(bundledBibleImportPlan().codes).toEqual([])
     expect(second.prepare('SELECT * FROM image_tags ORDER BY id').all()).toEqual(firstTags)
     expect(second.prepare("SELECT COUNT(*) AS count FROM image_assets WHERE updated_at = '2020-01-01'").get()).toEqual({ count: DEFAULT_BACKGROUND_ASSETS.length })
     expect(second.prepare("SELECT title FROM songs WHERE title = 'Chant personnel conservé'").get()).toEqual({ title: 'Chant personnel conservé' })
@@ -159,7 +175,7 @@ describe('database startup', () => {
     }
   })
 
-  it('builds FTS once at first install from the final rows, including a repeated reference', () => {
+  it('indexes each version from its final rows, including a repeated reference, without rebuilding the whole index', () => {
     const sample = [
       { ...verses[0], text: 'remplacedpremiermot' },
       ...verses.slice(1),
@@ -172,53 +188,85 @@ describe('database startup', () => {
     expect(matching(first, 'remplacedpremiermot')).toBe(0)
     expect(matching(first, 'derniermotconserve')).toBe(1)
     expectHealthyIndex(first)
-    expect(exec.mock.calls.filter(([sql]) => sql.includes("VALUES ('rebuild')"))).toHaveLength(1)
+    // Une reconstruction relirait toutes les Bibles déjà importées à chaque version.
+    expect(exec.mock.calls.filter(([sql]) => sql.includes("VALUES ('rebuild')"))).toHaveLength(0)
     const second = reopen()
     expect(matching(second, 'derniermotconserve')).toBe(1)
     expectHealthyIndex(second)
-    expect(exec.mock.calls.filter(([sql]) => sql.includes("VALUES ('rebuild')"))).toHaveLength(1)
+  })
+
+  it('keeps the index exact when a user import repeats a reference or replaces a version', () => {
+    const db = reopen()
+    // INSERT OR REPLACE ne déclenche pas la suppression FTS de la ligne remplacée : l'ancienne
+    // indexation ligne à ligne laissait une entrée orpheline (index « malformed »).
+    importBible('KJV', [
+      { osis: 'JHN', chapter: 3, verse: 16, text: 'premiereversion' },
+      { osis: 'JHN', chapter: 3, verse: 17, text: 'versetvoisin' },
+      { osis: 'JHN', chapter: 3, verse: 16, text: 'secondeversion' }
+    ])
+    expect(matching(db, 'premiereversion')).toBe(0)
+    expect(matching(db, 'secondeversion')).toBe(1)
+    expectHealthyIndex(db)
+    importBible('KJV', [{ osis: 'JHN', chapter: 3, verse: 16, text: 'troisiemeversion' }])
+    expect(matching(db, 'secondeversion')).toBe(0)
+    expect(matching(db, 'versetvoisin')).toBe(0)
+    expect(matching(db, 'troisiemeversion')).toBe(1)
+    expect(matching(db, 'amour')).toBe(1000)
+    expectHealthyIndex(db)
   })
 
   it('rolls back a malformed version while committing and indexing the other bundled versions', () => {
-    vi.stubEnv('IMPACTPAROLELIVE_BUNDLED_BIBLES', 'LSG,S21,KJV,WEB,ASV')
+    vi.stubEnv('IMPACTPAROLELIVE_BUNDLED_BIBLES', 'LSG,S21,KJV,WEB,DRB,ASV')
     writeFileSync(join(paths.resources, 'bibles', 'S21.json'), JSON.stringify({ verses: [
       { osis: 'GEN', chapter: 1, verse: 1, text: 'insertionannulee' },
       { osis: 'GEN', chapter: 1, verse: 2, text: null }
     ] }))
     writeFileSync(join(paths.resources, 'bibles', 'KJV.json'), JSON.stringify({ verses }))
     writeFileSync(join(paths.resources, 'bibles', 'WEB.json'), '{ JSON invalide')
+    writeFileSync(join(paths.resources, 'bibles', 'DRB.json'), JSON.stringify({ versets: verses }))
     // ASV deliberately absent: missing resources keep their previous tolerance.
     const db = reopen()
     const counts = db.prepare(`SELECT ver.code, COUNT(v.id) AS count FROM bible_versions ver
       LEFT JOIN bible_verses v ON v.version_id = ver.id
-      WHERE ver.code IN ('LSG', 'S21', 'KJV', 'WEB', 'ASV') GROUP BY ver.code ORDER BY ver.code`).all()
+      WHERE ver.code IN ('LSG', 'S21', 'KJV', 'WEB', 'DRB', 'ASV') GROUP BY ver.code ORDER BY ver.code`).all()
     expect(counts).toEqual([
-      { code: 'ASV', count: 0 }, { code: 'KJV', count: 1000 }, { code: 'LSG', count: 1000 },
+      { code: 'ASV', count: 0 }, { code: 'DRB', count: 0 }, { code: 'KJV', count: 1000 }, { code: 'LSG', count: 1000 },
       { code: 'S21', count: 0 }, { code: 'WEB', count: 0 }
     ])
     expect(db.prepare("SELECT COUNT(*) AS count FROM bible_books WHERE version_id = (SELECT id FROM bible_versions WHERE code = 'S21')").get()).toEqual({ count: 0 })
     expect(matching(db, 'insertionannulee')).toBe(0)
     expect(matching(db, 'amour')).toBe(2000)
     expectHealthyIndex(db)
-    expect(console.error).toHaveBeenCalledTimes(2)
+    expect(console.error).toHaveBeenCalledTimes(3)
   })
 
-  it.each(['trigger restoration', 'index rebuild'])('restores the original rows and all FTS triggers after failure during %s', (stage) => {
+  it.each(['trigger restoration', 'version indexing'])('restores the version rows and all FTS triggers after failure during %s, and keeps the other versions', (stage) => {
     copyFileSync(resolve('db', 'seed_dev_verses.sql'), join(paths.resources, 'db', 'seed_dev_verses.sql'))
     vi.stubEnv('IMPACTPAROLELIVE_BUNDLED_BIBLES', 'LSG,KJV')
     writeFileSync(join(paths.resources, 'bibles', 'KJV.json'), JSON.stringify({ verses }))
-    const originalExec = NativeDatabase.prototype.exec
     let injected = false
-    vi.spyOn(NativeDatabase.prototype, 'exec').mockImplementation(function (this: DatabaseSync, sql: string) {
-      const target = stage === 'trigger restoration'
-        ? sql.startsWith('CREATE TRIGGER bible_verses_ad ')
-        : sql.includes("VALUES ('rebuild')")
-      if (!injected && target) { injected = true; throw new Error('Simulated first-import failure') }
-      return originalExec.call(this, sql)
-    })
+    const inject = (target: boolean): void => {
+      if (!injected && target) { injected = true; throw new Error('Simulated import failure') }
+    }
+    if (stage === 'trigger restoration') {
+      const originalExec = NativeDatabase.prototype.exec
+      vi.spyOn(NativeDatabase.prototype, 'exec').mockImplementation(function (this: DatabaseSync, sql: string) {
+        inject(sql.startsWith('CREATE TRIGGER bible_verses_ad '))
+        return originalExec.call(this, sql)
+      })
+    } else {
+      const originalPrepare = NativeDatabase.prototype.prepare
+      vi.spyOn(NativeDatabase.prototype, 'prepare').mockImplementation(function (this: DatabaseSync, sql: string) {
+        inject(sql.includes('INSERT INTO bible_verses_fts(rowid'))
+        return originalPrepare.call(this, sql)
+      })
+    }
     const db = reopen()
     expect(injected).toBe(true)
-    expect(db.prepare('SELECT COUNT(*) AS count FROM bible_verses').get()).toEqual({ count: 8 })
+    // LSG (première version) est annulée en entier, seed de développement compris ; KJV est importée.
+    expect(console.error).toHaveBeenCalledTimes(1)
+    expect(db.prepare(`SELECT ver.code, COUNT(v.id) AS count FROM bible_versions ver JOIN bible_verses v ON v.version_id = ver.id
+      GROUP BY ver.code ORDER BY ver.code`).all()).toEqual([{ code: 'KJV', count: 1000 }, { code: 'LSG', count: 8 }])
     expect(searchReference('Jean 3:16')[0]?.text).toContain('Car Dieu a tant aimé le monde')
     expect(db.prepare("SELECT name FROM sqlite_master WHERE type='trigger' AND name LIKE 'bible_verses_a%' ORDER BY name").all())
       .toEqual([{ name: 'bible_verses_ad' }, { name: 'bible_verses_ai' }, { name: 'bible_verses_au' }])
@@ -235,14 +283,107 @@ describe('database startup', () => {
     expect(matching(db, 'motapresmodification')).toBe(0)
     expectHealthyIndex(db)
 
-    // The next launch uses the ordinary import path and completes both versions.
+    // The next launch retries the interrupted version only.
+    expect(bundledBibleImportPlan().codes).toEqual(['LSG'])
     const next = reopen()
     expect(next.prepare('SELECT COUNT(*) AS count FROM bible_verses').get()).toEqual({ count: 2000 })
     expect(matching(next, 'amour')).toBe(2000)
     expectHealthyIndex(next)
   })
 
-  it('keeps a user import atomic with incremental indexing after the first installation', () => {
+  it('reports each version to the main process, whose open connection sees the imported verses', () => {
+    vi.stubEnv('IMPACTPAROLELIVE_BUNDLED_BIBLES', 'LSG,KJV')
+    writeFileSync(join(paths.resources, 'bibles', 'KJV.json'), JSON.stringify({ verses }))
+    const db = initDb()
+    database = db
+    expect(bundledBibleImportPlan()).toEqual({ dbFile: livePath(), biblesDir: join(paths.resources, 'bibles'), codes: ['LSG', 'KJV'] })
+    // La console est déjà utilisable : la base répond, simplement sans versets.
+    expect(searchReference('Jean 3:16')).toEqual([])
+    expect(runImport()).toEqual([
+      { type: 'version-start', code: 'LSG' }, { type: 'version-done', code: 'LSG', count: 1000 },
+      { type: 'version-start', code: 'KJV' }, { type: 'version-done', code: 'KJV', count: 1000 },
+      { type: 'done' }
+    ])
+    // Les écritures du worker sont visibles de la connexion principale, sans la rouvrir.
+    expect(searchReference('Jean 3:16')).toHaveLength(1)
+    expect(bundledBibleImportPlan().codes).toEqual([])
+
+    // Idempotent : relancé sur des versions déjà chargées, le worker ne réécrit rien.
+    const lastId = db.prepare('SELECT MAX(id) AS id FROM bible_verses').get()
+    const posted: BibleImportWorkerMessage[] = []
+    runBibleImportWorker({ dbFile: livePath(), biblesDir: join(paths.resources, 'bibles'), codes: ['LSG', 'KJV'], stop: new Int32Array(new SharedArrayBuffer(4)) }, (message) => posted.push(message))
+    expect(posted.filter((message) => message.type === 'version-done')).toEqual([
+      { type: 'version-done', code: 'LSG', count: null }, { type: 'version-done', code: 'KJV', count: null }
+    ])
+    expect(db.prepare('SELECT MAX(id) AS id FROM bible_verses').get()).toEqual(lastId)
+    expect(db.prepare('SELECT COUNT(*) AS count FROM bible_verses').get()).toEqual({ count: 2000 })
+  })
+
+  it('stops between two versions when asked, and the next launch resumes the missing one', () => {
+    vi.stubEnv('IMPACTPAROLELIVE_BUNDLED_BIBLES', 'LSG,KJV')
+    writeFileSync(join(paths.resources, 'bibles', 'KJV.json'), JSON.stringify({ verses }))
+    database = initDb()
+    const stop = new Int32Array(new SharedArrayBuffer(4))
+    const posted: BibleImportWorkerMessage[] = []
+    runBibleImportWorker({ ...bundledBibleImportPlan(), stop }, (message) => {
+      posted.push(message)
+      if (message.type === 'version-done') Atomics.store(stop, 0, 1)
+    })
+    expect(posted).toEqual([
+      { type: 'version-start', code: 'LSG' }, { type: 'version-done', code: 'LSG', count: 1000 }, { type: 'stopped' }
+    ])
+    expect(bundledBibleImportPlan().codes).toEqual(['KJV'])
+    expect(runImport()).toContainEqual({ type: 'version-done', code: 'KJV', count: 1000 })
+    expect(bundledBibleImportPlan().codes).toEqual([])
+  })
+
+  it('closes its own connection when the worker fails, so the file is not left locked', () => {
+    const foreign = join(root, 'sans-schema.db')
+    new NativeDatabase(foreign).close()
+    expect(() => runBibleImportWorker(
+      { dbFile: foreign, biblesDir: join(paths.resources, 'bibles'), codes: ['LSG'], stop: new Int32Array(new SharedArrayBuffer(4)) },
+      () => undefined
+    )).toThrow(/no such table/)
+    // Sous Windows, un fichier encore ouvert ne pourrait pas être supprimé.
+    rmSync(foreign)
+    expect(existsSync(foreign)).toBe(false)
+  })
+
+  it('makes main-thread transactions wait for the write lock of the import worker instead of failing at once', async () => {
+    database = initDb()
+    const song = createSong('Chant du culte')
+    // Autre thread, autre connexion : tient le verrou d'écriture 400 ms, comme une version en cours d'import.
+    const holder = new Worker(`
+      const { parentPort, workerData } = require('node:worker_threads')
+      const { DatabaseSync } = require('node:sqlite')
+      const db = new DatabaseSync(workerData.file)
+      db.exec('BEGIN IMMEDIATE')
+      db.exec("INSERT INTO songs (title) VALUES ('Écrit par le worker')")
+      parentPort.postMessage('verrou pris')
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 400)
+      db.exec('COMMIT')
+      db.close()
+    `, { eval: true, workerData: { file: livePath() } })
+    const exited = new Promise((resolveExit) => holder.once('exit', resolveExit))
+    try {
+      await new Promise((resolveLock, reject) => { holder.once('message', resolveLock); holder.once('error', reject) })
+      // Une lecture ne fait pas la queue derrière l'écrivain : son insertion n'est pas encore visible.
+      // Le culte courant existe déjà : initDb l'a créé avant toute écriture concurrente.
+      const current = getDerouleDocument()
+      expect(current.title).toBe('Culte du dimanche')
+      expect(listSongs('ecrit par le worker')).toEqual([])
+      // Lecture puis écriture du déroulé : une transaction différée échouait aussitôt en
+      // « database is locked », même avec busy_timeout. Elle attend désormais le verrou.
+      saveDeroule([{ id: 1, order: 1, type: 'announcement', label: 'Accueil', payload: { kind: 'text', text: 'Bienvenue' } }], current.id)
+      expect(getDerouleDocument().items.map((item) => item.label)).toEqual(['Accueil'])
+      expect(saveSong({ ...song, title: 'Chant enregistré pendant l’import' }).title).toBe('Chant enregistré pendant l’import')
+      expect(listSongs('ecrit par le worker').map((item) => item.title)).toEqual(['Écrit par le worker'])
+    } finally {
+      await exited
+    }
+  })
+
+  it('keeps a user import atomic after the first installation', () => {
     const db = reopen()
     const before = db.prepare('SELECT * FROM bible_verses ORDER BY id').all()
     expect(() => importBible('LSG', [
@@ -393,5 +534,14 @@ describe('database startup', () => {
     expect(readdirSync(paths.profile).filter((name) => name.includes('restauration'))).toEqual([])
     expect(db.isOpen).toBe(true)
     expect(searchReference('Jean 3:16')).toHaveLength(1)
+  })
+})
+
+describe('bundled Bible selection', () => {
+  it('limits the import to the known codes listed in IMPACTPAROLELIVE_BUNDLED_BIBLES, otherwise all bundled versions', () => {
+    expect(requestedBundledBibleCodes('LSG, KJV,INCONNUE')).toEqual(['LSG', 'KJV'])
+    expect(requestedBundledBibleCodes('')).toEqual(BUNDLED_BIBLE_CODES)
+    expect(requestedBundledBibleCodes('INCONNUE')).toEqual(BUNDLED_BIBLE_CODES)
+    expect(requestedBundledBibleCodes(undefined)).toEqual(BUNDLED_BIBLE_CODES)
   })
 })

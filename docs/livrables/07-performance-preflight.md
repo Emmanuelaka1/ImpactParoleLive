@@ -100,6 +100,10 @@ rendu. Un wrapper temporaire observe les événements Electron et les durées IP
 sans changer le code applicatif ni ouvrir de port de débogage. Les sorties sont
 également contrôlées. Le premier import est relevé séparément ; `--fresh-profiles`
 permet en plus une première initialisation du candidat sur un autre profil neuf.
+Depuis l'import en tâche de fond, la console peut être prête avant les Bibles : le
+banc attend alors `bible.importStatus` (état `done`) avant le contrôle du corpus et
+relève à part l'instant où les Bibles sont prêtes (`biblesReadyMs`). Un build plus
+ancien, sans cette API, reste comparable.
 Le rang supérieur donne les p50/p95 sans élimination des valeurs lentes.
 
 Cette comparaison mesure des **processus neufs sur une base déjà initialisée**,
@@ -156,6 +160,63 @@ Relevé conservé du 2026-06-16 sur le poste de développement de cette session,
 | `projection_payload` | 0.138 ms | 0.410 ms |
 
 ## Limites connues
+
+### Premier lancement non bloquant — 21 octobre 2026
+
+L'import des Bibles embarquées ne retarde plus l'ouverture. `initDb()` ne fait plus
+que le schéma, le seed, les migrations, le catalogue et les fonds, puis la console et
+les sorties s'ouvrent. Les versions manquantes (au premier lancement : les 14) sont
+importées par un `worker_threads` (`src/main/bibleImportWorker.ts`) qui ouvre sa propre
+connexion `node:sqlite` (WAL, `busy_timeout` 30 s). Chaque version est une transaction
+`BEGIN IMMEDIATE` : déclencheurs FTS suspendus, insertion, puis index de la version
+construit d'un bloc à partir des lignes finales. Une version est importée en entière ou
+pas du tout ; une version déjà chargée est ignorée, une version interrompue est reprise au
+lancement suivant. L'écran Bible affiche « Préparation des Bibles… » avec la progression,
+et la recherche se relance d'elle-même à la fin.
+
+Rapports : `artifacts/startup/2026-10-21T05-32-14-904Z/` (référence) et
+`artifacts/startup/2026-10-21T05-20-20-348Z/`. Commande :
+`--baseline-bundle-dir=artifacts/startup-baseline/out --starts=5 --fresh-profiles`.
+La référence est le build de `865a488`. Poste Windows 11, i7-1165G7, 32 Go, Electron 41.10.7.
+D'autres compilations et suites de tests tournaient en parallèle sur le poste : les valeurs
+absolues sont bruitées, d'une campagne à l'autre, et ne valent que comme comparaison
+locale.
+
+| Mesure | Avant (import synchrone) | Après (worker) | Portée |
+|---|---:|---:|---|
+| Première ouverture : fenêtre opérateur créée | 34,27 s | 3,53 s | Profil neuf distinct par build, n=1 chacun. |
+| Première ouverture : console prête (UI-ready) | 38,01 s | 9,88 s | Même repère que les redémarrages. |
+| Première ouverture : 14 Bibles prêtes | avant la fenêtre | 26,49 s | `biblesReadyMs`, recherche de chaque version ensuite vérifiée. |
+| Processus neuf, base initialisée : p50 / p95 | 7,41 / 8,97 s | 7,67 / 8,16 s | n=5 par build, alternance AB/BA ; écart dans le bruit. |
+
+Seconde campagne, poste plus chargé : fenêtre à 53,03 s, console prête à 57,75 s avant ;
+fenêtre à 3,99 s, console prête à 11,83 s et Bibles prêtes à 33,73 s après. Import seul,
+hors interface (`ELECTRON_RUN_AS_NODE`, 14 versions, 434 437 versets) : l'ancienne
+transaction unique avec reconstruction de l'index prenait 20,2 s, dont 17,7 s de verrou
+d'écriture continu. L'import par version prend 17,5 s, avec au plus 1,46 s de verrou par
+version.
+
+Pendant l'import, les lectures du processus principal ne sont jamais bloquées (WAL). Une
+écriture attend au plus la fin de la version en cours. Les transactions d'écriture du
+processus principal (`txn()`, déroulé) commencent donc par `BEGIN IMMEDIATE` : une
+transaction différée qui lit puis écrit échouait aussitôt en `database is locked`, malgré
+`busy_timeout`. Le banc l'a révélé sur `deroule:document` avant la correction. Le culte
+courant est créé par `initDb()`, avant l'import. Une restauration de sauvegarde arrête
+d'abord le worker après la version en cours (15 s au plus, puis interruption), puis fait
+la copie de sécurité et le remplacement de la base.
+
+Le nouvel index par version corrige aussi l'ancien chemin incrémental, utilisé pour
+l'import d'une Bible par l'utilisateur et pour la reprise d'une version. Quand un
+fichier répétait une référence, `INSERT OR REPLACE` laissait dans l'index FTS une entrée
+sans ligne, et l'`integrity-check` signalait « malformed ».
+
+`npm run test:packaged` a été exécuté sur `dist/win-unpacked` (electron-builder `--dir`).
+Le worker se charge depuis `app.asar`, sans `asarUnpack`. Le corpus des 14 versions est
+complet et l'index FTS est cohérent.
+
+La console prête à environ 10 s au premier lancement comprend le chargement du renderer,
+comme les redémarrages, qui restent autour de 7 à 8 s. La cible stricte de 5 s n'est
+toujours pas atteinte : **BL-002 reste ouvert**.
 
 ### Correctif décompteur du 20 octobre 2026 — ACT-119
 

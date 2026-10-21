@@ -7,15 +7,29 @@ type ItemRow = { id: number; order: number; type: DerouleItem['type']; label: st
 
 /** Dépôt autonome pour tester migrations et transactions sans démarrer Electron. */
 export function createDerouleRepository(db: DatabaseSync, now: () => Date = () => new Date()) {
-  const transaction = <T>(action: () => T): T => {
-    db.exec('SAVEPOINT deroule_write')
+  /**
+   * Écriture hors transaction : BEGIN IMMEDIATE prend d'emblée le verrou d'écriture, en attendant
+   * au plus busy_timeout qu'une autre connexion (worker d'import des Bibles) libère le sien ; une
+   * transaction différée qui lit puis écrit échouerait aussitôt en SQLITE_BUSY. Une lecture
+   * (write = false) reste différée et ne fait jamais la queue derrière cet écrivain (WAL) ; son
+   * seul cas d'écriture, la création du culte courant, est fait par initDb avant l'import.
+   * Imbriquée, un SAVEPOINT suffit.
+   */
+  const transaction = <T>(action: () => T, write = true): T => {
+    const outer = !db.isTransaction
+    db.exec(!outer ? 'SAVEPOINT deroule_write' : write ? 'BEGIN IMMEDIATE' : 'BEGIN')
     try {
       const result = action()
-      db.exec('RELEASE deroule_write')
+      db.exec(outer ? 'COMMIT' : 'RELEASE deroule_write')
       return result
     } catch (error) {
-      db.exec('ROLLBACK TO deroule_write')
-      db.exec('RELEASE deroule_write')
+      if (!outer) {
+        db.exec('ROLLBACK TO deroule_write')
+        db.exec('RELEASE deroule_write')
+      } else if (db.isTransaction) {
+        // SQLite a pu annuler seul la transaction (FULL/IOERR/BUSY) : pas de second ROLLBACK.
+        db.exec('ROLLBACK')
+      }
       throw error
     }
   }
@@ -99,8 +113,8 @@ export function createDerouleRepository(db: DatabaseSync, now: () => Date = () =
   }
 
   return {
-    current: (): DerouleItem[] => transaction(() => itemsOf(activeId())),
-    document: (): DerouleDocument => transaction(() => document(activeId())),
+    current: (): DerouleItem[] => transaction(() => itemsOf(activeId()), false),
+    document: (): DerouleDocument => transaction(() => document(activeId()), false),
     currentService: (): CurrentService => {
       const row = service(activeId())
       return { title: row.title, date: displayDate(row.date) }
@@ -113,7 +127,7 @@ export function createDerouleRepository(db: DatabaseSync, now: () => Date = () =
         .map((row) => ({ ...row, date: displayDate(row.date) })),
       templates: (db.prepare('SELECT id, name, items_json FROM deroule_templates ORDER BY id DESC').all() as { id: number; name: string; items_json: string }[])
         .map((row) => ({ id: row.id, name: row.name, itemCount: (JSON.parse(row.items_json) as DerouleItem[]).length }))
-    })),
+    }), false),
     save: (items: DerouleItem[], serviceId?: number): void => {
       const validated = derouleItems(items)
       if (serviceId !== undefined) derouleId(serviceId)

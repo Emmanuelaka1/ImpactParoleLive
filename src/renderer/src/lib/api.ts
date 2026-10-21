@@ -352,7 +352,10 @@ function createBrowserMock(): Api {
         }
         return out
       },
-      import: async () => ({ ok: false, message: "Import de Bible disponible dans l'app Electron (fichier OSIS/Zefania/JSON)." })
+      import: async () => ({ ok: false, message: "Import de Bible disponible dans l'app Electron (fichier OSIS/Zefania/JSON)." }),
+      // Le jeu de démo est en mémoire : rien à préparer.
+      importStatus: async () => ({ state: 'done', done: 0, total: 0, current: null, revision: 0 }),
+      onImportStatus: () => () => {}
     },
     service: {
       current: async () => deroule.currentService()

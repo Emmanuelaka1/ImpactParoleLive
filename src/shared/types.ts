@@ -35,6 +35,22 @@ export interface VerseComparison {
   rows: VerseVersionText[]
 }
 
+/**
+ * Préparation des Bibles embarquées : au premier lancement (ou quand une version manque),
+ * elles s'importent en tâche de fond pendant que la console est déjà utilisable.
+ */
+export interface BibleImportStatus {
+  /** running : import en cours · done : rien (ou plus rien) à importer · error : import interrompu, repris au prochain lancement. */
+  state: 'running' | 'done' | 'error'
+  /** Versions traitées (importées, ignorées ou en échec) sur le nombre de versions à préparer. */
+  done: number
+  total: number
+  /** Code de la version en cours d'import, null entre deux versions. */
+  current: string | null
+  /** Croissant à chaque changement : l'état le plus récent l'emporte (événement contre lecture initiale). */
+  revision: number
+}
+
 /** Livre d'une version, pour le navigateur (grille colorée par section). */
 export interface BibleBook {
   id: number

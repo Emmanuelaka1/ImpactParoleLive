@@ -29,8 +29,11 @@ import {
   startPollServer,
   stopPollServer
 } from './pollServer'
+import { createBibleImportController, type BibleImportController } from './bibleImportService'
+import { createBibleImportWorker } from './bibleImportWorkerFactory'
 import {
   initDb,
+  bundledBibleImportPlan,
   listVersions,
   searchReference,
   searchVerses,
@@ -405,8 +408,9 @@ function removeOwnedFile(filePath: string | null, ownedDir: string): boolean {
   return true
 }
 
-function registerIpc(database: ReturnType<typeof initDb>): void {
+function registerIpc(database: ReturnType<typeof initDb>, bibles: BibleImportController): void {
   ipcMain.handle('bible:versions', () => listVersions())
+  ipcMain.handle('bible:importStatus', () => bibles.status())
   ipcMain.handle('bible:searchReference', (_e, query: string, versionId?: number) => searchReference(query, versionId))
   ipcMain.handle('bible:search', (_e, query: string, versionId?: number) => searchVerses(query, versionId))
   ipcMain.handle('bible:books', (_e, versionId?: number) => listBooks(versionId))
@@ -733,6 +737,10 @@ function registerIpc(database: ReturnType<typeof initDb>): void {
       discardStagedBackup(staged)
       return { ok: false, message: 'Restauration annulée.' }
     }
+    // Le worker d'import des Bibles écrit sur sa propre connexion : il termine la version en
+    // cours puis ferme la base, qui peut alors être copiée et remplacée. La base restaurée
+    // reprendra les versions manquantes au redémarrage.
+    await bibles.stop()
     try {
       createSafetyBackup()
     } catch (e) {
@@ -869,7 +877,14 @@ if (userDataOverride) app.setPath('userData', resolve(userDataOverride))
 
 function startApp(): void {
   const database = initDb()
-  registerIpc(database)
+  // Bibles embarquées manquantes (premier lancement : toutes) importées dans un worker, sur sa
+  // propre connexion : la console s'ouvre sans attendre et suit la progression par IPC.
+  const bibles = createBibleImportController(bundledBibleImportPlan(), createBibleImportWorker)
+  bibles.subscribe((status) => {
+    if (operatorWin && !operatorWin.isDestroyed()) operatorWin.webContents.send('bible:importStatus', status)
+  })
+  app.once('will-quit', () => bibles.terminate())
+  registerIpc(database, bibles)
 
   // media://m/<id> → fichier disque (streaming, supporte les requêtes Range vidéo).
   protocol.handle('media', (request) => {
@@ -891,6 +906,7 @@ function startApp(): void {
   })
   createOperatorWindow()
   restoreConfiguredOutputWindows()
+  bibles.start()
 
   screen.on('display-added', () => {
     restoreConfiguredOutputWindows()
@@ -907,9 +923,9 @@ function startApp(): void {
   })
 }
 
-// Une seule console par profil : un double lancement (aucune fenêtre n'apparaît pendant
-// l'import initial des Bibles) ouvrirait deux projections plein écran et une seconde
-// connexion en écriture. Le verrou suit userData : chaque profil E2E garde le sien.
+// Une seule console par profil : un double lancement ouvrirait deux projections plein écran,
+// une seconde connexion en écriture et un second import des Bibles. Le verrou suit userData :
+// chaque profil E2E garde le sien.
 if (!app.requestSingleInstanceLock()) {
   app.exit(0)
 } else {
