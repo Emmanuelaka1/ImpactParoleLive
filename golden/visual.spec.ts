@@ -757,3 +757,44 @@ test('golden - projection — compte à rebours néon', async ({ page }) => {
   })).toBe(true)
   await expectGolden(page, 'projection-countdown-neon.png', false)
 })
+
+// Rendu par défaut d'avant les styles (vérifié sans capture) : horloge historique ; en 1024 px, le
+// minuteur replie son libellé au-dessus de la valeur au lieu de faire passer la référence à la ligne ;
+// compte à rebours aux mesures historiques. Envois répétés : le mock peut perdre un premier message.
+test('golden - pasteur et projection — rendu par défaut des minuteurs inchangé', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await openStablePage(page, '/return.html')
+  const clock = page.locator('.rheader > .rclock.td')
+  await expect(clock).toHaveCSS('opacity', '0.96')
+  await expect(clock).toHaveCSS('background-color', 'color(srgb 0.0117647 0.0313726 0.0705882 / 0.5)')
+  const post = (channel: string, value: object): Promise<void> => page.evaluate(({ channel, value }) => {
+    const sender = new BroadcastChannel(channel)
+    sender.postMessage(value)
+    sender.close()
+  }, { channel, value })
+  await expect(async () => {
+    await post('ipl-projection', { kind: 'verse', text: 'Car Dieu a tant aimé le monde.', reference: '1 Thessaloniciens 4:13-18 · NEG79' })
+    await post('ipl-return', { text: '-00:42', label: 'Prédication', alert: 'over' })
+    await expect(page.locator('.rheader > .rref.verse-ref')).toBeVisible({ timeout: 500 })
+    await expect(page.locator('.rtimer-v')).toHaveText('-00:42', { timeout: 500 })
+  }).toPass()
+  const layout = await page.evaluate(() => {
+    const box = (selector: string): DOMRect => document.querySelector(selector)!.getBoundingClientRect()
+    const middle = (rect: DOMRect): number => rect.top + rect.height / 2
+    return {
+      referenceOnOneLine: Math.abs(middle(box('.rref .verse-ref-version')) - middle(box('.rref .verse-ref-label'))) < 6,
+      labelAboveValue: box('.rtimer-l').bottom <= box('.rtimer-v').top + 1
+    }
+  })
+  expect(layout).toEqual({ referenceOnOneLine: true, labelAboveValue: true })
+
+  await openStablePage(page, '/projection.html')
+  await expect(async () => {
+    await post('ipl-projection', { kind: 'timer', text: '05:00', label: 'Le culte commence dans' })
+    await expect(page.locator('.pc.cd .cd-value')).toHaveText('05:00', { timeout: 500 })
+  }).toPass()
+  const value = page.locator('.pc.cd .cd-value')
+  await expect(value).toHaveCSS('line-height', 'normal')
+  await expect(value).toHaveCSS('letter-spacing', '2px')
+  await expect(value).toHaveCSS('text-shadow', 'rgba(0, 0, 0, 0.6) 0px 2px 18px')
+})

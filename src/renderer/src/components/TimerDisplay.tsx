@@ -110,8 +110,12 @@ export function PastorTimer({ timer, prefix, lang, style }: {
       data-td-progress={showProgress ? 'on' : 'off'}
       style={timerStyleVars(style, timer)}
     >
-      {label !== 'hidden' && <span className={`${prefix}timer-l td-label`}>{timer.label}</span>}
-      <span className={`${prefix}timer-v td-value`} data-ghost={segmentsGhost(timer.text)}>{timer.text}</span>
+      {/* Libellé et valeur sur une rangée qui se replie (libellé au-dessus) quand la place manque,
+          comme avant les styles : le minuteur ne réclame que la largeur de sa valeur. */}
+      <span className="td-main">
+        {label !== 'hidden' && <span className={`${prefix}timer-l td-label`}>{timer.label}</span>}
+        <span className={`${prefix}timer-v td-value`} data-ghost={segmentsGhost(timer.text)}>{timer.text}</span>
+      </span>
       {/* L'état ne repose pas sur la seule couleur (WCAG 1.4.1) : icône et mention écrite. */}
       {timer.alert && (
         <span className="td-state">

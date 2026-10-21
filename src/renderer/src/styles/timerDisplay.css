@@ -56,31 +56,29 @@
 .td .td-value { position: relative; display: inline-block; }
 .td .td-period { margin-left: .26em; font-size: .4em; font-weight: 650; letter-spacing: .06em; opacity: .82; }
 
-/* Minuteur : libellé à côté (défaut), au-dessus ou masqué ; état écrit puis barre sous la valeur.
-   Colonnes « auto » : à l'étroit (en-tête partagé avec la référence), le libellé se replie mot à mot
-   mais le minuteur garde au moins la largeur de sa valeur et du mot le plus long. */
+/* Minuteur : rangée libellé + valeur (.td-main), puis état écrit et barre sous la valeur.
+   Libellé à côté (défaut) : la rangée se replie comme avant les styles — à l'étroit (en-tête partagé
+   avec la référence), le libellé passe au-dessus de la valeur ; sinon il partage sa ligne de base.
+   Le minuteur ne réclame ainsi que la largeur de sa valeur et laisse le reste à la référence. */
 .td[data-td-kind="timer"] {
-  display: grid; justify-items: center; align-items: baseline;
-  grid-template-columns: auto max-content;
-  grid-template-areas: "label value" "state state" "bar bar";
-  column-gap: .205em; row-gap: 0;
+  display: grid; justify-items: center;
   letter-spacing: .0125em; white-space: normal;
 }
-.td[data-td-kind="timer"][data-td-label="above"] {
-  grid-template-columns: auto;
-  grid-template-areas: "label" "value" "state" "bar";
+.td .td-main {
+  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center;
+  column-gap: .205em; max-width: 100%;
 }
-.td[data-td-kind="timer"][data-td-label="hidden"] { grid-template-columns: max-content; grid-template-areas: "value" "state" "bar"; }
+.td[data-td-label="above"] .td-main { flex-direction: column; align-items: center; }
 .td .td-label {
-  grid-area: label; align-self: last baseline; max-width: 100%;
+  min-width: 0; max-width: 100%;
   font-size: .3077em; line-height: 1.15; letter-spacing: .05em; text-transform: uppercase;
   color: var(--td-label-ink); overflow-wrap: break-word; text-wrap: balance;
 }
-.td[data-td-label="above"] .td-label { align-self: end; margin-bottom: .32em; }
-.td[data-td-kind="timer"] .td-value { grid-area: value; font-weight: 600; white-space: nowrap; }
+.td[data-td-label="above"] .td-label { margin-bottom: .32em; }
+.td[data-td-kind="timer"] .td-value { flex: none; font-weight: 600; white-space: nowrap; }
 /* État écrit (seuil atteint, temps dépassé) : jamais porté par la seule couleur. */
 .td .td-state {
-  grid-area: state; justify-self: center; align-self: start;
+  justify-self: center; align-self: start;
   display: inline-flex; align-items: center; gap: .45em; margin-top: .55em; padding: .32em .75em .3em;
   border-radius: 999px; font-family: var(--font); font-size: max(8px, .17em); font-weight: 750; line-height: 1.1;
   letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; text-shadow: none;
@@ -91,7 +89,7 @@
 .td .td-state-icon { flex: none; width: 1.15em; height: 1.15em; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 /* Barre de progression : part écoulée de la durée, à la couleur de l'état. */
 .td .td-progress {
-  grid-area: bar; justify-self: stretch; align-self: end;
+  justify-self: stretch; align-self: end;
   display: block; height: max(3px, .065em); margin-top: .2em; overflow: hidden; border-radius: 999px;
   background: color-mix(in srgb, var(--td-color) 22%, rgba(255, 255, 255, .1));
 }
@@ -109,6 +107,8 @@
   background: var(--td-fill);
   box-shadow: 0 .2em .5em rgba(0, 0, 0, .2), inset 0 1px 0 rgba(255, 255, 255, .08);
 }
+/* Horloge : fond rgba(3, 8, 18, .5) et léger retrait (opacité .96) de l'horloge historique. */
+.td[data-td-kind="clock"][data-td-style="panneau"] { --td-surface: #030812; opacity: .96; }
 .td[data-td-kind="timer"][data-td-style="panneau"] {
   /* Mesures historiques (12 px au moins en hauteur, 3 % de la largeur de côté) exprimées en em. */
   padding: max(.1em, min(12px, .15em)) .385em;
@@ -234,23 +234,19 @@
 @media (max-height: 820px) {
   .content-preview-grid > .monitor-dock .rprev .rprev-clock-timer.td {
     --td-fs: 15px; padding-block: 2px 3px;
-    grid-template-columns: auto max-content auto; grid-template-areas: "label value state" "bar bar bar";
+    grid-template-columns: minmax(0, max-content) auto;
   }
-  .content-preview-grid > .monitor-dock .rprev .rprev-clock-timer.td[data-td-label="above"] {
-    grid-template-columns: max-content auto; grid-template-areas: "label label" "value state" "bar bar";
-  }
-  .content-preview-grid > .monitor-dock .rprev .rprev-clock-timer.td[data-td-label="hidden"] {
-    grid-template-columns: max-content auto; grid-template-areas: "value state" "bar bar";
-  }
-  /* Libellé sur une ligne, rogné au besoin : le verset garde sa hauteur. */
+  /* Libellé sur la même ligne (même « au-dessus »), rogné au besoin : le verset garde sa hauteur. */
+  .content-preview-grid > .monitor-dock .rprev .td .td-main { flex-flow: row nowrap; align-items: baseline; min-width: 0; }
   .content-preview-grid > .monitor-dock .rprev .td .td-label {
-    min-width: 0; margin-bottom: 0; font-size: .5em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    margin-bottom: 0; font-size: .5em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
   .content-preview-grid > .monitor-dock .rprev .td .td-state {
+    grid-row: 1; grid-column: 2;
     align-self: center; gap: 0; margin: 0 0 0 3px; padding: 2px; font-size: 0;
   }
   .content-preview-grid > .monitor-dock .rprev .td .td-state-icon { width: 9px; height: 9px; }
-  .content-preview-grid > .monitor-dock .rprev .td .td-progress { margin-top: 2px; height: 2px; }
+  .content-preview-grid > .monitor-dock .rprev .td .td-progress { grid-column: 1 / -1; margin-top: 2px; height: 2px; }
 }
 
 /* ---------- Compte à rebours projeté (sortie assemblée) ---------- */
@@ -269,8 +265,9 @@
 }
 .pscreen .pc.cd { --cd-fs: clamp(64px, 15vw, 200px); }
 
-/* Grand : le rendu historique, grands chiffres ombrés. */
-.cd[data-cd-style="grand"] .cd-value { text-shadow: var(--p-shadow, 0 2px 18px rgba(0, 0, 0, .6)); }
+/* Grand : le rendu historique, grands chiffres ombrés (hauteur de ligne et ombre d'avant les styles). */
+.cd[data-cd-style="grand"] .cd-value { line-height: normal; }
+.pscreen .pc.cd[data-cd-style="grand"] .cd-value { letter-spacing: 2px; }
 
 /* Panneau : chiffres dans un cartouche sombre arrondi. */
 .cd[data-cd-style="panneau"] .cd-value {

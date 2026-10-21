@@ -74,6 +74,12 @@ describe('minuteur de l’écran pasteur', () => {
     expect(timer.querySelector('.rtimer-v')).toHaveTextContent('07:24')
     expect(timer.querySelector('.td-progress')).toBeNull()
     expect(timer.querySelector('.td-state')).toBeNull()
+    // Libellé puis valeur dans une même rangée qui se replie (libellé au-dessus) quand la place
+    // manque, comme avant les styles ; état et barre restent dessous.
+    const row = timer.querySelector(':scope > .td-main') as HTMLElement
+    expect([...row.children].map((node) => node.className)).toEqual(['rtimer-l td-label', 'rtimer-v td-value'])
+    const warned = render(<TimerOrClock timer={{ ...sermon, alert: 'warn' }} prefix="r" lang="fr" style={style({ timer: { progress: true } })} />)
+    expect([...(warned.container.querySelector('.td') as HTMLElement).children].map((node) => node.classList[0])).toEqual(['td-main', 'td-state', 'td-progress'])
   })
 
   it('places or hides the label, and hides it anyway without text', () => {
