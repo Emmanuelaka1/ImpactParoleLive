@@ -1,17 +1,18 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, render, waitFor } from '@testing-library/react'
-import type { AppSettingsView, MediaItem, ProjectionBackground } from '@shared/types'
+import type { AppSettingsView, MediaItem, ProjectionBackground, ThemePayload } from '@shared/types'
 import Projection from '@/projection/Projection'
 import ReturnView from '@/return/ReturnView'
+import { setCustomThemes, THEMES } from '@/lib/theme'
 
 const h = vi.hoisted(() => ({
   settings: vi.fn<() => Promise<AppSettingsView>>(),
   media: vi.fn<() => Promise<MediaItem[]>>(),
   background: null as ((bg: ProjectionBackground) => void) | null,
-  theme: null as ((theme: string) => void) | null,
+  theme: null as ((theme: ThemePayload) => void) | null,
   replay: null as ProjectionBackground | null,
-  replayTheme: null as string | null,
+  replayTheme: null as ThemePayload | null,
   unsubscribeBackground: vi.fn(),
   unsubscribeTheme: vi.fn()
 }))
@@ -25,7 +26,7 @@ vi.mock('@/lib/api', () => {
     settings: { get: h.settings }, media: { list: h.media },
     projection: {
       onUpdate: () => () => {}, onControl: () => () => {}, onBackground,
-      onTheme: (cb: (theme: string) => void) => {
+      onTheme: (cb: (theme: ThemePayload) => void) => {
         h.theme = cb
         if (h.replayTheme) cb(h.replayTheme)
         return h.unsubscribeTheme
@@ -47,6 +48,9 @@ const settings = {
   defaultProjectionScrim: 0.7, defaultReturnScrim: 0.7
 } as AppSettingsView
 const media = [{ id: 1, type: 'image', src: 'media://saved', title: 'Saved' }] as MediaItem[]
+/** Thème tel que la régie le relaie : référence et variables résolues. */
+const relayed = (name: string): ThemePayload => ({ name, vars: THEMES[name] })
+const rootVar = (name: string): string => document.documentElement.style.getPropertyValue(name)
 
 describe.each([
   ['Projection', Projection, '.pmedia'],
@@ -59,6 +63,8 @@ describe.each([
     h.settings.mockResolvedValue(settings)
     h.media.mockResolvedValue(media)
     document.documentElement.removeAttribute('data-theme')
+    document.documentElement.removeAttribute('style')
+    setCustomThemes([])
   })
 
   it('charge le fond enregistré en absence de message live', async () => {
@@ -73,7 +79,7 @@ describe.each([
     const view = render(<Component />)
     act(() => {
       h.background?.({ src: 'media://live', mediaType: 'image', scrim: 0.2 })
-      h.theme?.('Aurora')
+      h.theme?.(relayed('Aurora'))
     })
     await act(async () => { pending.resolve(settings) })
     expect(view.container.querySelector(selector)).toHaveAttribute('src', 'media://live')
@@ -82,7 +88,7 @@ describe.each([
 
   it('respecte aussi un état rejoué immédiatement avant les requêtes', async () => {
     h.replay = { src: 'media://cached', mediaType: 'image', scrim: 0.2 }
-    h.replayTheme = 'Sanctuary'
+    h.replayTheme = relayed('Sanctuary')
     const view = render(<Component />)
     await act(async () => {})
     expect(view.container.querySelector(selector)).toHaveAttribute('src', 'media://cached')
@@ -112,10 +118,40 @@ describe.each([
     await act(async () => {})
     act(() => {
       h.background?.({ src: 'media://recovered', mediaType: 'image', scrim: 0.5 })
-      h.theme?.('Aurora')
+      h.theme?.(relayed('Aurora'))
     })
     expect(view.container.querySelector(selector)).toHaveAttribute('src', 'media://recovered')
     expect(document.documentElement.dataset.theme).toBe('Aurora')
+  })
+
+  it('applique les variables relayées d’un thème personnalisé, sans le connaître', async () => {
+    const pending = deferred<AppSettingsView>()
+    h.settings.mockReturnValueOnce(pending.promise)
+    render(<Component />)
+    act(() => { h.theme?.({ name: 'custom:a1', vars: { ...THEMES['Lumière'], '--accent': '#114488' } }) })
+    expect(document.documentElement.dataset.theme).toBe('custom:a1')
+    expect(document.documentElement.dataset.scheme).toBe('light')
+    expect(rootVar('--accent')).toBe('#114488')
+    // Les réglages lus ensuite (sans ce thème) ne repassent pas par Studio.
+    await act(async () => { pending.resolve(settings) })
+    expect(rootVar('--accent')).toBe('#114488')
+  })
+
+  it('résout au chargement un thème personnalisé des réglages, et Studio s’il a disparu', async () => {
+    h.settings.mockResolvedValueOnce({
+      ...settings, theme: 'custom:a1',
+      customThemes: [{ id: 'a1', name: 'Bordeaux du dimanche', base: 'Bordeaux', vars: { '--slide': '#200010' } }]
+    })
+    const view = render(<Component />)
+    await waitFor(() => expect(document.documentElement.dataset.theme).toBe('custom:a1'))
+    expect(rootVar('--slide')).toBe('#200010')
+    expect(rootVar('--p-font')).toBe(THEMES.Bordeaux['--p-font'])
+    view.unmount()
+
+    h.settings.mockResolvedValueOnce({ ...settings, theme: 'custom:supprime' })
+    render(<Component />)
+    await waitFor(() => expect(document.documentElement.dataset.theme).toBe('Studio'))
+    expect(rootVar('--slide')).toBe(THEMES.Studio['--slide'])
   })
 
   it('ignore le chargement tardif après fermeture et retire les abonnements', async () => {

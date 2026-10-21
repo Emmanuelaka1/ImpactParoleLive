@@ -3,7 +3,7 @@ import type { ProjectionBackground } from '@shared/types'
 import { api } from './api'
 import { backgroundFromSettings } from './backgrounds'
 import { toLang, type Lang } from './i18n'
-import { applyTheme } from './theme'
+import { applyTheme, resolveThemeRef, setCustomThemes } from './theme'
 
 /** Les événements live (y compris ceux rejoués par le preload) priment sur le chargement initial. */
 export function useOutputSettings(target: 'projection' | 'return'): {
@@ -34,9 +34,10 @@ export function useOutputSettings(target: 'projection' | 'return'): {
       receivedBackground = true
       setBg(next)
     })
+    // Thème relayé par la régie : référence et variables déjà résolues (thèmes personnalisés compris).
     const unsubscribeTheme = api.projection.onTheme((next) => {
       receivedTheme = true
-      applyTheme(next)
+      applyTheme(next.name, next.vars)
       // La régie renvoie le thème quand sa langue change : relire la langue enregistrée.
       // Un thème rejoué à l'abonnement précède la lecture initiale, qui suffit alors.
       if (langRequest > 0) refreshLang()
@@ -46,7 +47,9 @@ export function useOutputSettings(target: 'projection' | 'return'): {
     const initialRequest = ++langRequest
     void api.settings.get().then(async (settings) => {
       if (!active) return
-      if (!receivedTheme) applyTheme(settings.theme)
+      // Les thèmes de l'utilisateur permettent de résoudre settings.theme (`custom:<id>`) sans la régie.
+      setCustomThemes(settings.customThemes ?? [])
+      if (!receivedTheme) applyTheme(resolveThemeRef(settings.theme))
       if (initialRequest === langRequest) setLang(toLang(settings.appLanguage))
       setVerseLineBreak(settings.verseLineBreak)
       const items = await media

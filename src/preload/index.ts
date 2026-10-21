@@ -48,7 +48,8 @@ import type {
   TtsGeneration,
   TtsStatus,
   TtsVoice,
-  TtsVoiceSample
+  TtsVoiceSample,
+  ThemePayload
 } from '../shared/types'
 import { OUTPUT_WINDOW_ARGUMENT, type Api, type OutputApi } from '../shared/api'
 
@@ -70,7 +71,7 @@ const projectionUpdate = subscribeLatest<ProjectionPayload>(ipcRenderer, 'projec
   returnContent.clear()
 })
 const projectionBackground = subscribeLatest<ProjectionBackground>(ipcRenderer, 'projection:background')
-const projectionTheme = subscribeLatest<string>(ipcRenderer, 'projection:theme')
+const projectionTheme = subscribeLatest<ThemePayload>(ipcRenderer, 'projection:theme')
 const returnTimer = subscribeLatest<ReturnTimer>(ipcRenderer, 'return:timer')
 const returnBackground = subscribeLatest<ProjectionBackground>(ipcRenderer, 'return:background')
 
@@ -212,8 +213,8 @@ const api: Api = {
     // Fond d'image/voile (opérateur → projection)
     setBackground: send<ProjectionBackground>('projection:background'),
     onBackground: projectionBackground.subscribe,
-    // Thème (opérateur → projection, application à chaud)
-    setTheme: send<string>('projection:theme'),
+    // Thème (opérateur → sorties, application à chaud) : référence et variables résolues par la régie
+    setTheme: send<ThemePayload>('projection:theme'),
     onTheme: projectionTheme.subscribe
   },
   returnScreen: {

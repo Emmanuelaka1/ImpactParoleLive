@@ -44,11 +44,13 @@ vi.mock('@/operator/screens/ParametresScreen', () => ({
     <>
       <button onClick={() => h.saved && onSaved?.({ ...h.saved, verseLineBreak: true })}>Enregistrer les réglages simulés</button>
       <button onClick={() => h.saved && onSaved?.({ ...h.saved, appLanguage: 'English' })}>Passer en anglais</button>
+      <button onClick={() => h.saved && onSaved?.({ ...h.saved, theme: 'custom:n1', customThemes: [{ id: 'n1', name: 'Nouveau', base: 'Lumière', vars: {} }] })}>Enregistrer un thème personnalisé</button>
     </>
   )
 }))
 
 import { api } from '@/lib/api'
+import { setCustomThemes, THEMES } from '@/lib/theme'
 import App, { derouleTypeOf, isTextEntryEvent } from '@/operator/App'
 
 beforeEach(() => {
@@ -291,7 +293,7 @@ describe('textes de la régie traduits', () => {
     const setTheme = vi.spyOn(api.projection, 'setTheme').mockResolvedValue(undefined)
     fireEvent.click(screen.getByRole('button', { name: 'Paramètres' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Passer en anglais' }, { timeout: 5000 }))
-    await waitFor(() => expect(setTheme).toHaveBeenCalledWith('Studio'))
+    await waitFor(() => expect(setTheme).toHaveBeenCalledWith({ name: 'Studio', vars: THEMES.Studio }))
     expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument()
   }, 15_000)
 })
@@ -333,12 +335,75 @@ describe('entête et thème de démarrage', () => {
     // Réglages pas encore lus : ni la console ni les sorties ne repassent par Studio.
     expect(document.documentElement.dataset.theme).toBe('Daylight')
     expect(screen.getByRole('combobox', { name: 'Thème' })).toHaveValue('Daylight')
-    expect(setTheme).toHaveBeenCalledWith('Daylight')
-    expect(setTheme).not.toHaveBeenCalledWith('Studio')
+    expect(setTheme).toHaveBeenCalledWith({ name: 'Daylight', vars: THEMES.Daylight })
+    expect(setTheme).not.toHaveBeenCalledWith(expect.objectContaining({ name: 'Studio' }))
 
     await act(async () => { resolveSettings({ ...base, appLanguage: 'fr', theme: 'Brume' }) })
     expect(document.documentElement.dataset.theme).toBe('Brume')
     expect(screen.getByRole('combobox', { name: 'Thème' })).toHaveValue('Brume')
     expect(store.get('ipl.theme')).toBe('Brume')
   })
+})
+
+describe('thèmes personnalisés dans la régie', () => {
+  const bordeaux = { id: 'a1', name: 'Bordeaux du dimanche', base: 'Bordeaux', vars: { '--accent': '#c2185b' } }
+  const themeSelect = (): HTMLSelectElement => screen.getByRole('combobox', { name: 'Thème' })
+  const rootVar = (name: string): string => document.documentElement.style.getPropertyValue(name)
+  afterEach(() => {
+    setCustomThemes([])
+    document.documentElement.removeAttribute('style')
+  })
+
+  it('liste les thèmes intégrés puis « Mes thèmes », et relaie aux sorties les variables du thème choisi', async () => {
+    await start({ customThemes: [bordeaux, { id: 'b2', name: '  ', base: 'Studio', vars: {} }] })
+    const builtins = screen.getByRole('group', { name: 'Thèmes intégrés' })
+    const mine = screen.getByRole('group', { name: 'Mes thèmes' })
+    expect(Array.from(builtins.querySelectorAll('option'), (option) => option.value)).toEqual(Object.keys(THEMES))
+    expect(Array.from(mine.querySelectorAll('option'), (option) => [option.value, option.textContent])).toEqual([
+      ['custom:a1', 'Bordeaux du dimanche'], ['custom:b2', 'Thème sans nom']
+    ])
+    const setTheme = vi.spyOn(api.projection, 'setTheme').mockResolvedValue(undefined)
+    const save = vi.spyOn(api.settings, 'save').mockResolvedValue(h.saved as AppSettingsView)
+    fireEvent.change(themeSelect(), { target: { value: 'custom:a1' } })
+    expect(themeSelect()).toHaveValue('custom:a1')
+    expect(save).toHaveBeenCalledWith({ theme: 'custom:a1' })
+    expect(setTheme).toHaveBeenCalledWith({ name: 'custom:a1', vars: expect.objectContaining({ '--accent': '#c2185b', '--p-font': THEMES.Bordeaux['--p-font'] }) })
+    expect(document.documentElement.dataset.theme).toBe('custom:a1')
+    expect(rootVar('--accent')).toBe('#c2185b')
+  })
+
+  it('sans thème personnalisé, la liste reste plate', async () => {
+    await start()
+    expect(screen.queryByRole('group', { name: 'Mes thèmes' })).toBeNull()
+    expect(themeSelect().querySelectorAll('option')).toHaveLength(Object.keys(THEMES).length)
+  })
+
+  it('démarre sur le thème personnalisé des réglages et le réapplique quand il est modifié', async () => {
+    const setTheme = vi.spyOn(api.projection, 'setTheme').mockResolvedValue(undefined)
+    await start({ theme: 'custom:a1', customThemes: [bordeaux] })
+    expect(themeSelect()).toHaveValue('custom:a1')
+    expect(setTheme).toHaveBeenLastCalledWith({ name: 'custom:a1', vars: expect.objectContaining({ '--accent': '#c2185b' }) })
+    // Paramètres met à jour le registre du moteur : la régie suit sans relire les réglages.
+    act(() => setCustomThemes([{ ...bordeaux, vars: { '--accent': '#00aa55' } }]))
+    expect(setTheme).toHaveBeenLastCalledWith({ name: 'custom:a1', vars: expect.objectContaining({ '--accent': '#00aa55' }) })
+    expect(rootVar('--accent')).toBe('#00aa55')
+  })
+
+  it('retombe sur Studio pour un thème personnalisé supprimé', async () => {
+    const setTheme = vi.spyOn(api.projection, 'setTheme').mockResolvedValue(undefined)
+    await start({ theme: 'custom:supprime' })
+    expect(themeSelect()).toHaveValue('Studio')
+    expect(setTheme).toHaveBeenLastCalledWith({ name: 'Studio', vars: THEMES.Studio })
+    expect(setTheme).not.toHaveBeenCalledWith(expect.objectContaining({ name: 'custom:supprime' }))
+  })
+
+  it('applique un thème créé et enregistré depuis Paramètres', async () => {
+    await start()
+    fireEvent.click(screen.getByRole('button', { name: 'Paramètres' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Enregistrer un thème personnalisé' }, { timeout: 5000 }))
+    await waitFor(() => expect(themeSelect()).toHaveValue('custom:n1'))
+    expect(screen.getByRole('group', { name: 'Mes thèmes' })).toHaveTextContent('Nouveau')
+    expect(document.documentElement.dataset.scheme).toBe('light')
+    expect(rootVar('--bg')).toBe(THEMES['Lumière']['--bg'])
+  }, 15_000)
 })

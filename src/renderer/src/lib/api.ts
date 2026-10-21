@@ -32,6 +32,7 @@ import type {
   TtsStatus,
   TtsVoice,
   TtsVoiceSample,
+  ThemePayload,
   VideoControl,
   ReturnTimer,
   DerouleItem,
@@ -332,7 +333,7 @@ function createBrowserMock(): Api {
   const ctrl = mkChannel<VideoControl>('ipl-control')
   const bgc = mkChannel<ProjectionBackground>('ipl-bg')
   const rbgc = mkChannel<ProjectionBackground>('ipl-return-bg')
-  const thc = mkChannel<string>('ipl-theme')
+  const thc = mkChannel<ThemePayload>('ipl-theme')
   const ret = mkChannel<ReturnTimer>('ipl-return')
   const retc = mkChannel<ProjectionPayload | null>('ipl-return-content')
   return {

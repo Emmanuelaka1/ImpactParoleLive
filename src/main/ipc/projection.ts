@@ -2,6 +2,7 @@ import { ipcMain } from 'electron'
 import type { WindowManager } from '../windows'
 import type { ProjectionBackground, ProjectionPayload, ReturnTimer, VideoControl } from '../../shared/types'
 import { anyNumber, boolean, finite, nullable, object, oneOf, optional, record, text, type Validator } from './validate'
+import { themePayload } from './themeValidation'
 
 const PAYLOAD_KINDS = ['verse', 'song', 'image', 'timer', 'poll', 'text', 'liveCapture', 'home', 'black', 'blank', 'clear'] as const
 
@@ -41,8 +42,9 @@ export function registerProjectionIpc(windows: WindowManager): void {
     windows.showProjection(projectionPayload(payload, 'Contenu projeté'), showOptions(options, 'Options de projection')))
   ipcMain.handle('projection:control', (_e, command: unknown) =>
     windows.relayToOutputs('projection:control', videoControl(command, 'Commande vidéo')))
+  // Thème : référence et variables résolues par la régie, vérifiées avant d'être posées sur :root.
   ipcMain.handle('projection:theme', (_e, theme: unknown) =>
-    windows.relayToOutputs('projection:theme', text(100)(theme, 'Thème')))
+    windows.relayToOutputs('projection:theme', themePayload(theme, 'Thème')))
   ipcMain.handle('projection:background', (_e, background: unknown) =>
     windows.setProjectionBackground(projectionBackground(background, 'Fond de projection')))
   ipcMain.handle('return:timer', (_e, timer: unknown) => windows.setReturnTimer(returnTimer(timer, 'Décompteur pasteur')))
