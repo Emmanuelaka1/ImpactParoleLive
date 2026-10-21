@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
@@ -30,6 +31,8 @@ import {
   saveSettings
 } from '../src/main/db'
 import { videoSource } from '../src/main/mediaPosters'
+
+const { DatabaseSync: NativeDatabase } = createRequire(import.meta.url)('node:sqlite') as typeof import('node:sqlite')
 
 const bordeaux: CustomTheme = {
   id: 'a1',
@@ -166,8 +169,31 @@ describe('thèmes de l’utilisateur : persistance', () => {
     expect(saveSettings({ customThemes: [bordeaux], theme: 'custom:a1' }).theme).toBe('custom:a1')
     expect(saveSettings({ customThemes: [nuit], theme: 'Daylight' }).theme).toBe('Daylight')
     expect(saveSettings({ customThemes: [nuit], theme: 'custom:a1' }).theme).toBe('Studio')
-    // Sans liste dans le correctif, le thème demandé est enregistré tel quel.
+    // Sans liste dans le correctif, le thème demandé est vérifié sur la liste enregistrée.
     expect(saveSettings({ theme: 'custom:b2' }).theme).toBe('custom:b2')
+    expect(saveSettings({ theme: 'custom:a1' }).theme).toBe('Studio')
+    expect(saveSettings({ theme: 'Daylight' }).theme).toBe('Daylight')
+    const stored = (): unknown => database.prepare('SELECT active_theme AS theme FROM app_settings WHERE id = 1').get()
+    expect(saveSettings({ theme: 'custom:inconnu', verseLineBreak: true })).toMatchObject({ theme: 'Studio', verseLineBreak: true })
+    expect(stored()).toEqual({ theme: 'Studio' })
+  })
+
+  it('reads an active custom theme whose stored entry is missing or unreadable as Studio', () => {
+    saveSettings({ customThemes: [bordeaux, nuit], theme: 'custom:a1' })
+    const setColumn = database.prepare('UPDATE app_settings SET custom_themes = ? WHERE id = 1')
+    // Entrée endommagée (variable hors format) : le thème qui la désignait n'est plus servi.
+    setColumn.run(JSON.stringify([{ ...bordeaux, vars: { accent: '#fff' } }, nuit]))
+    expect(getSettingsView()).toMatchObject({ theme: 'Studio', customThemes: [nuit] })
+    setColumn.run('{pas du json')
+    expect(getSettingsView()).toMatchObject({ theme: 'Studio', customThemes: [] })
+    // Liste relisible : la référence enregistrée redevient valable.
+    setColumn.run(JSON.stringify([bordeaux]))
+    expect(getSettingsView().theme).toBe('custom:a1')
+    // Un autre réglage enregistré pendant que la liste est illisible n'y garde pas de référence morte.
+    setColumn.run('{pas du json')
+    saveSettings({ verseLineBreak: true })
+    setColumn.run(JSON.stringify([bordeaux]))
+    expect(getSettingsView().theme).toBe('Studio')
   })
 })
 
@@ -188,6 +214,25 @@ describe('usage des fonds', () => {
 
     expect(removeMedia(image.id)).toBe(true)
     expect(usage(image.id)).toBeUndefined()
+  })
+
+  it('does not wait for the write lock of another connection, and keeps waiting for the other writes', () => {
+    const image = addMedia('fond.png', '2026-01-01T00:00:00.000Z')
+    // Autre connexion qui tient le verrou d'écriture, comme le worker d'import des Bibles au premier lancement.
+    const importer = new NativeDatabase(join(paths.profile, 'impactparolelive.db'))
+    try {
+      importer.exec('BEGIN IMMEDIATE')
+      const started = Date.now()
+      expect(() => recordBackgroundUse(image.id)).toThrow(/locked|busy/i)
+      expect(Date.now() - started).toBeLessThan(1_000)
+      importer.exec('COMMIT')
+    } finally {
+      importer.close()
+    }
+    // Les autres écritures du processus principal attendent toujours le verrou.
+    expect(database.prepare('PRAGMA busy_timeout').get()).toEqual({ timeout: 5_000 })
+    expect(recordBackgroundUse(image.id)).toBe(true)
+    expect(usage(image.id)?.count).toBe(1)
   })
 
   it('ranks by application count, then by the most recent use, among images and videos with a poster', () => {

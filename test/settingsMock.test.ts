@@ -96,6 +96,16 @@ describe('réglages du mode navigateur', () => {
     expect((await settings.save({ customThemes: [] })).theme).toBe('Daylight')
   })
 
+  it('never keeps a reference to a theme missing from the list, as SQLite does', async () => {
+    const settings = createMockSettings(baseSettings(), memoryStorage(JSON.stringify([nuit])))
+    expect((await settings.save({ theme: 'custom:b2' })).theme).toBe('custom:b2')
+    expect(await settings.save({ theme: 'custom:a1', verseLineBreak: true })).toMatchObject({ theme: 'Studio', verseLineBreak: true })
+    expect((await settings.save({ customThemes: [nuit], theme: 'custom:a1' })).theme).toBe('Studio')
+    // Réglages initiaux désignant un thème que le stockage ne contient pas.
+    const initial = createMockSettings({ ...baseSettings(), theme: 'custom:a1' }, memoryStorage())
+    expect((await initial.get()).theme).toBe('Studio')
+  })
+
   it('keeps the new list for the session when the browser refuses to store it', async () => {
     const storage = memoryStorage()
     storage.setItem.mockImplementation(() => { throw new DOMException('quota', 'QuotaExceededError') })

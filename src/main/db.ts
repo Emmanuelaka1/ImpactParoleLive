@@ -61,6 +61,8 @@ const MEDIA_COLORS: Record<string, string> = {
 
 let db: DatabaseSync
 let dbFile = ''
+/** Attente du verrou d'écriture tenu par une autre connexion (worker d'import des Bibles). */
+const BUSY_TIMEOUT_MS = 5000
 let derouleRepository: ReturnType<typeof createDerouleRepository>
 let posterStore: PosterStore
 
@@ -111,7 +113,7 @@ export function initDb(): DatabaseSync {
   db.exec('PRAGMA foreign_keys = ON')
   // Le worker d'import des Bibles (ou un outil externe) tient le verrou d'écriture le temps
   // d'une version : attendre plutôt qu'échouer aussitôt en SQLITE_BUSY.
-  db.exec('PRAGMA busy_timeout = 5000')
+  db.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`)
   // Recherche insensible aux accents et à la ponctuation (lower() de SQLite ne traite que l'ASCII).
   db.function('ipl_norm', { deterministic: true }, (value) => (typeof value === 'string' ? normalize(value) : ''))
 
@@ -881,14 +883,22 @@ export function getMediaPath(id: number): string | null {
 /**
  * Compte une application du média comme fond de sortie (voir backgroundUsage.ts, qui écarte
  * les renvois du même fond). Renvoie false pour un média absent de la médiathèque.
+ * Simple statistique écrite dans le gestionnaire IPC du fond : elle n'attend pas le verrou
+ * d'écriture du worker d'import des Bibles (premier lancement, quand la régie envoie les fonds
+ * par défaut) et lève aussitôt SQLITE_BUSY plutôt que de figer le processus principal.
  */
 export function recordBackgroundUse(mediaId: number): boolean {
-  const result = db.prepare(
-    `INSERT INTO media_usage (media_id, projection_count, last_used_at)
-     SELECT id, 1, strftime('%Y-%m-%dT%H:%M:%fZ','now') FROM media_files WHERE id = ?
-     ON CONFLICT(media_id) DO UPDATE SET projection_count = projection_count + 1, last_used_at = excluded.last_used_at`
-  ).run(mediaId)
-  return Number(result.changes) > 0
+  db.exec('PRAGMA busy_timeout = 0')
+  try {
+    const result = db.prepare(
+      `INSERT INTO media_usage (media_id, projection_count, last_used_at)
+       SELECT id, 1, strftime('%Y-%m-%dT%H:%M:%fZ','now') FROM media_files WHERE id = ?
+       ON CONFLICT(media_id) DO UPDATE SET projection_count = projection_count + 1, last_used_at = excluded.last_used_at`
+    ).run(mediaId)
+    return Number(result.changes) > 0
+  } finally {
+    db.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`)
+  }
 }
 
 /** Fond dont on peut lire les couleurs : une image présente sur le disque, ou une vidéo qui a une vignette. */
@@ -1244,12 +1254,14 @@ export function getSettingsView(): AppSettingsView {
         version: string | null
       }
     | undefined
+  const customThemes = parseCustomThemes(s?.custom_themes)
   return {
     appLanguage: s?.app_language ?? 'fr',
     bibleLanguage: s?.default_bible_language ?? 'fr',
     defaultVersion: s?.version ?? 'LSG',
     visibleBibleVersionCodes: parseVisibleBibleVersionCodes(s?.visible_bible_version_codes),
-    theme: s?.active_theme ?? 'Studio',
+    // Thème de l'utilisateur dont l'entrée est illisible ou absente : thème par défaut.
+    theme: themeAfterCustomThemes(s?.active_theme ?? 'Studio', customThemes),
     projectionScreen: s?.projection_display_id ?? '',
     returnScreen: s?.return_display_id ?? null,
     defaultProjectionBackgroundId: s?.default_projection_background_id ?? null,
@@ -1262,7 +1274,7 @@ export function getSettingsView(): AppSettingsView {
     defaultReturnHomeScrim: s?.default_return_home_scrim ?? 0.45,
     verseLineBreak: Boolean(s?.verse_line_break),
     mediaFolder: s?.media_folder_path ?? '…/ImpactParoleLive/medias',
-    customThemes: parseCustomThemes(s?.custom_themes)
+    customThemes
   }
 }
 
@@ -1390,10 +1402,11 @@ export function saveSettings(patch: Partial<AppSettingsView>): AppSettingsView {
   }
   const displayId = (v: string | null | undefined): string | null => (v && v.trim() ? v.trim() : null)
   const defaultCode = versionCode(next.defaultVersion)
-  // Liste des thèmes de l'utilisateur remplacée seulement si le correctif la contient ; le thème
-  // actif (ou celui demandé avec la liste) qui n'y figure plus laisse la place au thème par défaut.
+  // Liste des thèmes de l'utilisateur remplacée seulement si le correctif la contient ; un thème
+  // de l'utilisateur absent de la liste résultante (thème actif retiré, ou thème demandé qui n'y
+  // figure pas) laisse la place au thème par défaut : jamais de référence morte enregistrée.
   const customThemes = patch.customThemes !== undefined ? sanitizeCustomThemes(patch.customThemes) : null
-  const theme = customThemes ? themeAfterCustomThemes(next.theme, customThemes) : next.theme
+  const theme = themeAfterCustomThemes(next.theme, customThemes ?? cur.customThemes ?? [])
   db.prepare(
     "UPDATE app_settings SET app_language=?, default_bible_language=?, default_bible_version_id=COALESCE(?, default_bible_version_id), media_folder_path=?, active_theme=?, default_projection_background_id=?, default_projection_scrim=?, default_home_background_id=?, default_home_scrim=?, default_return_background_id=?, default_return_scrim=?, default_return_home_background_id=?, default_return_home_scrim=?, projection_display_id=?, return_display_id=?, visible_bible_version_codes=?, verse_line_break=?, custom_themes=COALESCE(?, custom_themes), updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=1"
   ).run(

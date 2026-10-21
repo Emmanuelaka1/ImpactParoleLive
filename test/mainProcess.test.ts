@@ -843,10 +843,15 @@ describe('processus principal : usage des fonds', () => {
     expect(db.recordBackgroundUse).toHaveBeenLastCalledWith(4)
     expect(projection.webContents.send).toHaveBeenLastCalledWith('projection:background', background('media://m/4', 0.6))
 
-    // L'écran pasteur suit son propre fond.
+    // Même fond envoyé aussitôt à l'écran pasteur (fonds par défaut au démarrage) : un seul usage.
     invoke('return:background', background('media://m/4'))
     invoke('return:background', background('media://m/4', 0.2))
+    expect(db.recordBackgroundUse).toHaveBeenCalledTimes(1)
+    expect(pastor.webContents.send).toHaveBeenLastCalledWith('return:background', background('media://m/4', 0.2))
+    // L'écran pasteur suit son propre fond.
+    invoke('return:background', background('media://m/7'))
     expect(db.recordBackgroundUse).toHaveBeenCalledTimes(2)
+    expect(db.recordBackgroundUse).toHaveBeenLastCalledWith(7)
 
     // Fond sans identifiant de médiathèque : jamais compté, mais le retour au fond précédent l'est.
     invoke('projection:background', { scrim: 0.45 })

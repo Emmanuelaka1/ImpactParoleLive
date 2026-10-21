@@ -46,26 +46,30 @@ export interface MockSettings {
 
 /**
  * Réglages du mode navigateur, même contrat que SQLite : `customThemes` remplace la liste
- * seulement s'il est fourni, et un thème actif retiré de la liste revient au thème par défaut.
+ * seulement s'il est fourni, et un thème de l'utilisateur absent de la liste (retiré, ou
+ * demandé sans y figurer) revient au thème par défaut.
  * L'objet `settings` est modifié sur place (les lectures renvoient toujours le même objet).
  */
 export function createMockSettings(settings: AppSettingsView, storage?: Storage): MockSettings {
-  settings.customThemes = readThemes(storage)
+  let themes = readThemes(storage)
+  settings.customThemes = themes
+  settings.theme = themeAfterCustomThemes(settings.theme, themes)
   return {
     get: async () => settings,
     save: async (patch) => {
       const { customThemes, ...rest } = patch
       Object.assign(settings, rest)
       if (customThemes !== undefined) {
-        const themes = cleanThemes(customThemes)
+        themes = cleanThemes(customThemes)
         settings.customThemes = themes
-        settings.theme = themeAfterCustomThemes(settings.theme, themes)
         try {
           storage?.setItem(MOCK_CUSTOM_THEMES_KEY, JSON.stringify(themes))
         } catch {
           // Quota dépassé ou stockage bloqué : la liste reste valable pour cette session.
         }
       }
+      // Jamais de référence morte, que le thème demandé vienne avec la liste ou seul.
+      settings.theme = themeAfterCustomThemes(settings.theme, themes)
       return settings
     }
   }

@@ -349,7 +349,8 @@ export function createWindowManager(options: WindowManagerOptions): WindowManage
   }
 
   // Usage des fonds de la médiathèque (thème accordé au fond le plus utilisé) : un compte par
-  // changement réel de fond d'une sortie, jamais pour les renvois du même fond.
+  // changement réel de fond d'une sortie, jamais pour les renvois du même fond ni pour le même
+  // fond envoyé aussitôt à l'autre sortie.
   const backgroundUsage = createBackgroundUsageTracker(recordBackgroundUse)
 
   return {
