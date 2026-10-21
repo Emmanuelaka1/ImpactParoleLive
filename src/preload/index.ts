@@ -123,7 +123,8 @@ const api: Api = {
     import: (): Promise<MediaItem[]> => ipcRenderer.invoke('media:import'),
     generatePoster: (id: number, retry?: boolean): Promise<MediaItem | null> => ipcRenderer.invoke('media:generatePoster', id, retry),
     update: (id: number, patch: MediaPatch): Promise<MediaItem | null> => ipcRenderer.invoke('media:update', id, patch),
-    remove: (id: number): Promise<boolean> => ipcRenderer.invoke('media:remove', id)
+    remove: (id: number): Promise<boolean> => ipcRenderer.invoke('media:remove', id),
+    mostUsedBackground: (): Promise<MediaItem | null> => ipcRenderer.invoke('media:mostUsedBackground')
   },
   ai: {
     status: (): Promise<AiStatus> => ipcRenderer.invoke('ai:status'),

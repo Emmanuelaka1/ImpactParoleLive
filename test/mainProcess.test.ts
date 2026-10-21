@@ -828,6 +828,54 @@ describe('processus principal : utilitaires extraits', () => {
   })
 })
 
+describe('processus principal : usage des fonds', () => {
+  const background = (src: string | undefined, scrim = 0.45): Record<string, unknown> => ({ src, mediaType: 'image', scrim })
+
+  it('counts a library background once per real change of each output, without ever blocking the relay', async () => {
+    const db = await boot({ projectionScreen: '2', returnScreen: '3' })
+    const projection = only('projection')
+    const pastor = only('return')
+    invoke('projection:background', background('media://m/4'))
+    // Curseur de voile, renvoi de la régie au démarrage ou à la réouverture de l'écran Projection.
+    invoke('projection:background', background('media://m/4', 0.6))
+    invoke('projection:background', background('media://m/4', 0.6))
+    expect(db.recordBackgroundUse).toHaveBeenCalledTimes(1)
+    expect(db.recordBackgroundUse).toHaveBeenLastCalledWith(4)
+    expect(projection.webContents.send).toHaveBeenLastCalledWith('projection:background', background('media://m/4', 0.6))
+
+    // L'écran pasteur suit son propre fond.
+    invoke('return:background', background('media://m/4'))
+    invoke('return:background', background('media://m/4', 0.2))
+    expect(db.recordBackgroundUse).toHaveBeenCalledTimes(2)
+
+    // Fond sans identifiant de médiathèque : jamais compté, mais le retour au fond précédent l'est.
+    invoke('projection:background', { scrim: 0.45 })
+    invoke('projection:background', background('data:image/png;base64,AAAA'))
+    expect(db.recordBackgroundUse).toHaveBeenCalledTimes(2)
+    invoke('projection:background', background('media://m/4'))
+    expect(db.recordBackgroundUse).toHaveBeenCalledTimes(3)
+
+    // Échec d'écriture : signalé, le fond est quand même affiché.
+    vi.mocked(db.recordBackgroundUse).mockImplementationOnce(() => { throw new Error('SQLITE_BUSY') })
+    expect(() => invoke('return:background', background('media://m/9'))).not.toThrow()
+    expect(pastor.webContents.send).toHaveBeenLastCalledWith('return:background', background('media://m/9'))
+    expect(console.warn).toHaveBeenCalledWith('[fonds] usage du fond non enregistré :', expect.any(Error))
+
+    // Un fond invalide est refusé avant d'être compté.
+    expect(() => invoke('projection:background', { src: 'media://m/12' })).toThrow('Fond de projection')
+    expect(db.recordBackgroundUse).not.toHaveBeenCalledWith(12)
+  })
+
+  it('serves the most used background to the console', async () => {
+    const db = await boot()
+    const item = { id: 4, type: 'image', title: 'Bordeaux', category: 'Fonds', color: '#1c2e4a', src: 'media://m/4' }
+    vi.mocked(db.mostUsedBackground).mockReturnValue(item as ReturnType<Db['mostUsedBackground']>)
+    expect(invoke('media:mostUsedBackground')).toBe(item)
+    vi.mocked(db.mostUsedBackground).mockReturnValue(null)
+    expect(invoke('media:mostUsedBackground')).toBeNull()
+  })
+})
+
 describe('processus principal : relais vers les sorties', () => {
   it('routes each live channel to its outputs and replays the state to a reloaded output', async () => {
     await boot({ projectionScreen: '2', returnScreen: '3' })
