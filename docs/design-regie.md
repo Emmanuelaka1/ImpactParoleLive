@@ -83,6 +83,21 @@ Le dock « Aperçu et direct » se replie (préférence mémorisée) et reste pl
 bas. En Contraste, seul « Projeter » garde le rouge « à l'antenne » ; les autres actions
 principales passent en jaune. Détail et vérifications : [livrable 14](livrables/14-revue-code-design-v2.md).
 
+## Passe v2, vague 2 — entête, accueil Bible et Captation (21 octobre 2026)
+
+L'entête ne tronque plus le titre de l'écran (« Synthèse vocale » à 1440 px) : le nom du culte
+et la date occupent deux lignes nettes, sans « · » orphelin, avec le texte complet en
+infobulle. Quand la place manque, l'icône décorative du sélecteur de thème puis les touches
+H/B/M (gardées en infobulle) s'effacent. Les seuils suivent la zone de travail, avec une
+syntaxe d'intervalle robuste aux largeurs fractionnaires.
+
+La recherche Bible sans requête affiche un accueil : exemples cliquables dans la langue de
+la Bible active, dernières références trouvées sur ce poste (effaçables) et rappel des
+raccourcis. Le thème mémorisé est appliqué avant le premier rendu des trois fenêtres. La
+vague de Captation suit le niveau réel du micro (statique au repos, opacité seule en
+mouvement réduit). Les états vides de Direct et de Captation partagent la même présentation
+et les badges de direct passent à 11 px. Détail : [livrable 14](livrables/14-revue-code-design-v2.md).
+
 ## États vides et médias
 
 Les grands panneaux sans contenu utilisent un état vide commun : icône, titre,

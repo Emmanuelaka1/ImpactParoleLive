@@ -1,6 +1,6 @@
 # Revue du code et du design — branche `develop_v2`
 
-Lot **ACT-123**, 20-21 octobre 2026. Version applicative inchangée : `2.0.0-alpha.5`.
+Lots **ACT-123** (vague 1) et **ACT-124** (vague 2), 20-21 octobre 2026. Version applicative inchangée : `2.0.0-alpha.5`.
 Branche `develop_v2`, créée depuis `main` (`e7d5deb`), non poussée.
 
 ## Démarche
@@ -106,15 +106,54 @@ boutons ±1 nommés. Onglets ARIA complets. Icônes décoratives masquées aux l
 - Contrat Node : **24 recommandé, sinon 22.16+**, à cause de `isOpen`/`isTransaction` de
   `node:sqlite`.
 
+## Vague 2 (ACT-124) — 21 octobre 2026
+
+Même méthode : un passage visuel (captures Chromium des 13 menus) a orienté trois lots
+parallèles, chacun relu, puis une revue finale du résultat fusionné (6 constats confirmés,
+corrigés et couverts par des tests).
+
+- **Premier lancement non bloquant** : les Bibles embarquées s'importent dans un
+  `worker_threads` (`src/main/bibleImport*.ts`), une transaction par version, reprise si
+  interrompue. La console s'ouvre en **3,5 s au lieu de 34 s** sur un profil neuf. L'écran Bible
+  affiche la progression puis relit recherche et navigateur, sans perdre la position. Mesures
+  au [livrable 07](07-performance-preflight.md). BL-002 reste ouvert : console prête vers 10 s.
+- **Processus principal découpé** : `src/main/index.ts` passe de 949 à 80 lignes
+  (`windows.ts`, `mediaProtocol.ts`, `ipc/<domaine>.ts`). Les 94 canaux sont conservés
+  à l'identique (comparés par script) et leurs **arguments sont validés**
+  (`ipc/validate.ts`, messages en français). Le contrat `window.api` vit dans
+  `src/shared/api.ts` : le renderer n'a plus accès aux types Node. Les fenêtres projection et
+  retour reçoivent un **preload restreint**.
+- **Écrans IA découpés** : IA Audio 840 → 107 lignes, Synthèse vocale 884 → 216 lignes, en
+  hooks et panneaux (`screens/audio`, `screens/tts`, `screens/images`). Le DOM rendu est
+  identique, vérifié sur 58 états, et 91 tests ont été ajoutés.
+- **Finitions visibles** :
+  - entête sans titre tronqué (culte et date sur deux lignes nettes) ;
+  - accueil de la recherche Bible : exemples dans la langue de la Bible active, dernières
+    références trouvées, rappel des raccourcis ;
+  - thème appliqué avant le premier rendu (plus de flash Studio) ;
+  - vague de Captation pilotée par le niveau réel du micro ;
+  - états vides harmonisés ;
+  - libellés sans jargon (« Transcription cloud non configurée », « Analyse biblique »,
+    « Synthèse vocale ») ;
+  - badges de direct à 11 px.
+- **Revue finale** :
+  - identifiants d'écran Linux au-delà de 2^53 acceptés ;
+  - navigateur Bible et recherche conservés à la fin de l'import ;
+  - container query sans trou pour les échelles Windows ;
+  - `bench:electron` qui attend l'import.
+- **Intégration** : `qrcode` est importé par son point d'entrée navigateur (un alias
+  `paths` cassait un golden sous Playwright) et pré-optimisé par Vite. Les goldens attendent
+  toutes les images à chargement différé.
+
 ## Vérifications
 
-| Contrôle | Résultat |
-|---|---|
-| `npm run typecheck` (node, web, tests) | 0 erreur |
-| Vitest avec couverture | **839 tests / 88 fichiers**, 98,03 % lignes, 91,34 % branches |
-| Goldens Playwright | **50 scénarios** régénérés après inspection, stables sur deux exécutions |
-| E2E Electron (41.10.7) | **5/5**, dont un nouveau parcours de sauvegarde/restauration |
-| `npm audit --omit=dev` | 0 vulnérabilité |
+| Contrôle | Vague 1 | Vague 2 (état final) |
+|---|---|---|
+| `npm run typecheck` (node, web, tests) | 0 erreur | 0 erreur |
+| Vitest avec couverture | 839 tests / 88 fichiers, 98,03 % lignes | **1 036 tests / 105 fichiers**, 97,7 % lignes, 91,6 % branches |
+| Goldens Playwright | 50 scénarios régénérés | **50 scénarios** régénérés après inspection, stables sur deux exécutions |
+| E2E Electron (41.10.7) | 5/5 | **6/6**, dont premier lancement et sauvegarde/restauration |
+| `npm audit --omit=dev` | 0 vulnérabilité | 0 vulnérabilité |
 
 Les références visuelles de `main` étaient en partie périmées avant ce lot : l'entête sur
 deux lignes et le raccourci « V » ne correspondaient plus au code. Les 50 captures ont été
@@ -128,19 +167,15 @@ Minuteurs, Sondages compact, Paramètres et la sortie pasteur.
   sans autorisation. L'ajout est délibéré (commit 9a48666) : il faut documenter
   l'autorisation ou retirer ces versions du paquet. La décision revient au commanditaire
   (ACT-001/003).
-- **Premier lancement** : environ 41 s sans fenêtre pendant l'import synchrone des Bibles.
-  À déplacer dans un worker avec écran d'attente.
-- `src/main/index.ts` reste monolithique : 92 handlers IPC sans validation d'arguments.
-  Prévoir un découpage par domaine, la validation des arguments et un preload restreint
-  pour les sorties.
+- **Démarrage** : la console est prête vers 10 s au premier lancement comme aux suivants
+  (chargement du renderer). La cible de 5 s (BL-002) reste à atteindre. Pendant l'import,
+  une écriture de la console peut attendre jusqu'à environ 1,5 s, le temps de finir la
+  version en cours.
 - Migrations SQLite éparpillées dans 4 modules. Écrans miroir non recréés au retour d'un
-  écran.
-- Flash du thème Studio au démarrage avant lecture des réglages. Reste de l'échelle
-  typographique sous 11 px. Migration générale des styles en ligne. Refonte éventuelle des
-  thèmes Contraste/Studio Vert.
-- Composants encore volumineux (IA Audio, TTS) : extractions possibles (sélecteur de voix,
-  panneau micro). Vague de Captation décorative, sans lien avec le niveau réel.
+  écran. Pas de contrôle de l'expéditeur IPC côté main (défense en profondeur ; le preload
+  restreint couvre déjà les sorties).
+- Reste de l'échelle typographique sous 11 px (titres de section du menu, métadonnées des
+  chants, miniatures du dock). Migration générale des styles en ligne. Refonte éventuelle
+  des thèmes Contraste/Studio Vert. Libellé « Résultats live » des sondages.
 - Outillage de développement : electron-builder 26, puis electron-vite 3, vite 6+ et
   vitest 3+ (alertes `npm audit` limitées au poste de développement).
-- Le type `Api` du preload importe `electron` : les types Node restent visibles dans le
-  renderer.

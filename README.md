@@ -3,7 +3,7 @@
 Application desktop de projection biblique, chants et médias pour église.
 **Version actuelle :** `2.0.0-alpha.5` — régie, modèles de déroulé, atelier visuels persistant et Text to Speech local.
 **Revue fonctionnelle :** 20 octobre 2026 — voir la [passe par module et ses limites](docs/livrables/12-revue-fonctionnelle.md), le [bilan vérifié](docs/livrables/01-rapport-couverture-objectifs.md) et le [suivi des actions](SUIVI_ACTIONS.md).
-**Revue code et design v2 :** 21 octobre 2026, branche `develop_v2` — fiabilité du direct, sécurité Electron, police Archivo appliquée, contrastes AA, tests typés. Voir le [livrable 14](docs/livrables/14-revue-code-design-v2.md).
+**Revue code et design v2 :** 21 octobre 2026, branche `develop_v2` — fiabilité du direct, sécurité Electron, police Archivo appliquée, contrastes AA, tests typés ; vague 2 : console ouverte en 3,5 s au premier lancement, IPC validé, écrans IA découpés. Voir le [livrable 14](docs/livrables/14-revue-code-design-v2.md).
 **Design des 13 menus :** navigation, formulaires et actions harmonisés, avec dispositions compactes et thèmes clair/contrasté contrôlés. Voir les [changements et validations](docs/design-regie.md).
 **Stack V2 :** Electron + React + TypeScript (electron-vite) · SQLite via **`node:sqlite`** (module intégré à Node/Electron — **aucune compilation native**) · thème « Studio ».
 Les icônes de l'interface sont embarquées dans l'application et restent disponibles hors ligne.

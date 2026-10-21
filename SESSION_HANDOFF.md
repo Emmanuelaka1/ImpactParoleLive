@@ -3,7 +3,7 @@
 > Document de passation. Il résume l'état du projet pour reprendre le travail dans une prochaine session (humain ou Claude) sans perte de contexte.
 
 **Projet :** ImpactParoleLive — application desktop de projection pour église (versets, chants, médias, génération d'images IA, IA audio, sondages, minuteurs, captation/enregistrement).
-**Dernière mise à jour :** 2026-10-21 — branche `develop_v2` (ACT-123, non poussée)
+**Dernière mise à jour :** 2026-10-21 — branche `develop_v2` (ACT-123 et ACT-124, non poussée)
 **Artefact principal :** [docs/cahier_des_charges_ImpactParoleLive.md](docs/cahier_des_charges_ImpactParoleLive.md)
 **Stade :** **V2 `2.0.0-alpha.5` en cours**, construite sur le socle V1 fonctionnel. L’IA Audio propose le classement explicable, l’historique SQLite et un prototype OpenAI Realtime/WebRTC avec VAD local et mesure p50/p95 (ACT-093/094). Les sondages participants P1 fonctionnent sur Wi-Fi local (ACT-095). Le Text to Speech utilise par défaut Chatterbox Multilingual V3 en local : les MP3/WAV importés deviennent des modèles vocaux privés, sans clé ElevenLabs ni téléversement, avec confirmation obligatoire des droits ; ElevenLabs reste optionnel. Un assistant OpenAI améliore désormais le texte dans un aperçu réversible et adapte la mise en forme au moteur choisi (ACT-096/097). Restent notamment : qualification de la qualité et des temps de génération sur le poste cible, validations audio/réseau sur site réel, qualité cloud et extensions avancées de l’atelier visuels, démarrage, recette pilote et packaging signé. Le noyau de l’atelier visuels, les posters vidéo et le ZIP portable sont livrés et vérifiés dans le lot ACT-113 à 117 ci-dessous.
 
@@ -44,6 +44,13 @@ Le document compte **37 sections** + front matter (historique des versions, tabl
 ---
 
 ## 3. Ce qui a été fait (par session)
+
+### Lot du 2026-10-21 — vague 2 de `develop_v2` (ACT-124)
+
+- **Premier lancement** : import des 14 Bibles dans un `worker_threads` (une transaction par version, reprise si interrompue, ignore une version importée entre-temps par l'utilisateur) ; console visible en 3,5 s au lieu de 34 s ; bandeau de progression dans l'écran Bible, recherche et navigateur relus sans perdre la position. Worker chargé depuis `app.asar` (vérifié en paquet).
+- **Main** : `index.ts` 949 → 80 lignes (`windows.ts`, `mediaProtocol.ts`, `ipc/<domaine>.ts`), 94 canaux comparés par script, arguments validés (`ipc/validate.ts`), contrat `window.api` dans `src/shared/api.ts` (plus de types Node dans le renderer, `qrcode/lib/browser` typé à part), preload restreint pour projection/retour.
+- **Renderer** : écrans IA découpés en hooks/panneaux (DOM identique sur 58 états) ; entête, accueil de recherche Bible (exemples dans la langue de la Bible active, historique local), thème mémorisé appliqué avant rendu, vague de Captation pilotée par le micro, libellés sans jargon.
+- **Validation** : 1 036 tests / 105 fichiers, 50 goldens (stables sur deux exécutions), 6 E2E Electron. Reports dans le [livrable 14](docs/livrables/14-revue-code-design-v2.md).
 
 ### Lot du 2026-10-21 — revue du code et du design, branche `develop_v2` (ACT-123)
 

@@ -6,7 +6,12 @@ Ce dossier consolide les livrables de pilotage pour les 16 objectifs principaux 
 
 ## Documents
 
-Dernier lot **ACT-123** : [revue du code et du design](14-revue-code-design-v2.md) sur la branche
+Dernier lot **ACT-124** : vague 2 de la [revue du code et du design](14-revue-code-design-v2.md) —
+console ouverte en 3,5 s au premier lancement, processus principal découpé et IPC validé,
+écrans IA découpés, finitions de l'entête et de la recherche Bible.
+**1 036 tests / 105 fichiers, 50 comparaisons visuelles et 6 parcours Electron réussis.**
+
+Lot précédent **ACT-123** : [revue du code et du design](14-revue-code-design-v2.md) sur la branche
 `develop_v2` — audit vérifié, 9 lots fusionnés, revue finale, police Archivo appliquée et
 contrastes AA. **839 tests / 88 fichiers, 50 comparaisons visuelles et 5 parcours Electron réussis.**
 
