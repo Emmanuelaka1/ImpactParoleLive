@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { useT } from '@/lib/i18n'
 import { formatDuration as fmt } from '@/lib/format'
 import { preferredMicConstraints } from '@/lib/micPreferences'
+import { createLevelMeter, type LevelMeter } from '@/lib/levelMeter'
 import { tabListKeyDown } from '@/lib/ariaTabs'
 import EmptyState from '../EmptyState'
 import { api } from '@/lib/api'
@@ -13,6 +14,16 @@ const SHARE_KINDS = ['screen', 'window'] as const
 type ShareKind = typeof SHARE_KINDS[number]
 /** Collecte ICE bloquée : au-delà, la réponse part avec les candidats déjà réunis. */
 const ICE_TIMEOUT_MS = 3000
+/** Profil de la vague (barres centrales plus hautes) : poids appliqué au niveau du micro. */
+const WAVE_WEIGHTS = [0.35, 0.5, 0.65, 0.8, 0.9, 1, 0.95, 1, 0.9, 0.8, 0.65, 0.5, 0.35]
+
+/**
+ * Niveau publié par levelMeter (0–100) → amplitude de la vague (0–1). La racine carrée rend
+ * visible la voix parlée, dont le RMS reste faible (niveau ≈ 10–30).
+ */
+export function waveAmplitude(level: number): number {
+  return Math.min(1, Math.sqrt(Math.max(0, level) / 100))
+}
 
 /**
  * Module Captation & enregistrement (§36, V2/V3) — volet audio fonctionnel via MediaRecorder
@@ -34,6 +45,8 @@ export default function CaptationScreen({ onBusyChange }: { onBusyChange?: (busy
   const audioPending = useRef(false)
   const mounted = useRef(false)
   const recordingUrls = useRef(new Set<string>())
+  const wave = useRef<HTMLDivElement | null>(null)
+  const meter = useRef<LevelMeter | null>(null)
   const [shareKind, setShareKind] = useState<ShareKind>('screen')
   const [shareSources, setShareSources] = useState<DesktopCaptureSource[]>([])
   const [shareLoading, setShareLoading] = useState(false)
@@ -68,6 +81,7 @@ export default function CaptationScreen({ onBusyChange }: { onBusyChange?: (busy
       mounted.current = false
       audioRequest.current++
       audioPending.current = false
+      stopLevel()
       const current = recorder.current
       if (current) {
         current.ondataavailable = null
@@ -231,6 +245,26 @@ export default function CaptationScreen({ onBusyChange }: { onBusyChange?: (busy
     await api.broadcast.stop().catch(() => undefined)
   }
 
+  /** Niveau écrit directement dans la variable CSS de la vague : aucun rendu React par mesure. */
+  const showLevel = (level: number): void => {
+    wave.current?.style.setProperty('--level', waveAmplitude(level).toFixed(3))
+  }
+  /** Coupe le vumètre (AudioContext fermé) et ramène la vague au repos. */
+  function stopLevel(): void {
+    meter.current?.stop()
+    meter.current = null
+    showLevel(0)
+  }
+  const startLevel = (stream: MediaStream): void => {
+    stopLevel()
+    try {
+      meter.current = createLevelMeter(stream, showLevel)
+    } catch {
+      // La vague est accessoire : sans Web Audio, la prise continue et la vague reste au repos.
+      meter.current = null
+    }
+  }
+
   const start = async (): Promise<void> => {
     if (audioPending.current || recorder.current) return
     audioPending.current = true
@@ -250,7 +284,10 @@ export default function CaptationScreen({ onBusyChange }: { onBusyChange?: (busy
       mr.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data) }
       mr.onstop = () => {
         mr.stream.getTracks().forEach((tr) => tr.stop())
-        if (recorder.current === mr) recorder.current = null
+        if (recorder.current === mr) {
+          recorder.current = null
+          stopLevel()
+        }
         if (!mounted.current || request !== audioRequest.current) return
         const url = URL.createObjectURL(new Blob(chunks, { type: mr.mimeType || 'audio/webm' }))
         recordingUrls.current.add(url)
@@ -261,6 +298,7 @@ export default function CaptationScreen({ onBusyChange }: { onBusyChange?: (busy
       startedAt.current = started
       mr.start()
       recorder.current = mr
+      startLevel(stream)
       setElapsed(0)
       setRecording(true)
     } catch {
@@ -387,8 +425,8 @@ export default function CaptationScreen({ onBusyChange }: { onBusyChange?: (busy
           <div className="big-timer">
             {recording && <span className="rec-dot" />}{fmt(elapsed)}
           </div>
-          <div className="capture-wave" aria-hidden="true">
-            {Array.from({ length: 13 }, (_, i) => <span key={i} />)}
+          <div className="capture-wave" ref={wave} aria-hidden="true">
+            {WAVE_WEIGHTS.map((weight, i) => <span key={i} style={{ '--w': weight, '--i': i } as CSSProperties} />)}
           </div>
           <div className="timer-ctrls">
             {recording

@@ -4,7 +4,7 @@ import { paginate, pageReference } from '@/lib/pagination'
 import { paginateSongItem, paginateSongNavigator, type SongPage } from '@/lib/songPagination'
 import { addToDeroule, derouleErrorKey, updateDerouleItem } from '@/lib/deroule'
 import { LangContext, toLang, translate, type Lang, type Translator } from '@/lib/i18n'
-import { applyTheme, THEMES } from '@/lib/theme'
+import { applyTheme, storedTheme, THEMES } from '@/lib/theme'
 import { getReturnTimer, subscribeReturnTimer } from '@/lib/returnbus'
 import { returnContentOf } from '@/lib/returncontent'
 import { DEFAULT_EMPHASIS_COLOR, emphasisSet } from '@/lib/emphasis'
@@ -164,12 +164,13 @@ export default function App(): JSX.Element {
   // Élément <video> de l'aperçu Médias quand il « pilote » la projection (sync bidirectionnelle).
   const pilotVidRef = useRef<HTMLVideoElement | null>(null)
   const registerPilotVideo = useCallback((el: HTMLVideoElement | null) => { pilotVidRef.current = el }, [])
-  const [day, setDay] = useState('')
+  // Culte courant de l'entête : nom et date sur deux lignes distinctes (jamais coupées au séparateur).
+  const [service, setService] = useState<{ title: string; date: string } | null>(null)
   const refreshService = useCallback((): void => {
     // L'aperçu reste disponible, mais son ancien ID local ne doit pas éditer la nouvelle copie.
     setEditingDerouleId(null)
-    api.service.current().then((service) => setDay(`${service.title} · ${service.date}`))
-      .catch(() => setDay(''))
+    api.service.current().then(({ title, date }) => setService({ title, date }))
+      .catch(() => setService(null))
   }, [])
   // Seule la présence du décompteur compte ici : sa valeur est lue par les moniteurs pasteur.
   const hasReturnTimer = useSyncExternalStore(subscribeReturnTimer, () => getReturnTimer() != null)
@@ -179,7 +180,8 @@ export default function App(): JSX.Element {
   // Contenu envoyé spécifiquement à l'écran pasteur ; sinon il reflète la projection (live). null = miroir.
   const [pastorContent, setPastorContent] = useState<ProjectionPayload | null>(null)
   const [uiLang, setUiLang] = useState<Lang>('fr')
-  const [theme, setTheme] = useState('Studio')
+  // Dernier thème appliqué sur ce poste (déjà posé par main.tsx) jusqu'à la lecture des réglages.
+  const [theme, setTheme] = useState(() => storedTheme() ?? 'Studio')
   const [verseLineBreak, setVerseLineBreak] = useState(false)
   const [monitorTarget, setMonitorTarget] = useState<'assembly' | 'pastor'>('assembly')
   // Dock des sorties replié : seule sa ligne d'entête (actions Projeter comprises) reste visible.
@@ -738,9 +740,12 @@ export default function App(): JSX.Element {
         <header className="top">
           <div className="top-id">
             <span className="top-id-icon" aria-hidden="true"><i className={`ti ${activeNav.icon}`} /></span>
-            <span className="top-id-copy">
+            {/* Infobulle : texte complet quand la largeur impose une ellipse (fenêtre étroite). */}
+            <span className="top-id-copy" title={service ? `${t(`nav.${tab}`)} — ${service.title} · ${service.date}` : t(`nav.${tab}`)}>
               <h1 className="ttl">{t(`nav.${tab}`)}</h1>
-              <span className="day">{day || '—'}</span>
+              {service
+                ? <span className="day"><span className="day-name">{service.title}</span><span className="sr-only">, </span><span className="day-date">{service.date}</span></span>
+                : <span className="day">—</span>}
             </span>
           </div>
 

@@ -32,7 +32,8 @@ vi.mock('@/lib/api', () => ({
 
 import { LangContext } from '@/lib/i18n'
 import { api } from '@/lib/api'
-import BibleScreen from '@/operator/screens/BibleScreen'
+import BibleScreen, { RECENT_REFERENCE_DELAY_MS } from '@/operator/screens/BibleScreen'
+import { readRecentReferences, writeRecentReferences } from '@/lib/bibleRecent'
 import { addToDeroule } from '@/lib/deroule'
 import type { Stage } from '@/operator/stage'
 
@@ -120,6 +121,8 @@ const deferred = <T,>() => {
 beforeEach(() => {
   vi.useFakeTimers()
   vi.clearAllMocks()
+  // L'historique des recherches vit dans le localStorage jsdom : chaque test repart d'un accueil vierge.
+  window.localStorage.clear()
   bibleVersions.mockResolvedValue(versions)
   bibleSearchReference.mockResolvedValue([])
   bibleSearch.mockResolvedValue([])
@@ -1003,5 +1006,113 @@ describe('BibleScreen — robustesse et clavier', () => {
     await settle()
     expect(screen.getByRole('button', { name: 'Jean' })).toHaveAttribute('aria-pressed', 'false')
     expect(bibleChapterVerses).toHaveBeenCalledTimes(1)
+  })
+})
+describe('BibleScreen — accueil de la recherche', () => {
+  const recentRegion = (): HTMLElement => screen.getByRole('region', { name: 'Recherches récentes' })
+  const resultCard = (text: string): HTMLElement => screen.getByText(text).closest('.res') as HTMLElement
+
+  it('propose des exemples qui remplissent le champ et lancent la recherche', async () => {
+    bibleSearchReference.mockResolvedValue([chapterVerse(16, 'Car Dieu a tant aimé le monde')])
+    render(<BibleScreen stage={fakeStage()} />)
+    await flush()
+    const examples = screen.getByRole('region', { name: 'Exemples' })
+    expect(within(examples).getAllByRole('button').map((button) => button.textContent)).toEqual(['Jean 3:16', 'Psaumes 23', 'Romains 8:28-39'])
+    expect(screen.getByRole('region', { name: /Raccourcis/ })).toHaveTextContent('Maj+F10')
+
+    fireEvent.click(within(examples).getByRole('button', { name: 'Jean 3:16' }))
+    expect(searchInput()).toHaveValue('Jean 3:16')
+    expect(searchInput()).toHaveFocus()
+    await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+    expect(bibleSearchReference).toHaveBeenCalledWith('Jean 3:16', 1)
+    expect(screen.getByText('Car Dieu a tant aimé le monde')).toBeInTheDocument()
+    // Une requête saisie remplace l'accueil par les résultats.
+    expect(screen.queryByRole('region', { name: 'Exemples' })).not.toBeInTheDocument()
+  })
+
+  it('mémorise la référence trouvée après une pause, sans les étapes de la frappe, puis la relance', async () => {
+    bibleSearchReference.mockImplementation(async (query: string) => (
+      query === 'Jean 3:1' ? [chapterVerse(1, 'Il y eut un homme')]
+        : query === 'Jean 3:16' ? [chapterVerse(16, 'Car Dieu a tant aimé le monde')]
+          : []
+    ))
+    render(<BibleScreen stage={fakeStage()} />)
+    await flush()
+    expect(within(recentRegion()).getByText('Les références trouvées s’afficheront ici.')).toBeInTheDocument()
+    expect(within(recentRegion()).queryByRole('button')).not.toBeInTheDocument()
+
+    // Chaque act() rend puis lance les effets : la pause démarre à l'affichage des résultats.
+    fireEvent.change(searchInput(), { target: { value: 'Jean 3:1' } })
+    await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+    expect(screen.getByText('Il y eut un homme')).toBeInTheDocument()
+    await act(async () => { await vi.advanceTimersByTimeAsync(RECENT_REFERENCE_DELAY_MS - 300) })
+    fireEvent.change(searchInput(), { target: { value: 'Jean 3:16' } })
+    await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+    // « Jean 3:1 » se serait inscrit pendant cette attente si la frappe ne relançait pas la pause.
+    await act(async () => { await vi.advanceTimersByTimeAsync(RECENT_REFERENCE_DELAY_MS - 100) })
+    expect(readRecentReferences()).toEqual([])
+    await act(async () => { await vi.advanceTimersByTimeAsync(100) })
+    expect(readRecentReferences()).toEqual(['Jean 3:16'])
+
+    fireEvent.change(searchInput(), { target: { value: '' } })
+    await flush()
+    expect(within(recentRegion()).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Jean 3:16'])
+    bibleSearchReference.mockClear()
+    fireEvent.click(within(recentRegion()).getByRole('button', { name: 'Jean 3:16' }))
+    await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+    expect(searchInput()).toHaveValue('Jean 3:16')
+    expect(bibleSearchReference).toHaveBeenCalledWith('Jean 3:16', 1)
+  })
+
+  it('inscrit tout de suite une référence projetée puis efface l’historique sur demande', async () => {
+    bibleSearchReference.mockResolvedValue([chapterVerse(16, 'Car Dieu a tant aimé le monde')])
+    const stage = fakeStage()
+    const view = render(<BibleScreen stage={stage} />)
+    await flush()
+    fireEvent.change(searchInput(), { target: { value: 'jean 3v16' } })
+    await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+    fireEvent.click(within(resultCard('Car Dieu a tant aimé le monde')).getByRole('button', { name: 'Projeter' }))
+    expect(stage.go).toHaveBeenCalledTimes(1)
+    // Onglet quitté avant la pause : la référence projetée est déjà inscrite, sous sa forme résolue.
+    view.unmount()
+    expect(readRecentReferences()).toEqual(['Jean 3:16'])
+
+    render(<BibleScreen stage={fakeStage()} />)
+    await flush()
+    expect(within(recentRegion()).getByRole('button', { name: 'Jean 3:16' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Effacer l’historique des recherches' }))
+    expect(readRecentReferences()).toEqual([])
+    expect(within(recentRegion()).getByText('Les références trouvées s’afficheront ici.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Effacer l’historique des recherches' })).not.toBeInTheDocument()
+  })
+
+  it('n’inscrit pas les recherches par mots-clés et repasse en mode référence pour une recherche récente', async () => {
+    writeRecentReferences(['Romains 8:28-39'])
+    bibleSearch.mockResolvedValue([keywordVerse('Jean 8:12', 90, 'Je suis la lumière du monde')])
+    render(<BibleScreen stage={fakeStage()} />)
+    await flush()
+    fireEvent.click(screen.getByRole('button', { name: /mots-clés/i }))
+    const examples = screen.getByRole('region', { name: 'Exemples' })
+    fireEvent.click(within(examples).getByRole('button', { name: 'lumière du monde' }))
+    await act(async () => { await vi.advanceTimersByTimeAsync(200) })
+    expect(bibleSearch).toHaveBeenCalledWith('lumière du monde', 1)
+    expect(screen.getByText('Je suis la lumière du monde')).toBeInTheDocument()
+    await act(async () => { await vi.advanceTimersByTimeAsync(RECENT_REFERENCE_DELAY_MS + 100) })
+    expect(readRecentReferences()).toEqual(['Romains 8:28-39'])
+
+    fireEvent.change(searchInput(), { target: { value: '' } })
+    await flush()
+    fireEvent.click(within(recentRegion()).getByRole('button', { name: 'Romains 8:28-39' }))
+    await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+    expect(bibleSearchReference).toHaveBeenCalledWith('Romains 8:28-39', 1)
+    expect(screen.getByRole('button', { name: /mots-clés/i })).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  it('traduit l’accueil en anglais', async () => {
+    render(<LangContext.Provider value="en"><BibleScreen stage={fakeStage()} /></LangContext.Provider>)
+    await flush()
+    expect(within(screen.getByRole('region', { name: 'Examples' })).getByRole('button', { name: 'John 3:16' })).toBeInTheDocument()
+    expect(within(screen.getByRole('region', { name: 'Recent searches' })).getByText('References you find will appear here.')).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: /Shortcuts/ })).toHaveTextContent('Shift+F10')
   })
 })

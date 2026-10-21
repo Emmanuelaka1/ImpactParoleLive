@@ -852,6 +852,58 @@
 .content-bible .bible-search-card > .hintline.danger { color: var(--danger); }
 /* Ajout raté dans l'en-tête du navigateur : même place que le succès, teinte d'erreur. */
 .content-bible .refpick-head .flash.danger { color: var(--danger); }
+/* Accueil de la recherche sans requête : exemples, références récentes, raccourcis en pied de carte. */
+.content-bible .bible-welcome {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto;
+  display: flex; flex-direction: column; gap: 18px;
+  margin-top: 14px; padding: 16px 2px 2px; border-top: 1px solid var(--line);
+}
+.content-bible .bible-welcome-group { display: flex; flex-direction: column; gap: 9px; min-width: 0; }
+.content-bible .bible-welcome-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 24px; }
+.content-bible .bible-welcome-label {
+  display: inline-flex; align-items: center; gap: 6px; margin: 0;
+  color: var(--muted); font-size: var(--fs-2xs); font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
+}
+.content-bible .bible-welcome-label i { color: var(--hint); font-size: 14px; }
+.content-bible .bible-welcome-chips { display: flex; flex-wrap: wrap; gap: 7px; margin: 0; padding: 0; list-style: none; }
+.content-bible .bible-welcome-chip {
+  display: inline-flex; align-items: center; min-height: 30px; padding: 0 12px;
+  border: 1px solid var(--ui-border, var(--line)); border-radius: 999px; background: var(--bg);
+  color: var(--txt); font: 550 var(--fs-xs)/1.2 var(--font); cursor: pointer; transition: var(--t-colors);
+}
+.content-bible .bible-welcome-chip:hover { border-color: var(--accent); background: var(--bg3); }
+.content-bible .bible-welcome-chip.recent { color: var(--muted); }
+.content-bible .bible-welcome-chip.recent:hover { color: var(--txt); }
+.content-bible .bible-welcome-clear {
+  display: inline-flex; align-items: center; gap: 5px; padding: 3px 7px; border: 0; border-radius: 6px;
+  background: transparent; color: var(--muted); font: 500 var(--fs-xs)/1.2 var(--font); cursor: pointer; transition: var(--t-colors);
+}
+.content-bible .bible-welcome-clear:hover { color: var(--txt); background: var(--bg3); }
+.content-bible .bible-welcome-empty { margin: 0; color: var(--muted); font-size: var(--fs-xs); line-height: 1.5; }
+.content-bible .bible-welcome-keys {
+  display: flex; flex-direction: column; gap: 9px;
+  margin-top: auto; padding-top: 14px; border-top: 1px dashed var(--line);
+}
+.content-bible .bible-welcome-keys ul { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 0; padding: 0; list-style: none; }
+.content-bible .bible-welcome-keys li { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); font-size: var(--fs-xs); }
+.content-bible .bible-welcome-kbds { display: inline-flex; flex: none; gap: 3px; }
+.content-bible .bible-welcome-keys kbd {
+  padding: 2px 6px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px;
+  background: var(--bg3); color: var(--txt); font: 600 var(--fs-2xs)/1.3 var(--mono);
+}
+/* Zone de travail étroite : la carte, basse mais large, prend la hauteur de l'accueil (au lieu de 164 px),
+   exemples et récentes côte à côte ; les raccourcis restent dans les infobulles pour garder le déroulé visible. */
+@container operator-workspace (max-width: 980px) {
+  .content-bible .bible-screen > .bible-search-layout:not(.has-results):has(.bible-welcome) {
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .content-bible .bible-welcome { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; gap: 12px 22px; padding-top: 12px; margin-top: 10px; }
+  .content-bible .bible-welcome-keys { display: none; }
+}
+@container operator-workspace (max-width: 560px) {
+  .content-bible .bible-welcome { grid-template-columns: minmax(0, 1fr); }
+}
+
 /* Curseur clavier de la liste multi-versets (aria-activedescendant), visible quand la liste a le focus. */
 .content-bible .ref-results .chapterread:focus .vline.cur {
   outline: 2px solid var(--focus-ring, var(--accent));

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { applyTheme, isLightTheme, resolveTheme, THEMES } from '@/lib/theme'
+import { applyStoredTheme, applyTheme, isLightTheme, resolveTheme, storedTheme, THEME_STORAGE_KEY, THEMES } from '@/lib/theme'
 
 describe('resolveTheme', () => {
   it('renvoie les variables du thème demandé', () => {
@@ -127,5 +127,52 @@ describe('applyTheme', () => {
     vi.stubGlobal('requestAnimationFrame', undefined)
     applyTheme('Studio')
     expect(document.documentElement.classList.contains('theme-switching')).toBe(false)
+  })
+})
+
+describe('thème mémorisé (démarrage sans flash Studio)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    window.localStorage.clear()
+    document.documentElement.removeAttribute('style')
+    document.documentElement.removeAttribute('data-theme')
+    document.documentElement.className = ''
+  })
+
+  it('mémorise le dernier thème appliqué, Studio pour un nom inconnu', () => {
+    applyTheme('Daylight')
+    expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe('Daylight')
+    expect(storedTheme()).toBe('Daylight')
+    applyTheme('Inexistant')
+    expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe('Studio')
+  })
+
+  it('ignore un thème mémorisé inconnu ou hérité d’Object', () => {
+    window.localStorage.setItem(THEME_STORAGE_KEY, 'constructor')
+    expect(storedTheme()).toBeNull()
+    window.localStorage.setItem(THEME_STORAGE_KEY, 'Thème supprimé')
+    expect(storedTheme()).toBeNull()
+  })
+
+  it('applique avant le premier rendu le thème mémorisé, sinon Studio', () => {
+    window.localStorage.setItem(THEME_STORAGE_KEY, 'Contraste')
+    expect(applyStoredTheme()).toBe('Contraste')
+    expect(document.documentElement.dataset.theme).toBe('Contraste')
+    expect(document.documentElement.style.getPropertyValue('--accent')).toBe(THEMES.Contraste['--accent'])
+
+    window.localStorage.clear()
+    expect(applyStoredTheme()).toBe('Studio')
+    expect(document.documentElement.dataset.theme).toBe('Studio')
+  })
+
+  it('reste utilisable quand le stockage local est bloqué', () => {
+    vi.stubGlobal('localStorage', {
+      getItem: () => { throw new Error('SecurityError') },
+      setItem: () => { throw new Error('QuotaExceededError') }
+    })
+    expect(storedTheme()).toBeNull()
+    expect(applyStoredTheme()).toBe('Studio')
+    expect(() => applyTheme('Brume')).not.toThrow()
+    expect(document.documentElement.dataset.theme).toBe('Brume')
   })
 })

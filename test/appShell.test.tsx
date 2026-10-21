@@ -295,3 +295,50 @@ describe('textes de la régie traduits', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument()
   }, 15_000)
 })
+
+describe('entête et thème de démarrage', () => {
+  it('affiche le culte et sa date sur deux lignes, sans séparateur orphelin, texte complet en infobulle', async () => {
+    vi.spyOn(api.service, 'current').mockResolvedValue({ title: 'Culte du dimanche', date: 'mercredi 21 octobre' })
+    await start()
+    const copy = screen.getByRole('heading', { level: 1, name: 'Bible' }).parentElement as HTMLElement
+    expect(copy.querySelector('.day-name')).toHaveTextContent(/^Culte du dimanche$/)
+    expect(copy.querySelector('.day-date')).toHaveTextContent(/^mercredi 21 octobre$/)
+    expect(copy.querySelector('.day')?.textContent).not.toContain('·')
+    expect(copy).toHaveAttribute('title', 'Bible — Culte du dimanche · mercredi 21 octobre')
+  })
+
+  it('garde un tiret quand le culte courant est illisible', async () => {
+    vi.spyOn(api.service, 'current').mockRejectedValue(new Error('base indisponible'))
+    await start()
+    const copy = screen.getByRole('heading', { level: 1, name: 'Bible' }).parentElement as HTMLElement
+    expect(copy.querySelector('.day')).toHaveTextContent(/^—$/)
+    expect(copy).toHaveAttribute('title', 'Bible')
+  })
+
+  it('démarre sur le dernier thème mémorisé, puis suit le thème des réglages une fois lus', async () => {
+    const store = new Map<string, string>([['ipl.theme', 'Daylight']])
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => { store.set(key, value) }
+    })
+    const base = await api.settings.get()
+    let resolveSettings!: (settings: AppSettingsView) => void
+    vi.spyOn(api.settings, 'get').mockReturnValue(new Promise((resolve) => { resolveSettings = resolve }))
+    vi.spyOn(api.media, 'list').mockResolvedValue(media)
+    vi.spyOn(api.projection, 'setBackground').mockResolvedValue(undefined)
+    vi.spyOn(api.returnScreen, 'setBackground').mockResolvedValue(undefined)
+    const setTheme = vi.spyOn(api.projection, 'setTheme').mockResolvedValue(undefined)
+    await act(async () => { render(<App />) })
+
+    // Réglages pas encore lus : ni la console ni les sorties ne repassent par Studio.
+    expect(document.documentElement.dataset.theme).toBe('Daylight')
+    expect(screen.getByRole('combobox', { name: 'Thème' })).toHaveValue('Daylight')
+    expect(setTheme).toHaveBeenCalledWith('Daylight')
+    expect(setTheme).not.toHaveBeenCalledWith('Studio')
+
+    await act(async () => { resolveSettings({ ...base, appLanguage: 'fr', theme: 'Brume' }) })
+    expect(document.documentElement.dataset.theme).toBe('Brume')
+    expect(screen.getByRole('combobox', { name: 'Thème' })).toHaveValue('Brume')
+    expect(store.get('ipl.theme')).toBe('Brume')
+  })
+})

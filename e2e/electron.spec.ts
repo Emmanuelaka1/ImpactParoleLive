@@ -532,7 +532,7 @@ test('parcours réel Electron : contenus, direct, IA locale, sorties et persista
     // IA Audio en saisie manuelle : détection, validation dans la Bible SQLite puis projection.
     await restartedOperator.locator('[data-tab="audio"]').click()
     const audio = restartedOperator.locator('.content-audio .grid2').first()
-    await expect(audio.getByText('OPENAI_API_KEY absent')).toBeVisible()
+    await expect(audio.getByText('Transcription cloud non configurée (clé OpenAI absente).')).toBeVisible()
     await audio.locator('textarea').fill('Le message cite Jean 3:16 pour parler de la vie éternelle.')
     const detectedVerse = audio.locator('.res').filter({ hasText: 'Jean 3:16' }).first()
     await expect(detectedVerse).toContainText('Car Dieu a tant aimé le monde', { timeout: 20_000 })

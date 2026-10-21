@@ -2,8 +2,15 @@
  * Thèmes d'affichage (§15) : chaque thème est un jeu de variables CSS appliquées sur :root.
  * Studio = thème par défaut (valeurs de studio.css). Les autres restylent l'interface.
  */
+import { readStored, writeStored } from './safeStorage'
 
 export type ThemeVars = Record<string, string>
+
+/**
+ * Dernier thème appliqué sur ce poste, partagé par la régie et les sorties (même origine).
+ * Il n'est qu'un cache d'affichage : les réglages SQLite restent la source de vérité une fois lus.
+ */
+export const THEME_STORAGE_KEY = 'ipl.theme'
 
 // Variables de typographie de projection (§15 : police, couleur, alignement, ombre, format de référence).
 // Jetons d'encre : --danger-ink (texte posé sur --danger), --pastor / --highlight (envoi pasteur, surlignage),
@@ -96,10 +103,31 @@ export function isLightTheme(name: string | undefined): boolean {
   return resolveTheme(name)['--color-scheme'] === 'light'
 }
 
-/** Applique un thème en posant ses variables CSS sur :root (idempotent). */
+/** Nom d'un thème connu (et non d'une propriété héritée d'Object). */
+const isKnownTheme = (name: string | null | undefined): name is string =>
+  name != null && Object.prototype.hasOwnProperty.call(THEMES, name)
+
+/** Dernier thème mémorisé, ou null (absent, inconnu ou stockage indisponible). */
+export function storedTheme(): string | null {
+  const name = readStored(THEME_STORAGE_KEY)
+  return isKnownTheme(name) ? name : null
+}
+
+/**
+ * À appeler avant le premier rendu d'une fenêtre : applique le dernier thème connu (Studio sinon)
+ * pour que la console n'affiche plus Studio le temps de lire les réglages. Renvoie le nom appliqué.
+ */
+export function applyStoredTheme(): string {
+  const name = storedTheme() ?? 'Studio'
+  applyTheme(name)
+  return name
+}
+
+/** Applique un thème en posant ses variables CSS sur :root (idempotent) et le mémorise localement. */
 export function applyTheme(name: string | undefined): void {
   if (typeof document === 'undefined') return
   const vars = resolveTheme(name)
+  writeStored(THEME_STORAGE_KEY, isKnownTheme(name) ? name : 'Studio')
   const root = document.documentElement
   // Les transitions sont coupées le temps d'un rendu (cf. .theme-switching dans studio.css) :
   // sinon les centaines de versets, numéros et livres de la Bible animent chacun leur couleur.

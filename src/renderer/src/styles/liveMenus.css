@@ -111,7 +111,7 @@
 .op .content-minuteurs .timer-preset-copy strong { font-size: 14px; font-weight: 650; }
 .op .content-minuteurs .timer-preset-copy > span { color: var(--muted); font-family: var(--font); font-size: 12px; }
 .op .content-minuteurs .timer-preset-actions .iconbtn.danger { margin-left: 5px; }
-.op .content-minuteurs .timer-active-badge { font-size: 10px; letter-spacing: 0; text-transform: none; }
+.op .content-minuteurs .timer-active-badge { font-size: var(--fs-2xs); letter-spacing: 0; text-transform: none; }
 .op .content-minuteurs .timer-preset-form label { color: var(--txt); font-size: 12px; }
 
 /* Projection: the gallery is a bounded library beside the working preview. */

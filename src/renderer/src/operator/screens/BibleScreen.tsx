@@ -7,15 +7,19 @@ import { addToDeroule, derouleErrorKey } from '@/lib/deroule'
 import type { PerPage } from '@/lib/derouleUi'
 import { useT } from '@/lib/i18n'
 import { filterVisibleBibleVersions, orderBibleVersions, pickDefaultBibleVersion } from '@/lib/bibleVersions'
+import { readRecentReferences, recentReferenceLabel, withRecentReference, writeRecentReferences } from '@/lib/bibleRecent'
 import type { Stage } from '../stage'
 import BibleBrowser, { type BibleBrowseTarget } from './BibleBrowser'
 import BiblePlanPanel from './BiblePlanPanel'
 import BibleSelectionHeader from '../BibleSelectionHeader'
+import BibleSearchWelcome from '../BibleSearchWelcome'
 import { isContextMenuKey, menuFocusTarget, useContextMenuA11y } from '../useContextMenuA11y'
 
 const MIN_SEARCH_CHARS = 2
 const MIN_KEYWORD_SCORE = 20
 const MAX_RENDERED_RESULTS = 40
+/** Pause après laquelle une référence trouvée entre dans l'historique (pas chaque étape de la frappe). */
+export const RECENT_REFERENCE_DELAY_MS = 1500
 const searchableLength = (q: string): number => q.replace(/[^\p{L}\p{N}]/gu, '').length
 const stripBookAccents = (value: string): string =>
   value
@@ -90,6 +94,8 @@ export default function BibleScreen({
   const [refSelection, setRefSelection] = useState<Set<number>>(new Set())
   const [refAnchor, setRefAnchor] = useState<number | null>(null)
   const [refCursor, setRefCursor] = useState<number | null>(null) // curseur clavier de la liste multi-versets
+  const [recentReferences, setRecentReferences] = useState<string[]>(readRecentReferences)
+  const searchField = useRef<HTMLInputElement>(null)
   const searchSeq = useRef(0)
   const browseTargetSeq = useRef(0)
   const keywordPreviewTimer = useRef<number | null>(null)
@@ -104,8 +110,25 @@ export default function BibleScreen({
     setFlash(message)
     flashTimer.current = window.setTimeout(() => setFlash(''), 1800)
   }
+  /** Historique local des références trouvées (relu à chaque ajout : il est partagé avec les autres montages). */
+  const rememberReference = (label: string): void => {
+    const next = withRecentReference(readRecentReferences(), label)
+    writeRecentReferences(next)
+    setRecentReferences(next)
+  }
+  const clearRecentReferences = (): void => {
+    writeRecentReferences([])
+    setRecentReferences([])
+  }
+  /** Utiliser un résultat de référence (aperçu, projection, déroulé) l'inscrit sans attendre la pause. */
+  const rememberShownReference = (): void => {
+    if (mode === 'search' && searchKind === 'reference' && !searching && results.length) {
+      rememberReference(recentReferenceLabel(results, query))
+    }
+  }
   /** Ajout au déroulé via la file partagée : l'erreur reste affichée jusqu'au prochain ajout réussi. */
   const addDer = ({ label, payload }: Pick<VerseSelection, 'label' | 'payload'>): void => {
+    rememberShownReference()
     void addToDeroule(label, 'verse', payload).then(() => {
       setAddError('')
       showFlash(t('core.addedToPlan', { label }))
@@ -116,10 +139,13 @@ export default function BibleScreen({
     })
   }
   const previewSelection = (selection: VerseSelection | null): void => {
-    if (selection) stage.preview(selection.slide, selection.payload)
+    if (!selection) return
+    rememberShownReference()
+    stage.preview(selection.slide, selection.payload)
   }
   const projectSelection = (selection: VerseSelection | null): void => {
     if (!selection) return
+    rememberShownReference()
     setProjectedDerouleId(null)
     stage.go(selection.payload, selection.slide)
   }
@@ -206,6 +232,15 @@ export default function BibleScreen({
     }, searchKind === 'reference' ? 0 : 120)
     return () => clearTimeout(id)
   }, [query, active, mode, searchKind])
+
+  // Une référence trouvée entre dans l'historique après une courte pause : « Jean 3:1 », étape de la
+  // frappe de « Jean 3:16 », n'y figure pas. Un nouveau résultat ou une nouvelle recherche relance la pause.
+  useEffect(() => {
+    if (mode !== 'search' || searchKind !== 'reference' || searching || !results.length) return undefined
+    const label = recentReferenceLabel(results, query)
+    const id = window.setTimeout(() => rememberReference(label), RECENT_REFERENCE_DELAY_MS)
+    return () => window.clearTimeout(id)
+  }, [results, searching, mode, searchKind])
 
   useEffect(() => {
     if (mode !== 'compare') return
@@ -360,6 +395,21 @@ export default function BibleScreen({
     setKeywordMenu(null)
     setSearchKind((kind) => (kind === 'reference' ? 'keywords' : 'reference'))
   }
+  /** Exemple ou recherche récente : remplit le champ (dans le bon mode) et lance la recherche. */
+  const runWelcomeSearch = (text: string, kind: SearchKind): void => {
+    clearKeywordPreviewTimer()
+    setKeywordMenu(null)
+    if (kind !== searchKind) {
+      setResults([])
+      setSearchError('')
+      setRefSelection(new Set())
+      setRefAnchor(null)
+      setRefCursor(null)
+      setSearchKind(kind)
+    }
+    setQuery(text)
+    searchField.current?.focus()
+  }
   const verseOptionId = (verse: number): string => `${listId}-verse-${verse}`
   const selectReferenceRange = (from: number, to: number): void => {
     const ai = groupResults.findIndex((r) => r.verse === from)
@@ -507,7 +557,7 @@ export default function BibleScreen({
                 <i className={`ti ${searchModeIcon}`} />
                 <span>{searchModeLabel}</span>
               </button>
-              <input autoFocus value={query} list={searchKind === 'reference' ? 'bible-reference-suggestions' : undefined} placeholder={searchPlaceholder} onChange={(e) => setQuery(e.target.value)} />
+              <input ref={searchField} autoFocus value={query} list={searchKind === 'reference' ? 'bible-reference-suggestions' : undefined} placeholder={searchPlaceholder} onChange={(e) => setQuery(e.target.value)} />
               <datalist id="bible-reference-suggestions">
                 {referenceBookOptions.map((option) => (
                   <option key={option.value} value={option.value} label={option.label} />
@@ -540,6 +590,10 @@ export default function BibleScreen({
             ) : searchKind === 'keywords' && !searchReady ? (
               <div className="hintline">{t('bible.keywordStartHint')}</div>
             ) : null}
+
+            {!query.trim() && (
+              <BibleSearchWelcome kind={searchKind} recent={recentReferences} onRun={runWelcomeSearch} onClearRecent={clearRecentReferences} />
+            )}
 
             {searching || !searchReady ? null : !hasRenderableResults ? (
               <div className="empty">

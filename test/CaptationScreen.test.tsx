@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { LangContext } from '@/lib/i18n'
-import CaptationScreen from '@/operator/screens/CaptationScreen'
+import CaptationScreen, { waveAmplitude } from '@/operator/screens/CaptationScreen'
 
 const mocks = vi.hoisted(() => ({ sources: vi.fn(), startBroadcast: vi.fn(), stopBroadcast: vi.fn(), offers: vi.fn(), answer: vi.fn() }))
 vi.mock('@/lib/api', () => ({
@@ -11,6 +11,12 @@ vi.mock('@/lib/api', () => ({
     broadcast: { start: mocks.startBroadcast, stop: mocks.stopBroadcast, offers: mocks.offers, answer: mocks.answer }
   }
 }))
+// Vumètre simulé : sans Web Audio (jsdom), le vrai renverrait null ; chaque test peut capter le niveau publié.
+const meter = vi.hoisted(() => ({
+  create: vi.fn((_stream: MediaStream, _onLevel: (level: number) => void): { stop: () => void } | null => null),
+  stop: vi.fn()
+}))
+vi.mock('@/lib/levelMeter', () => ({ createLevelMeter: meter.create }))
 
 /** Connexion pair simulée : une offre « invalide » échoue à setRemoteDescription. */
 class FakePeer {
@@ -288,5 +294,79 @@ describe('CaptationScreen', () => {
     const windowTab = screen.getByRole('tab', { name: 'Fenêtre précise' })
     expect(windowTab).toHaveAttribute('aria-selected', 'true')
     expect(windowTab).toHaveFocus()
+  })
+})
+describe('CaptationScreen — vague suivant le micro', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mocks.sources.mockResolvedValue([])
+    mocks.stopBroadcast.mockResolvedValue(undefined)
+  })
+  afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
+
+  const recorderFor = (stream: { getTracks: () => Array<{ stop: () => void }> }) => {
+    const mr = {
+      stream, state: 'inactive', mimeType: 'audio/webm', onstop: null as null | (() => void), ondataavailable: null,
+      start: vi.fn(() => { mr.state = 'recording' }),
+      stop: vi.fn(() => { mr.state = 'inactive'; mr.onstop?.() })
+    }
+    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: vi.fn().mockResolvedValue(stream) } })
+    vi.stubGlobal('MediaRecorder', vi.fn().mockImplementation(() => mr))
+    vi.stubGlobal('URL', { createObjectURL: vi.fn(() => 'blob:prise'), revokeObjectURL: vi.fn() })
+    return mr
+  }
+
+  it('adoucit et borne le niveau publié par le vumètre', () => {
+    expect(waveAmplitude(0)).toBe(0)
+    expect(waveAmplitude(25)).toBe(0.5)
+    expect(waveAmplitude(100)).toBe(1)
+    expect(waveAmplitude(400)).toBe(1)
+    expect(waveAmplitude(-3)).toBe(0)
+  })
+
+  it('reste statique au repos, suit le niveau réel pendant la prise puis revient au repos', async () => {
+    let publish: (level: number) => void = () => undefined
+    meter.create.mockImplementation((_stream, onLevel) => { publish = onLevel; return { stop: meter.stop } })
+    const stream = { getTracks: () => [{ stop: vi.fn() }] }
+    recorderFor(stream)
+    const view = render(<CaptationScreen />)
+    const wave = view.container.querySelector('.capture-wave') as HTMLElement
+    expect(wave.children).toHaveLength(13)
+    expect((wave.children[6] as HTMLElement).style.getPropertyValue('--w')).toBe('0.95')
+    expect(wave.style.getPropertyValue('--level')).toBe('')
+    expect(meter.create).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Démarrer' }))
+    await screen.findByRole('button', { name: 'Arrêter' })
+    expect(meter.create).toHaveBeenCalledWith(stream, expect.any(Function))
+    publish(25)
+    expect(wave.style.getPropertyValue('--level')).toBe('0.500')
+    publish(100)
+    expect(wave.style.getPropertyValue('--level')).toBe('1.000')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Arrêter' }))
+    await screen.findByRole('button', { name: 'Démarrer' })
+    expect(meter.stop).toHaveBeenCalledTimes(1)
+    expect(wave.style.getPropertyValue('--level')).toBe('0.000')
+  })
+
+  it('libère le vumètre quand l’onglet se ferme pendant la prise', async () => {
+    meter.create.mockImplementation(() => ({ stop: meter.stop }))
+    const mr = recorderFor({ getTracks: () => [{ stop: vi.fn() }] })
+    const view = render(<CaptationScreen />)
+    fireEvent.click(screen.getByRole('button', { name: 'Démarrer' }))
+    await waitFor(() => expect(mr.start).toHaveBeenCalled())
+    view.unmount()
+    expect(meter.stop).toHaveBeenCalledTimes(1)
+  })
+
+  it('enregistre quand même si le vumètre ne peut pas démarrer', async () => {
+    meter.create.mockImplementation(() => { throw new Error('AudioContext refusé') })
+    const mr = recorderFor({ getTracks: () => [{ stop: vi.fn() }] })
+    render(<CaptationScreen />)
+    fireEvent.click(screen.getByRole('button', { name: 'Démarrer' }))
+    expect(await screen.findByRole('button', { name: 'Arrêter' })).toBeInTheDocument()
+    expect(mr.start).toHaveBeenCalled()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 })
