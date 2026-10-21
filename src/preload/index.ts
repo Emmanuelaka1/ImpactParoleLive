@@ -49,7 +49,8 @@ import type {
   TtsStatus,
   TtsVoice,
   TtsVoiceSample,
-  ThemePayload
+  ThemePayload,
+  ReferenceStyle
 } from '../shared/types'
 import { OUTPUT_WINDOW_ARGUMENT, type Api, type OutputApi } from '../shared/api'
 
@@ -72,6 +73,7 @@ const projectionUpdate = subscribeLatest<ProjectionPayload>(ipcRenderer, 'projec
 })
 const projectionBackground = subscribeLatest<ProjectionBackground>(ipcRenderer, 'projection:background')
 const projectionTheme = subscribeLatest<ThemePayload>(ipcRenderer, 'projection:theme')
+const projectionReferenceStyle = subscribeLatest<ReferenceStyle>(ipcRenderer, 'projection:referenceStyle')
 const returnTimer = subscribeLatest<ReturnTimer>(ipcRenderer, 'return:timer')
 const returnBackground = subscribeLatest<ProjectionBackground>(ipcRenderer, 'return:background')
 
@@ -215,7 +217,10 @@ const api: Api = {
     onBackground: projectionBackground.subscribe,
     // Thème (opérateur → sorties, application à chaud) : référence et variables résolues par la régie
     setTheme: send<ThemePayload>('projection:theme'),
-    onTheme: projectionTheme.subscribe
+    onTheme: projectionTheme.subscribe,
+    // Style de la référence biblique (opérateur → sorties), rejoué par le main au (re)chargement
+    setReferenceStyle: send<ReferenceStyle>('projection:referenceStyle'),
+    onReferenceStyle: projectionReferenceStyle.subscribe
   },
   returnScreen: {
     setTimer: send<ReturnTimer>('return:timer'),
@@ -242,7 +247,8 @@ const outputApi: OutputApi = {
     onUpdate: api.projection.onUpdate,
     onControl: api.projection.onControl,
     onBackground: api.projection.onBackground,
-    onTheme: api.projection.onTheme
+    onTheme: api.projection.onTheme,
+    onReferenceStyle: api.projection.onReferenceStyle
   },
   returnScreen: {
     onTimer: api.returnScreen.onTimer,

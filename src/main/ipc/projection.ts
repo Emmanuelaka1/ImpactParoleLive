@@ -3,6 +3,7 @@ import type { WindowManager } from '../windows'
 import type { ProjectionBackground, ProjectionPayload, ReturnTimer, VideoControl } from '../../shared/types'
 import { anyNumber, boolean, finite, nullable, object, oneOf, optional, record, text, type Validator } from './validate'
 import { themePayload } from './themeValidation'
+import { referenceStyle } from './referenceStyleValidation'
 
 const PAYLOAD_KINDS = ['verse', 'song', 'image', 'timer', 'poll', 'text', 'liveCapture', 'home', 'black', 'blank', 'clear'] as const
 
@@ -36,7 +37,10 @@ export const returnTimer = object<ReturnTimer>({
   alert: optional(oneOf(['warn', 'over'] as const))
 })
 
-/** Relais opérateur → sorties : projection assemblée, écran de retour pasteur, commandes vidéo et thème. */
+/**
+ * Relais opérateur → sorties : projection assemblée, écran de retour pasteur, commandes vidéo,
+ * thème et style de la référence biblique.
+ */
 export function registerProjectionIpc(windows: WindowManager): void {
   ipcMain.handle('projection:show', (_e, payload: unknown, options: unknown) =>
     windows.showProjection(projectionPayload(payload, 'Contenu projeté'), showOptions(options, 'Options de projection')))
@@ -45,6 +49,9 @@ export function registerProjectionIpc(windows: WindowManager): void {
   // Thème : référence et variables résolues par la régie, vérifiées avant d'être posées sur :root.
   ipcMain.handle('projection:theme', (_e, theme: unknown) =>
     windows.relayToOutputs('projection:theme', themePayload(theme, 'Thème')))
+  // Style de la référence biblique : mémorisé par le main et rejoué aux sorties qui (re)chargent.
+  ipcMain.handle('projection:referenceStyle', (_e, style: unknown) =>
+    windows.setReferenceStyle(referenceStyle(style, 'Style de référence')))
   ipcMain.handle('projection:background', (_e, background: unknown) =>
     windows.setProjectionBackground(projectionBackground(background, 'Fond de projection')))
   ipcMain.handle('return:timer', (_e, timer: unknown) => windows.setReturnTimer(returnTimer(timer, 'Décompteur pasteur')))

@@ -3,6 +3,7 @@ import { getSettingsView, saveSettings } from '../db'
 import type { AppSettingsView } from '../../shared/types'
 import { anyNumber, boolean, finite, list, nullable, object, optional, text } from './validate'
 import { customThemes } from './themeValidation'
+import { referenceStyle } from './referenceStyleValidation'
 
 const backgroundId = optional(nullable(finite()))
 /** Voile : saveSettings le borne entre 0 et 1 (une valeur non finie retombe sur la valeur par défaut). */
@@ -31,7 +32,9 @@ export const settingsPatch = object<Partial<AppSettingsView>>({
   defaultReturnHomeBackgroundId: backgroundId,
   defaultReturnHomeScrim: scrim,
   verseLineBreak: optional(boolean),
-  customThemes: optional(customThemes)
+  customThemes: optional(customThemes),
+  // Style de la référence biblique : complet et validé (énumérations, #rrggbb, opacité 0–1).
+  referenceStyle: optional(referenceStyle)
 })
 
 export function registerSettingsIpc(): void {

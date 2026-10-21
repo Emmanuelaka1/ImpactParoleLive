@@ -67,6 +67,16 @@ async function expectGolden(page: Page, name: string, fullPage = true): Promise<
   await expect(page).toHaveScreenshot(name, { fullPage })
 }
 
+/** Style de la référence relayé par la régie (canal du mock navigateur), avant le contenu projeté. */
+async function sendReferenceStyle(page: Page, style: object): Promise<void> {
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+  await page.evaluate((value) => {
+    const channel = new BroadcastChannel('ipl-reference-style')
+    channel.postMessage(value)
+    channel.close()
+  }, style)
+}
+
 async function sendProjection(page: Page, payload: object): Promise<void> {
   // Le mock BroadcastChannel n'a pas le cache de rejeu du preload Electron :
   // laisser les effets React s'abonner avant le premier message du scénario.
@@ -598,5 +608,46 @@ for (const target of ['projection', 'return'] as const) {
         && node.scrollWidth <= node.clientWidth + 1 && parseFloat(getComputedStyle(node).fontSize) >= 32
     })).toBe(true)
     await expectGolden(page, `${target}-song-pages.png`, false)
+  })
+}
+
+// Styles de la référence biblique (Paramètres › Référence biblique) : rendu, place et absence de débordement.
+const REFERENCE_STYLE_CASES = [
+  { name: 'capsule-haut-centre', size: { width: 1600, height: 900 }, reference: 'Exode 4:30 · LSG',
+    style: { preset: 'capsule', position: 'top-center', size: 'medium', version: 'badge', transform: 'theme', colors: 'theme' } },
+  { name: 'bandeau-personnalise', size: { width: 1600, height: 900 }, reference: 'Exode 4:30 · LSG',
+    style: { preset: 'bandeau', position: 'top-left', size: 'large', version: 'badge', transform: 'uppercase', colors: 'custom', accent: '#f0b36a', background: 0.9 } },
+  { name: 'souligne-bas-droite', size: { width: 1024, height: 768 }, reference: '1 Thessaloniciens 4:13-18 · NEG79',
+    style: { preset: 'souligne', position: 'bottom-right', size: 'large', version: 'text', transform: 'uppercase', colors: 'theme' } },
+  { name: 'classique', size: { width: 1024, height: 768 }, reference: '1 Thessaloniciens 4:13-18 · NEG79',
+    style: { preset: 'classique', position: 'top-left', size: 'medium', version: 'badge', transform: 'theme', colors: 'theme' } }
+] as const
+
+for (const { name, size, reference, style } of REFERENCE_STYLE_CASES) {
+  test(`golden - projection — styles de référence : ${name}`, async ({ page }) => {
+    await page.setViewportSize(size)
+    await openStablePage(page, '/projection.html')
+    await sendReferenceStyle(page, style)
+    await sendProjection(page, {
+      kind: 'verse',
+      text: "Nous ne voulons pas, frères, que vous soyez dans l'ignorance au sujet de ceux qui dorment, afin que vous ne vous affligiez pas comme les autres qui n'ont point d'espérance.",
+      reference
+    })
+    const ref = page.locator('.pc.verse-content > .pref.verse-ref')
+    await expect(ref).toHaveAttribute('data-ref-style', style.preset)
+    // La référence et le verset restent entiers à l'écran, sans se chevaucher.
+    await expect.poll(() => page.evaluate(() => {
+      const inside = (node: Element | null): boolean => {
+        const rect = node?.getBoundingClientRect()
+        return !!rect && rect.left >= 0 && rect.top >= 0 && rect.right <= innerWidth + 0.5 && rect.bottom <= innerHeight + 0.5
+      }
+      const refNode = document.querySelector('.pref.verse-ref')
+      const verse = document.querySelector('.pverse')
+      const a = refNode?.getBoundingClientRect()
+      const b = verse?.getBoundingClientRect()
+      const apart = !!a && !!b && (a.bottom <= b.top + 1 || b.bottom <= a.top + 1)
+      return inside(refNode) && inside(verse) && apart && (refNode?.scrollWidth ?? 0) <= (refNode?.clientWidth ?? 0) + 1
+    })).toBe(true)
+    await expectGolden(page, `projection-reference-${name}.png`, false)
   })
 }

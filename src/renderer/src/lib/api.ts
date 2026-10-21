@@ -33,6 +33,7 @@ import type {
   TtsVoice,
   TtsVoiceSample,
   ThemePayload,
+  ReferenceStyle,
   VideoControl,
   ReturnTimer,
   DerouleItem,
@@ -45,6 +46,7 @@ import type {
 import type { Api } from '@shared/api'
 import { BIBLE_VERSION_CATALOG } from '@shared/bibleCatalog'
 import { normalizeBibleBookLookup } from '@shared/bibleReferences'
+import { DEFAULT_REFERENCE_STYLE } from '@shared/referenceStyle'
 import {
   DEFAULT_BACKGROUND_ASSETS,
   DEFAULT_BACKGROUND_LICENSE,
@@ -213,7 +215,8 @@ const SETTINGS: AppSettingsView = {
   defaultReturnHomeBackgroundId: null,
   defaultReturnHomeScrim: 0.45,
   verseLineBreak: false,
-  mediaFolder: '…/ImpactParoleLive/medias'
+  mediaFolder: '…/ImpactParoleLive/medias',
+  referenceStyle: { ...DEFAULT_REFERENCE_STYLE }
 }
 
 // Catalogue des 66 livres (nom FR + nombre de chapitres), pour le navigateur en mode navigateur.
@@ -334,6 +337,7 @@ function createBrowserMock(): Api {
   const bgc = mkChannel<ProjectionBackground>('ipl-bg')
   const rbgc = mkChannel<ProjectionBackground>('ipl-return-bg')
   const thc = mkChannel<ThemePayload>('ipl-theme')
+  const rsc = mkChannel<ReferenceStyle>('ipl-reference-style')
   const ret = mkChannel<ReturnTimer>('ipl-return')
   const retc = mkChannel<ProjectionPayload | null>('ipl-return-content')
   return {
@@ -735,7 +739,9 @@ function createBrowserMock(): Api {
       setBackground: bgc.send,
       onBackground: bgc.on,
       setTheme: thc.send,
-      onTheme: thc.on
+      onTheme: thc.on,
+      setReferenceStyle: rsc.send,
+      onReferenceStyle: rsc.on
     },
     returnScreen: {
       setTimer: ret.send,

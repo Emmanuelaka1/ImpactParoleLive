@@ -1,17 +1,21 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi } from 'vitest'
 import { render, screen, act } from '@testing-library/react'
-import type { ProjectionPayload } from '@shared/types'
+import type { ProjectionPayload, ReferenceStyle } from '@shared/types'
 
 // Capture les callbacks branchés par la fenêtre de projection (mise à jour + contrôle).
-const h = vi.hoisted(() => ({ update: null as ((p: ProjectionPayload) => void) | null }))
+const h = vi.hoisted(() => ({
+  update: null as ((p: ProjectionPayload) => void) | null,
+  referenceStyle: null as ((style: ReferenceStyle) => void) | null
+}))
 vi.mock('@/lib/api', () => ({
   api: {
     projection: {
       onUpdate: (cb: (p: ProjectionPayload) => void) => { h.update = cb; return () => {} },
       onControl: () => () => {},
       onBackground: () => () => {},
-      onTheme: () => () => {}
+      onTheme: () => () => {},
+      onReferenceStyle: (cb: (style: ReferenceStyle) => void) => { h.referenceStyle = cb; return () => {} }
     },
     media: { list: async () => [] },
     settings: {
@@ -60,6 +64,27 @@ describe('Projection — rendu', () => {
     expect(container.querySelector('.verse-ref-label')).toHaveTextContent('Jean 3:16-17')
     expect(screen.getByLabelText('Version LSG')).toHaveTextContent('LSG')
     expect(screen.queryByText('1/2')).not.toBeInTheDocument()
+  })
+
+  it('applique à chaud le style de référence relayé par la régie, et réserve sa place au texte', () => {
+    const { container } = render(<Projection />)
+    send({ kind: 'verse', text: 'Aaron rapporta toutes les paroles', reference: 'Exode 4:30 · LSG' })
+    const frame = container.querySelector('.pc.verse-content')
+    const reference = (): Element | null => container.querySelector('.pc.verse-content > .pref.verse-ref')
+    // Style par défaut : badge en haut à gauche, version en pastille.
+    expect(frame).toHaveAttribute('data-ref-position', 'top-left')
+    expect(reference()).toHaveAttribute('data-ref-style', 'badge')
+    act(() => h.referenceStyle?.({ preset: 'capsule', position: 'bottom-right', size: 'large', version: 'hidden', transform: 'uppercase', colors: 'custom', accent: '#e8607a' }))
+    expect(frame).toHaveAttribute('data-ref-style', 'capsule')
+    expect(frame).toHaveAttribute('data-ref-position', 'bottom-right')
+    expect(reference()).toHaveAttribute('data-ref-size', 'large')
+    expect(reference()).toHaveAttribute('data-ref-transform', 'uppercase')
+    expect((reference() as HTMLElement).style.getPropertyValue('--ref-custom-accent')).toBe('#e8607a')
+    expect(screen.queryByLabelText('Version LSG')).not.toBeInTheDocument()
+    // Le bandeau impose le bas de l'écran, quelle que soit la position choisie ; le style reçu est normalisé.
+    act(() => h.referenceStyle?.({ preset: 'bandeau', position: 'top-left', size: 'géant' } as unknown as ReferenceStyle))
+    expect(frame).toHaveAttribute('data-ref-position', 'bottom-center')
+    expect(reference()).toHaveAttribute('data-ref-size', 'medium')
   })
 
   it('active le retour à la ligne des versets quand le payload le demande', () => {

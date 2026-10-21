@@ -16,7 +16,8 @@ vi.mock('@/lib/api', () => ({
       onUpdate: (cb: (p: ProjectionPayload) => void) => { h.update = cb; return () => {} },
       onControl: () => () => {},
       onBackground: () => () => {},
-      onTheme: (cb: (theme: ThemePayload) => void) => { h.theme = cb; return () => {} }
+      onTheme: (cb: (theme: ThemePayload) => void) => { h.theme = cb; return () => {} },
+      onReferenceStyle: () => () => {}
     },
     returnScreen: { onBackground: () => () => {} }
   }

@@ -13,6 +13,7 @@ import { useLivePollProjection } from '@/lib/useLivePollProjection'
 import { backgroundFromSettings } from '@/lib/backgrounds'
 import { readStored, writeStored } from '@/lib/safeStorage'
 import { projectionBackgroundBus, returnBackgroundBus, setProjectionBackground, setReturnBackground } from '@/lib/outputBackgrounds'
+import { applyReferenceStyle } from '@/lib/referenceStyleBus'
 import type { AppSettingsView, DerouleItem, MediaItem, ProjectionBackground, VerseLine, ProjectionPayload } from '@shared/types'
 import { slideFromPayload, type Slide, type Stage, type SongNavigator } from './stage'
 import BibleScreen from './screens/BibleScreen'
@@ -218,6 +219,8 @@ export default function App(): JSX.Element {
       setTheme(s.theme)
       setVerseLineBreak(s.verseLineBreak)
       void applyDefaultBackgrounds(s).catch(reportOutputError)
+      // Style de la référence enregistré : moniteurs de la régie et sorties (Paramètres le modifie ensuite).
+      void applyReferenceStyle(s.referenceStyle).catch(reportOutputError)
     }).catch((error: unknown) => {
       // Réglages illisibles : la régie garde ses valeurs par défaut et reste utilisable.
       console.error('[réglages]', error)
@@ -666,6 +669,10 @@ export default function App(): JSX.Element {
   const pastorHasSignal = Boolean(pastorLiveContent || pastorPayload?.kind === 'black' || hasReturnTimer)
   // Signal pasteur sans écran de retour assigné : personne ne le voit, on le dit au lieu d'afficher « Live ».
   const pastorUnassigned = pastorHasSignal && returnScreenId == null
+  // Référence biblique en miniature dans les moniteurs : seulement pour un verset, comme les sorties.
+  const previewReference = previewPayload?.kind === 'verse' ? previewDisplay?.title : undefined
+  const liveReference = livePayload?.kind === 'verse' ? live?.title : undefined
+  const pastorReference = pastorPayload?.kind === 'verse' ? pastorLiveContent?.ref : undefined
   const verseLayoutClassFor = (slide: Slide | null | undefined): string =>
     slide?.verses?.length ? (verseLineBreak ? ' verse-lines' : ' verse-inline') : ''
   const hasSongPager = !!songPager && songPager.items.length > 1
@@ -952,7 +959,7 @@ export default function App(): JSX.Element {
             <div className={`monitor-panel monitor-preview${previewDisplay ? ' has-signal' : ' is-idle'}`}>
               <div className="mh"><i className="ti ti-eye" /> {t('mon.preview')}</div>
               <ProjectionMonitorFrame background={previewDisplay?.media ? undefined : projectionBg} className={`${verseLayoutClassFor(previewDisplay)}${emphMode ? ' emph' : ''}`} style={{ '--emph': emphColor } as React.CSSProperties}>
-                {previewDisplay ? <SlideBox slide={previewDisplay} emphasis={previewSongPage ? new Set(previewSongPage.emphasis ?? []) : emphasis} onToggle={emphMode ? toggleVisibleToken : undefined} /> : (<div className="sm">{t('mon.previewEmpty')}</div>)}
+                {previewDisplay ? <SlideBox slide={previewDisplay} reference={previewReference} emphasis={previewSongPage ? new Set(previewSongPage.emphasis ?? []) : emphasis} onToggle={emphMode ? toggleVisibleToken : undefined} /> : (<div className="sm">{t('mon.previewEmpty')}</div>)}
               </ProjectionMonitorFrame>
             </div>
             <div className={`monitor-panel monitor-live${assemblyHasSignal ? ' has-signal' : ' is-idle'}`}>
@@ -967,7 +974,7 @@ export default function App(): JSX.Element {
                   ? null
                   : liveKind === 'clear'
                     ? <SlideBox slide={{ title: '', text: t('proj.welcome') }} />
-                    : live ? <SlideBox slide={live} emphasis={emphasisSet(live.emphasis)} /> : (<div className="sm">{t('mon.nothing')}</div>)}
+                    : live ? <SlideBox slide={live} reference={liveReference} emphasis={emphasisSet(live.emphasis)} /> : (<div className="sm">{t('mon.nothing')}</div>)}
               </ProjectionMonitorFrame>
             </div>
           </div>
@@ -984,6 +991,7 @@ export default function App(): JSX.Element {
               <div className="mh"><i className="ti ti-device-tv" /> {t('mon.previewPastor')}</div>
               <ReturnPreview
                 content={slideContent(previewDisplay)}
+                reference={previewReference}
                 background={returnBg} verseLineBreak={verseLineBreak}
               />
             </div>
@@ -991,6 +999,7 @@ export default function App(): JSX.Element {
               <div className="mh"><span className="dot" /> {t('mon.livePastor')}</div>
               <ReturnPreview
                 content={pastorLiveContent}
+                reference={pastorReference}
                 black={pastorPayload?.kind === 'black'}
                 background={pastorBackground}
                 verseLineBreak={verseLineBreak}

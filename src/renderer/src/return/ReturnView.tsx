@@ -17,7 +17,7 @@ export default function ReturnView(): JSX.Element {
   // assemblée (miroir) et un envoi dédié « écran pasteur » (return:content). Voir App.tsx.
   const [payload, setPayload] = useState<ProjectionPayload | null>(null)
   const [timer, setTimer] = useState<ReturnTimer | null>(null)
-  const { bg, verseLineBreak, lang } = useOutputSettings('return')
+  const { bg, verseLineBreak, lang, referenceStyle } = useOutputSettings('return')
 
   useEffect(() => api.projection.onUpdate(setPayload), [])
   useEffect(() => api.returnScreen.onContent(setPayload), [])
@@ -33,14 +33,16 @@ export default function ReturnView(): JSX.Element {
   const { frameRef, textRef, titleRef } = useOutputTextFit({
     enabled: content !== null,
     content: payload,
-    layout: effectiveVerseLineBreak
+    // La référence garde l'en-tête, mais sa taille et sa version changent la hauteur de celui-ci.
+    layout: `${effectiveVerseLineBreak}|${referenceStyle.preset}|${referenceStyle.size}|${referenceStyle.version}`
   })
   if (payload?.kind === 'black') return <div className="rscreen black" style={{ background: '#000' }} />
   return (
     <div className={`rscreen${isVerse ? ' verse-mode' : ''}${verseLayoutClass}`} style={{ '--emph': content?.emphasisColor ?? DEFAULT_EMPHASIS_COLOR } as React.CSSProperties}>
       <BackgroundLayer bg={effectiveBg} className="rbg" scrimClassName="rscrim" />
       <div className="rheader">
-        {isVerse && content?.ref && <VerseReference className="rref" reference={content.ref} />}
+        {/* Même style que la salle (taille, version, casse, couleurs) ; la place reste l'en-tête. */}
+        {isVerse && content?.ref && <VerseReference className="rref" reference={content.ref} referenceStyle={referenceStyle} />}
         {/* Le décompteur remplace l'horloge lorsqu'un minuteur est actif (§4.3). */}
         <TimerOrClock timer={timer} prefix="r" lang={lang} />
       </div>

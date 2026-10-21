@@ -1,10 +1,17 @@
 // @vitest-environment jsdom
 import { act, render } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
+import { DEFAULT_REFERENCE_STYLE } from '@shared/referenceStyle'
 import { publishReturnTimer } from '@/lib/returnbus'
+import { publishReferenceStyle } from '@/lib/referenceStyleBus'
 import { ProjectionMonitorFrame, ReturnPreview, SlideBox, slideContent } from '@/operator/monitors'
 
-afterEach(() => { act(() => publishReturnTimer(null)) })
+afterEach(() => {
+  act(() => {
+    publishReturnTimer(null)
+    publishReferenceStyle(DEFAULT_REFERENCE_STYLE)
+  })
+})
 
 describe('moniteurs de la régie', () => {
   it('lit le décompteur pasteur sur le bus et revient à l’horloge quand il s’arrête', () => {
@@ -29,6 +36,41 @@ describe('moniteurs de la régie', () => {
     expect(container.querySelector('.slidebox-scrim')).toHaveStyle({ opacity: '0.4' })
     expect([...container.querySelectorAll('.vbadge')].map((el) => el.textContent)).toEqual(['16', '17'])
     expect(container.querySelector('.hl')).toHaveTextContent('En')
+  })
+
+  it('reflète en miniature le style de la référence de la salle, et le suit à chaud', () => {
+    const verse = { title: 'Exode 4:30 · LSG', text: 'Aaron rapporta toutes les paroles' }
+    const { container, rerender } = render(<ProjectionMonitorFrame><SlideBox slide={verse} reference={verse.title} /></ProjectionMonitorFrame>)
+    const mini = (): Element | null => container.querySelector('.slidebox-main > .mref.verse-ref')
+    expect(mini()).toHaveAttribute('data-ref-style', 'badge')
+    expect(mini()).toHaveAttribute('data-ref-position', 'top-left')
+    expect(container.querySelector('.verse-ref-version')).toHaveTextContent('LSG')
+    act(() => { publishReferenceStyle({ preset: 'capsule', position: 'bottom-right', size: 'small', version: 'hidden', transform: 'uppercase', colors: 'theme' }) })
+    expect(mini()).toHaveAttribute('data-ref-style', 'capsule')
+    expect(mini()).toHaveAttribute('data-ref-position', 'bottom-right')
+    expect(container.querySelector('.verse-ref-version')).toBeNull()
+    // Sous le verset : la référence suit le texte dans le flux.
+    act(() => { publishReferenceStyle({ preset: 'classique', position: 'top-left', size: 'medium', version: 'badge', transform: 'theme', colors: 'theme' }) })
+    expect(mini()).toHaveAttribute('data-ref-position', 'below-text')
+    expect(container.querySelector('.slidebox-main > .big + .mref')).not.toBeNull()
+    // Sans verset (chant, texte) ni pour un média : aucune référence.
+    rerender(<ProjectionMonitorFrame><SlideBox slide={verse} /></ProjectionMonitorFrame>)
+    expect(mini()).toBeNull()
+    rerender(<ProjectionMonitorFrame><SlideBox slide={{ ...verse, media: { src: 'media://i', type: 'image' } }} reference={verse.title} /></ProjectionMonitorFrame>)
+    expect(container.querySelector('.mref')).toBeNull()
+  })
+
+  it('place la référence du pasteur dans l’en-tête de sa miniature, au même style', () => {
+    act(() => { publishReferenceStyle({ preset: 'encadre', position: 'bottom-left', size: 'large', version: 'text', transform: 'none', colors: 'custom', accent: '#e8607a' }) })
+    const content = { ref: 'Jean 3:16 · LSG', text: 'Car Dieu a tant aimé' }
+    const { container, rerender } = render(<ReturnPreview content={content} reference={content.ref} />)
+    const mini = container.querySelector('.rprev > .mref.verse-ref') as HTMLElement
+    expect(mini).toHaveAttribute('data-ref-style', 'encadre')
+    expect(mini).toHaveAttribute('data-ref-size', 'large')
+    expect(mini.style.getPropertyValue('--ref-custom-accent')).toBe('#e8607a')
+    expect(container.querySelector('.rprev-main .mref')).toBeNull()
+    rerender(<ReturnPreview content={null} reference={content.ref} />)
+    expect(container.querySelector('.mref')).toBeNull()
   })
 
   it('n’envoie aucun texte au pasteur pour un média', () => {

@@ -563,14 +563,6 @@ button { font-family: inherit; color: inherit; cursor: pointer; }
 .slidebox-main > * { position: relative; z-index: 1; }
 .slidebox .big { font-size: 18px; line-height: 1.48; max-width: 92%; }
 .slidebox .sm { font-size: 11px; letter-spacing: .06em; color: #aab2c6; margin-top: 11px; }
-.slidebox .sm.verse-ref {
-  position: relative; z-index: 2; margin: 12px auto 0; max-width: 88%; text-align: center;
-  display: inline-flex; align-items: center; gap: 6px; padding: 5px 9px;
-  color: #dbe7fb; font-family: var(--mono); font-size: 10.5px; font-weight: 650; letter-spacing: .055em;
-  border: 1px solid rgba(106,168,255,.34); border-radius: 999px; background: rgba(5,14,30,.56);
-  text-transform: uppercase; text-shadow: 0 1px 7px rgba(0,0,0,.5);
-}
-.slidebox .sm.verse-ref::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: #6aa8ff; }
 .slidebox .mslide { width: 100%; display: grid; place-items: center; overflow: hidden; }
 .slidebox .mslide img, .slidebox .mslide video { max-width: 100%; max-height: 168px; object-fit: contain; border-radius: 6px; display: block; }
 
@@ -586,14 +578,6 @@ button { font-family: inherit; color: inherit; cursor: pointer; }
 .rprev-text .vrow { gap: .45em; }
 .rprev-text .vrow + .vrow { margin-top: .36em; }
 .rprev-ref { font-size: 10.5px; color: #cfd8ea; text-transform: uppercase; letter-spacing: .05em; }
-.rprev-ref.verse-ref {
-  position: relative; z-index: 2; max-width: 88%; text-align: center;
-  display: inline-flex; align-items: center; gap: 5px; padding: 4px 8px;
-  color: #dbe7fb; font-family: var(--mono); font-size: 9.5px; font-weight: 650; letter-spacing: .05em; line-height: 1.1;
-  border: 1px solid rgba(106,168,255,.3); border-radius: 999px; background: rgba(5,14,30,.52);
-  text-transform: uppercase; text-shadow: 0 1px 7px rgba(0,0,0,.5);
-}
-.rprev-ref.verse-ref::before { content: ''; width: 4px; height: 4px; border-radius: 50%; background: #6aa8ff; }
 .rprev-idle { font-size: 12px; color: var(--muted); }
 /* Décompteur en haut à droite, à la place de l'horloge (quand un minuteur est actif). */
 .rprev-clock-timer {
@@ -636,32 +620,6 @@ button { font-family: inherit; color: inherit; cursor: pointer; }
 .pscreen .text-fit > .pverse, .pscreen .text-fit > .pref { flex-shrink: 0; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 .pscreen .pverse { font-family: var(--p-font, var(--font)); color: var(--p-color, #fff); font-size: 64px; line-height: 1.4; text-shadow: var(--p-shadow, 0 2px 18px rgba(0,0,0,.6)); }
 .pscreen .pref { margin-top: 4vh; font-size: clamp(14px, 1.6vw, 24px); letter-spacing: .06em; color: var(--p-ref-color, #cfd8ea); text-transform: var(--p-ref-transform, none); text-shadow: 0 1px 10px rgba(0,0,0,.6); }
-.pscreen .pref.verse-ref, .rref.verse-ref {
-  position: relative; z-index: 3; justify-self: start; align-self: start;
-  min-width: 0; max-width: 100%; margin: 0; padding: .62em .8em .62em .85em;
-  display: inline-flex; align-items: center; gap: .8em; white-space: nowrap;
-  color: #f1f6ff; font-family: var(--font); font-size: 22px; font-weight: 650; line-height: 1.25;
-  letter-spacing: .035em; text-transform: uppercase; text-align: left;
-  border: 1px solid rgba(142,183,243,.3); border-left: 3px solid #7cb1ff; border-radius: 14px;
-  background: rgba(5,17,35,.92); box-shadow: 0 8px 24px rgba(0,0,0,.22), inset 0 1px 0 rgba(255,255,255,.06);
-  text-shadow: none;
-}
-.pscreen .pref.verse-ref { margin-bottom: clamp(22px, 3.5vh, 38px); }
-.verse-ref-label { display: inline-flex; align-items: baseline; gap: .4em; min-width: 0; max-width: 100%; }
-.verse-ref-book { color: #d4e2f5; font-size: .9em; font-weight: 650; line-height: 1.2; letter-spacing: .045em; }
-.verse-ref-passage {
-  color: #fff; font-family: var(--mono); font-size: 1.1em; font-weight: 700; line-height: 1.1;
-  letter-spacing: -.035em; font-variant-numeric: tabular-nums;
-}
-.verse-ref-version {
-  flex-shrink: 0; max-width: 100%; padding: .55em .66em; border: 1px solid rgba(255,111,129,.5); border-radius: 8px;
-  background: rgba(160,30,55,.65); color: #fff;
-  font-family: var(--mono); font-size: .9em; font-weight: 700; line-height: 1.2; letter-spacing: .06em;
-  overflow-wrap: anywhere;
-}
-@media (max-width: 1024px) {
-  .pscreen .pref.verse-ref, .rref.verse-ref { font-size: 18px; }
-}
 .pscreen .hl { color: var(--emph, #f1c875); font-weight: 600; }
 .pscreen .plogo { position: absolute; right: 2vw; bottom: 1.6vh; font-size: clamp(12px, 1.2vw, 18px); color: #aeb7c9; }
 .pscreen .pwelcome { font-size: clamp(26px, 4vw, 56px); font-weight: 600; }
@@ -1714,10 +1672,6 @@ button { font-family: inherit; color: inherit; cursor: pointer; }
 .content-preview-grid > .monitor-dock .rprev-ref {
   font-size: 9.5px;
   margin-top: 6px;
-}
-.content-preview-grid > .monitor-dock .slidebox .sm.verse-ref,
-.content-preview-grid > .monitor-dock .rprev-ref {
-  display: none;
 }
 .content-preview-grid > .monitor-dock .rprev-clock { font-size: 11px; }
 .content-preview-grid > .monitor-dock .prevacts {

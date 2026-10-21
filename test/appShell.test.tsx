@@ -52,6 +52,8 @@ vi.mock('@/operator/screens/ParametresScreen', () => ({
 import { api } from '@/lib/api'
 import { setCustomThemes, THEMES } from '@/lib/theme'
 import App, { derouleTypeOf, isTextEntryEvent } from '@/operator/App'
+import { getReferenceStyle, publishReferenceStyle } from '@/lib/referenceStyleBus'
+import { DEFAULT_REFERENCE_STYLE } from '@shared/referenceStyle'
 
 beforeEach(() => {
   vi.stubGlobal('localStorage', { getItem: vi.fn().mockReturnValue(null), setItem: vi.fn() })
@@ -286,6 +288,30 @@ describe('textes de la régie traduits', () => {
     // Le curseur de volume de la vidéo en direct porte un nom accessible, pas seulement un title.
     fireEvent.click(screen.getByRole('button', { name: 'Projeter une vidéo' }))
     expect(screen.getByRole('slider', { name: 'Volume' })).toHaveAttribute('aria-label', 'Volume')
+  })
+
+  it('relaie le style de référence enregistré et le montre en miniature pour un verset seulement', async () => {
+    const relay = vi.spyOn(api.projection, 'setReferenceStyle').mockResolvedValue(undefined)
+    const capsule = { preset: 'capsule', position: 'bottom-right', size: 'large', version: 'text', transform: 'none', colors: 'theme' } as const
+    try {
+      await start({ referenceStyle: capsule })
+      expect(relay).toHaveBeenCalledWith(capsule)
+      expect(getReferenceStyle()).toEqual(capsule)
+      fireEvent.click(screen.getByRole('button', { name: 'Préparer un verset' }))
+      const preview = document.querySelector('.monitor-assembly .monitor-preview .mref.verse-ref')
+      expect(preview).toHaveAttribute('data-ref-style', 'capsule')
+      expect(preview).toHaveAttribute('data-ref-position', 'bottom-right')
+      expect(document.querySelector('.monitor-pastor .monitor-preview .mref .verse-ref-label')).toHaveTextContent('Jean 3:16')
+      fireEvent.click(screen.getByRole('button', { name: 'Projeter un verset' }))
+      expect(liveAssembly().querySelector('.mref .verse-ref-label')).toHaveTextContent('Jean 3:16')
+      expect(livePastor().querySelector('.mref.verse-ref')).toHaveAttribute('data-ref-size', 'large')
+      // Un sondage ou un chant n'a pas de référence biblique.
+      fireEvent.click(screen.getByRole('button', { name: 'Projeter un sondage' }))
+      expect(liveAssembly().querySelector('.mref')).toBeNull()
+      expect(livePastor().querySelector('.mref')).toBeNull()
+    } finally {
+      act(() => { publishReferenceStyle(DEFAULT_REFERENCE_STYLE) })
+    }
   })
 
   it('renvoie le thème aux sorties quand la langue change, pour qu’elles la relisent', async () => {

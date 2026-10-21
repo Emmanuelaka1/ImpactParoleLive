@@ -3,7 +3,7 @@ import { join } from 'path'
 import { createBackgroundUsageTracker } from './backgroundUsage'
 import { recordBackgroundUse } from './db'
 import { OUTPUT_WINDOW_ARGUMENT } from '../shared/api'
-import type { AppSettingsView, DisplayInfo, ProjectionBackground, ProjectionPayload, ReturnTimer } from '../shared/types'
+import type { AppSettingsView, DisplayInfo, ProjectionBackground, ProjectionPayload, ReferenceStyle, ReturnTimer } from '../shared/types'
 
 type Page = 'index' | 'projection' | 'return'
 
@@ -37,6 +37,8 @@ export interface WindowManager {
   setReturnTimer(timer: ReturnTimer): void
   setReturnContent(payload: ProjectionPayload | null): void
   setReturnBackground(background: ProjectionBackground): void
+  /** Style de la référence biblique : toutes les sorties, mémorisé et rejoué à leur (re)chargement. */
+  setReferenceStyle(style: ReferenceStyle): void
 }
 
 // Le preload compilé ne requiert que 'electron' (contextBridge + ipcRenderer) : le
@@ -122,6 +124,8 @@ export function createWindowManager(options: WindowManagerOptions): WindowManage
   // Un envoi dédié reste prioritaire jusqu'à la prochaine projection assemblée.
   let lastReturnContent: ProjectionPayload | null | undefined
   let lastReturnBackground: ProjectionBackground | null = null
+  // Dernier style relayé par la régie ; avant le premier relais, les sorties lisent les réglages.
+  let lastReferenceStyle: ReferenceStyle | null = null
 
   function loadPage(win: BrowserWindow, page: Page): void {
     if (options.rendererUrl) win.loadURL(`${options.rendererUrl}/${page}.html`)
@@ -146,6 +150,7 @@ export function createWindowManager(options: WindowManagerOptions): WindowManage
     win.webContents.on('did-finish-load', () => {
       if (lastProjectionPayload) win.webContents.send('projection:update', lastProjectionPayload)
       if (lastProjectionBackground) win.webContents.send('projection:background', lastProjectionBackground)
+      if (lastReferenceStyle) win.webContents.send('projection:referenceStyle', lastReferenceStyle)
     })
     return win
   }
@@ -230,6 +235,7 @@ export function createWindowManager(options: WindowManagerOptions): WindowManage
       else if (lastProjectionPayload) returnWin?.webContents.send('projection:update', lastProjectionPayload)
       if (lastReturnTimer && lastReturnTimer.text) returnWin?.webContents.send('return:timer', lastReturnTimer)
       if (lastReturnBackground) returnWin?.webContents.send('return:background', lastReturnBackground)
+      if (lastReferenceStyle) returnWin?.webContents.send('projection:referenceStyle', lastReferenceStyle)
     })
   }
 
@@ -399,6 +405,11 @@ export function createWindowManager(options: WindowManagerOptions): WindowManage
       lastReturnBackground = background
       if (alive(returnWin)) returnWin.webContents.send('return:background', background)
       backgroundUsage.applied('return', background.src)
+    },
+    // Style de la référence biblique, commun à la projection, aux miroirs et à l'écran pasteur.
+    setReferenceStyle(style) {
+      lastReferenceStyle = style
+      outputWindows().forEach((w) => w.webContents.send('projection:referenceStyle', style))
     }
   }
 }
