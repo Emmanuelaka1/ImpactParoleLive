@@ -49,7 +49,6 @@ describe('langue des fenêtres de sortie', () => {
     h.settings.mockResolvedValue(inLanguage('English'))
     const { container } = render(<Projection />)
     expect(await screen.findByText('Welcome')).toBeInTheDocument()
-    expect(screen.getByText('Church')).toBeInTheDocument()
     const poll = { kind: 'poll' as const, question: 'Which workshop?', options: [{ label: 'Audio', votes: 1, pct: 100 }], total: 1 }
     act(() => h.update?.({ ...poll, mode: 'counter' }))
     expect(container.querySelector('.poll-counter')).toHaveTextContent('1vote received')

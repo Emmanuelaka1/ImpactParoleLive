@@ -207,7 +207,6 @@ export default function ProjectionScreen({
                 </div>
               )}
             </div>
-            {hasContent && <div className="lg">{t('proj.church')}</div>}
           </>
         )}
       </div>

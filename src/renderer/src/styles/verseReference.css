@@ -214,8 +214,6 @@
   justify-self: stretch; margin: clamp(18px, 3vh, 34px) -5.5vw 0; max-width: none;
   padding-inline: 5.5vw;
 }
-/* Le nom de l'église quitte le bas de l'écran quand le bandeau l'occupe. */
-.pscreen:has(.pc.verse-content[data-ref-style="bandeau"]) .plogo { top: 1.6vh; bottom: auto; }
 
 /* ---------- Écran pasteur : la référence garde l'en-tête ---------- */
 .rscreen .rheader > .rref.verse-ref {

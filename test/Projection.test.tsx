@@ -148,7 +148,6 @@ describe('Projection — rendu', () => {
     const { container } = render(<Projection />)
     send({ kind: 'liveCapture', sourceId: 'window:42:0', sourceName: 'Back-office' })
     expect(container.querySelector('video.live-capture-video')).not.toBeNull()
-    expect(screen.queryByText('Église')).not.toBeInTheDocument()
   })
 
   it('passe à l’écran noir', () => {
@@ -164,7 +163,6 @@ describe('Projection — rendu', () => {
     expect(container.querySelector('img.pmedia')?.getAttribute('src')).toBe('media://home-bg')
     expect(screen.queryByText('Bienvenue')).not.toBeInTheDocument()
     expect(screen.queryByText(/Que la grâce/)).not.toBeInTheDocument()
-    expect(screen.queryByText('Église')).not.toBeInTheDocument()
   })
 
   it('enchaîne les cinq modes de projection d’un sondage', () => {

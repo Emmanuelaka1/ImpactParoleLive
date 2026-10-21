@@ -17,7 +17,6 @@ export const DICT: Record<string, { fr: string; en: string }> = {
   'proj.target.return': {"fr":"Pasteur","en":"Pastor"},
   'proj.target.returnHome': {"fr":"Accueil pasteur","en":"Pastor home"},
   'proj.emptyMedia': {"fr":"Aucun fond. Importe des images ou vidéos dans l'onglet Médias.","en":"No backgrounds. Import images or videos in the Media tab."},
-  'proj.church': {"fr":"Église","en":"Church"},
   'proj.welcome': { fr: 'Bienvenue', en: 'Welcome' },
   'proj.welcomeSub': { fr: 'Que la grâce et la paix vous soient données', en: 'Grace and peace be with you' },
   'proj.liveInterrupted': { fr: 'Direct interrompu', en: 'Live sharing interrupted' },

@@ -186,8 +186,6 @@ export default function Projection(): JSX.Element {
           )}
         </div>
       )}
-
-      {kind !== 'black' && kind !== 'blank' && kind !== 'home' && kind !== 'liveCapture' && <div className="plogo">{t('proj.church')}</div>}
     </div>
   )
 }
