@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 import { act, render, renderHook, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { AppSettingsView, ProjectionPayload } from '@shared/types'
+import type { AppSettingsView, ProjectionPayload, ThemePayload } from '@shared/types'
 
 const h = vi.hoisted(() => ({
   settings: vi.fn<() => Promise<AppSettingsView>>(),
   update: null as ((p: ProjectionPayload) => void) | null,
-  theme: null as ((theme: string) => void) | null
+  theme: null as ((theme: ThemePayload) => void) | null
 }))
 vi.mock('@/lib/api', () => ({
   api: {
@@ -16,7 +16,7 @@ vi.mock('@/lib/api', () => ({
       onUpdate: (cb: (p: ProjectionPayload) => void) => { h.update = cb; return () => {} },
       onControl: () => () => {},
       onBackground: () => () => {},
-      onTheme: (cb: (theme: string) => void) => { h.theme = cb; return () => {} }
+      onTheme: (cb: (theme: ThemePayload) => void) => { h.theme = cb; return () => {} }
     },
     returnScreen: { onBackground: () => () => {} }
   }
@@ -24,6 +24,9 @@ vi.mock('@/lib/api', () => ({
 
 import Projection from '@/projection/Projection'
 import { useOutputSettings } from '@/lib/useOutputSettings'
+import { THEMES } from '@/lib/theme'
+
+const relayed = (name: string): ThemePayload => ({ name, vars: THEMES[name] })
 
 const base = { theme: 'Studio', verseLineBreak: false, defaultProjectionBackgroundId: null, defaultProjectionScrim: 0.45, defaultReturnBackgroundId: null, defaultReturnScrim: 0.45 }
 const inLanguage = (appLanguage: string): AppSettingsView => ({ ...base, appLanguage } as AppSettingsView)
@@ -55,7 +58,7 @@ describe('langue des fenêtres de sortie', () => {
     expect(screen.getByText('Final result · 4 votes')).toBeInTheDocument()
     // La régie renvoie le thème après un changement de langue : la sortie relit les réglages.
     h.settings.mockResolvedValue(inLanguage('Français'))
-    await act(async () => { h.theme?.('Studio') })
+    await act(async () => { h.theme?.(relayed('Studio')) })
     await waitFor(() => expect(screen.getByText('Résultat final · 4 votes')).toBeInTheDocument())
   })
 
@@ -66,7 +69,7 @@ describe('langue des fenêtres de sortie', () => {
     const first = deferred<AppSettingsView>()
     const second = deferred<AppSettingsView>()
     h.settings.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
-    act(() => { h.theme?.('Aurora'); h.theme?.('Aurora') })
+    act(() => { h.theme?.(relayed('Aurora')); h.theme?.(relayed('Aurora')) })
     await act(async () => { second.resolve(inLanguage('en')) })
     await act(async () => { first.resolve(inLanguage('fr')) })
     expect(result.current.lang).toBe('en')
@@ -77,7 +80,7 @@ describe('langue des fenêtres de sortie', () => {
     const { result } = renderHook(() => useOutputSettings('projection'))
     await waitFor(() => expect(result.current.lang).toBe('en'))
     h.settings.mockRejectedValueOnce(new Error('Réglages indisponibles'))
-    await act(async () => { h.theme?.('Studio') })
+    await act(async () => { h.theme?.(relayed('Studio')) })
     expect(result.current.lang).toBe('en')
   })
 })

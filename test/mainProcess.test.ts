@@ -689,7 +689,10 @@ describe('processus principal : validation des arguments IPC', () => {
     const outputs = [only('projection'), only('return')]
     expect(() => invoke('projection:show', { kind: 'script', text: 'alert(1)' })).toThrow('Contenu projeté, champ « kind » invalide')
     expect(() => invoke('projection:control', { action: 'eject' })).toThrow('Commande vidéo, champ « action » invalide')
-    expect(() => invoke('projection:theme', 42)).toThrow('Thème invalide : texte attendu.')
+    expect(() => invoke('projection:theme', 42)).toThrow('Thème invalide : objet attendu.')
+    expect(() => invoke('projection:theme', 'Daylight')).toThrow('Thème invalide : objet attendu.')
+    expect(() => invoke('projection:theme', { name: 'custom:a1', vars: { '--bg': 'url(https://exemple.test/x.png)' } })).toThrow('valeur CSS simple attendue')
+    expect(() => invoke('projection:theme', { name: '', vars: {} })).toThrow('Thème, champ « name » invalide')
     expect(() => invoke('projection:background', { src: 'media://m/1' })).toThrow('Fond de projection, champ « scrim » invalide : nombre attendu.')
     expect(() => invoke('return:timer', { text: 5 })).toThrow('Décompteur pasteur, champ « text » invalide : texte attendu.')
     expect(() => invoke('return:content', undefined)).toThrow('Contenu pasteur invalide : objet attendu.')
@@ -839,14 +842,15 @@ describe('processus principal : relais vers les sorties', () => {
     const timer = { text: '09:58', label: 'Prédication', alert: 'warn' }
     invoke('projection:show', room)
     invoke('projection:control', { action: 'play' })
-    invoke('projection:theme', 'Daylight')
+    const theme = { name: 'custom:a1', vars: { '--bg': '#1a0a10', '--accent': '#c2185b' } }
+    invoke('projection:theme', theme)
     invoke('projection:background', background)
     invoke('return:timer', timer)
     invoke('return:background', { scrim: 0.7 })
     for (const win of [projection, mirror, pastor]) {
       expect(win.webContents.send).toHaveBeenCalledWith('projection:update', room)
       expect(win.webContents.send).toHaveBeenCalledWith('projection:control', { action: 'play' })
-      expect(win.webContents.send).toHaveBeenCalledWith('projection:theme', 'Daylight')
+      expect(win.webContents.send).toHaveBeenCalledWith('projection:theme', theme)
     }
     // Fond de l'assemblée et état pasteur ne se mélangent pas.
     for (const win of [projection, mirror]) {

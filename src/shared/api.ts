@@ -39,6 +39,7 @@ import type {
   Song,
   SongCollection,
   SongDetail,
+  ThemePayload,
   TtsGenerateRequest,
   TtsGeneration,
   TtsStatus,
@@ -191,9 +192,12 @@ export interface Api {
     /** Fond d'image/voile (opérateur → projection). */
     setBackground: Send<ProjectionBackground>
     onBackground: Subscribe<ProjectionBackground>
-    /** Thème (opérateur → projection, application à chaud). */
-    setTheme: Send<string>
-    onTheme: Subscribe<string>
+    /**
+     * Thème (opérateur → sorties, application à chaud) : référence et variables déjà résolues
+     * par la régie, pour qu'un thème personnalisé s'affiche sans relire les réglages.
+     */
+    setTheme: Send<ThemePayload>
+    onTheme: Subscribe<ThemePayload>
   }
   returnScreen: {
     setTimer: Send<ReturnTimer>

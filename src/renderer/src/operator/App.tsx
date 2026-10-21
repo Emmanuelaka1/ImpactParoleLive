@@ -4,7 +4,7 @@ import { paginate, pageReference } from '@/lib/pagination'
 import { paginateSongItem, paginateSongNavigator, type SongPage } from '@/lib/songPagination'
 import { addToDeroule, derouleErrorKey, updateDerouleItem } from '@/lib/deroule'
 import { LangContext, toLang, translate, type Lang, type Translator } from '@/lib/i18n'
-import { applyTheme, storedTheme, THEMES } from '@/lib/theme'
+import { applyTheme, customThemeRef, getCustomThemes, resolveTheme, resolveThemeRef, setCustomThemes, storedTheme, subscribeCustomThemes, THEMES } from '@/lib/theme'
 import { getReturnTimer, subscribeReturnTimer } from '@/lib/returnbus'
 import { returnContentOf } from '@/lib/returncontent'
 import { DEFAULT_EMPHASIS_COLOR, emphasisSet } from '@/lib/emphasis'
@@ -182,6 +182,10 @@ export default function App(): JSX.Element {
   const [uiLang, setUiLang] = useState<Lang>('fr')
   // Dernier thème appliqué sur ce poste (déjà posé par main.tsx) jusqu'à la lecture des réglages.
   const [theme, setTheme] = useState(() => storedTheme() ?? 'Studio')
+  // Thèmes de l'utilisateur connus du moteur : relus des réglages, ou modifiés par Paramètres.
+  const customThemes = useSyncExternalStore(subscribeCustomThemes, getCustomThemes)
+  // Référence réellement affichée (Studio pour un thème supprimé ou inconnu).
+  const activeTheme = resolveThemeRef(theme)
   const [verseLineBreak, setVerseLineBreak] = useState(false)
   const [monitorTarget, setMonitorTarget] = useState<'assembly' | 'pastor'>('assembly')
   // Dock des sorties replié : seule sa ligne d'entête (actions Projeter comprises) reste visible.
@@ -210,6 +214,7 @@ export default function App(): JSX.Element {
     refreshService()
     api.settings.get().then((s) => {
       setUiLang(toLang(s.appLanguage))
+      setCustomThemes(s.customThemes ?? [])
       setTheme(s.theme)
       setVerseLineBreak(s.verseLineBreak)
       void applyDefaultBackgrounds(s).catch(reportOutputError)
@@ -218,8 +223,14 @@ export default function App(): JSX.Element {
       console.error('[réglages]', error)
     })
   }, [applyDefaultBackgrounds, refreshService, reportOutputError])
-  // Le thème est renvoyé aussi quand la langue change : les sorties relisent alors la langue enregistrée.
-  useEffect(() => { applyTheme(theme); void api.projection.setTheme(theme).catch(reportOutputError) }, [theme, uiLang, reportOutputError])
+  // Thème résolu par la régie (variables d'un thème personnalisé comprises) puis relayé aux sorties ;
+  // réappliqué quand le thème actif est modifié, et renvoyé quand la langue change : les sorties
+  // relisent alors la langue enregistrée.
+  useEffect(() => {
+    const vars = resolveTheme(activeTheme)
+    applyTheme(activeTheme, vars)
+    void api.projection.setTheme({ name: activeTheme, vars }).catch(reportOutputError)
+  }, [activeTheme, customThemes, uiLang, reportOutputError])
   // Langue du document (lecteurs d'écran), relue aussi par le repli de la console après une erreur.
   useEffect(() => { document.documentElement.lang = uiLang }, [uiLang])
   // Fonds réellement envoyés aux sorties (déroulé, réglages…) : le main ne les renvoie pas à la régie.
@@ -554,6 +565,8 @@ export default function App(): JSX.Element {
     project({ kind: 'home', background: homeBg }, null)
   }
 
+  const builtinThemeOptions = Object.keys(THEMES).map((th) => <option key={th} value={th}>{th}</option>)
+
   /** Change le thème de l'interface depuis l'entête (appliqué + persisté + envoyé à la projection). */
   const changeTheme = (name: string): void => {
     setTheme(name)
@@ -761,8 +774,17 @@ export default function App(): JSX.Element {
             <OutputSelector returnId={returnScreenId} onReturnChange={setReturnScreenId} />
             <label className="themesel" title={t('app.interfaceTheme')}>
               <i className="ti ti-palette" />
-              <select value={theme} onChange={(e) => changeTheme(e.target.value)} aria-label={t('app.theme')}>
-                {Object.keys(THEMES).map((th) => <option key={th} value={th}>{th}</option>)}
+              <select value={activeTheme} onChange={(e) => changeTheme(e.target.value)} aria-label={t('app.theme')}>
+                {customThemes.length === 0 ? builtinThemeOptions : (
+                  <>
+                    <optgroup label={t('app.builtinThemes')}>{builtinThemeOptions}</optgroup>
+                    <optgroup label={t('app.myThemes')}>
+                      {customThemes.map((custom) => (
+                        <option key={custom.id} value={customThemeRef(custom.id)}>{custom.name.trim() || t('app.untitledTheme')}</option>
+                      ))}
+                    </optgroup>
+                  </>
+                )}
               </select>
             </label>
             <div className="chip">{lang}</div>
@@ -793,6 +815,7 @@ export default function App(): JSX.Element {
           {tab === 'projection' && <ProjectionScreen stage={stage} live={live} livePayload={livePayload} onProjectionBackgroundChange={setProjectionBg} onHomeBackgroundChange={setHomeBg} onReturnBackgroundChange={setReturnBg} onReturnContentChange={setPastorContent} onOpenTimers={() => setTab('minuteurs')} />}
           {tab === 'parametres' && <ParametresScreen onSaved={(st) => {
             setUiLang(toLang(st.appLanguage))
+            setCustomThemes(st.customThemes ?? [])
             setTheme(st.theme)
             setVerseLineBreak(st.verseLineBreak)
             void applyDefaultBackgrounds(st).catch(reportOutputError)
