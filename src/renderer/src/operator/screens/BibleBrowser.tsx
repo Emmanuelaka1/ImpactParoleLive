@@ -34,13 +34,16 @@ export default function BibleBrowser({
   versionId,
   stage,
   initialTarget = null,
-  onTargetConsumed
+  onTargetConsumed,
+  refreshKey
 }: {
   versionId: number
   stage: Stage
   initialTarget?: BibleBrowseTarget | null
   /** Appelé dès que la cible est appliquée : l'écran l'oublie pour ne pas la rejouer à un remontage. */
   onTargetConsumed?: () => void
+  /** Change à la fin de l'import des Bibles : livres relus, position et sélection restaurées (sans remontage). */
+  refreshKey?: unknown
 }): JSX.Element {
   const t = useT()
   const idPrefix = useId()
@@ -96,7 +99,7 @@ export default function BibleBrowser({
       .catch(() => { if (!cancelled) setBooksError(true) })
       .finally(() => { if (!cancelled) setBooksLoading(false) })
     return () => { cancelled = true }
-  }, [versionId, booksRetry])
+  }, [versionId, booksRetry, refreshKey])
 
   const book = useMemo(() => booksVersion === versionId ? books.find((b) => b.id === bookId) ?? null : null, [books, bookId, booksVersion, versionId])
 

@@ -170,7 +170,9 @@
 
 /* Entête sur une ligne avec peu de marge : la palette décorative du sélecteur de thème s'efface
    (nom du thème et infobulle restent), pour que les noms longs ne rognent pas le sélecteur de sorties. */
-@container operator-workspace (min-width: 1121px) and (max-width: 1260px) {
+/* Syntaxe d'intervalle : une largeur fractionnaire (mise à l'échelle Windows 125 %, 150 %) ne tombe
+   pas entre « ≤ 1120 px » et cette règle. */
+@container operator-workspace (1120px < width <= 1260px) {
   .op .top .themesel > i { display: none; }
   .op .top .themesel { padding-left: 6px; }
 }

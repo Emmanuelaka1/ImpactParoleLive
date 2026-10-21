@@ -1148,11 +1148,22 @@ describe('BibleScreen — accueil de la recherche', () => {
     expect(screen.getByRole('button', { name: /mots-clés/i })).toHaveAttribute('aria-pressed', 'false')
   })
 
-  it('traduit l’accueil en anglais', async () => {
+  it('traduit l’accueil en anglais, avec des exemples dans la langue de la Bible active', async () => {
     render(<LangContext.Provider value="en"><BibleScreen stage={fakeStage()} /></LangContext.Provider>)
     await flush()
-    expect(within(screen.getByRole('region', { name: 'Examples' })).getByRole('button', { name: 'John 3:16' })).toBeInTheDocument()
+    // Libellés dans la langue de l'interface, exemples dans celle de la Bible (LSG, française) :
+    // « John 3:16 » ne trouverait rien dans les noms de livres de LSG.
+    expect(within(screen.getByRole('region', { name: 'Examples' })).getByRole('button', { name: 'Jean 3:16' })).toBeInTheDocument()
     expect(within(screen.getByRole('region', { name: 'Recent searches' })).getByText('References you find will appear here.')).toBeInTheDocument()
     expect(screen.getByRole('region', { name: /Shortcuts/ })).toHaveTextContent('Shift+F10')
+  })
+
+  it('propose des exemples anglais quand la Bible active est anglaise, même en interface française', async () => {
+    bibleVersions.mockResolvedValue([{ id: 3, code: 'KJV', name: 'King James Version', language: 'en' }])
+    render(<BibleScreen stage={fakeStage()} />)
+    await flush()
+    const examples = within(screen.getByRole('region', { name: 'Exemples' }))
+    expect(examples.getByRole('button', { name: 'John 3:16' })).toBeInTheDocument()
+    expect(examples.queryByRole('button', { name: 'Jean 3:16' })).toBeNull()
   })
 })

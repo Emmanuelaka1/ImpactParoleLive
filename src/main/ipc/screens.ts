@@ -1,9 +1,13 @@
 import { ipcMain } from 'electron'
 import type { WindowManager } from '../windows'
-import { integer, list, omittable } from './validate'
+import { finite, list, omittable } from './validate'
 
-/** Identifiant d'écran Electron : entier quelconque (-1 et -10 sont des valeurs documentées). */
-const displayId = integer(Number.MIN_SAFE_INTEGER, Number.MAX_SAFE_INTEGER)
+/**
+ * Identifiant d'écran Electron : nombre quelconque (-1 et -10 sont documentés ; sous Linux/X11, les
+ * identifiants dérivés de l'EDID dépassent 2^53 et arrivent arrondis, mais stables). Un identifiant
+ * inconnu reste sans effet : la gestion des fenêtres ne retient que les écrans présents.
+ */
+const displayId = finite()
 
 export function registerScreensIpc(windows: WindowManager): void {
   ipcMain.handle('screens:list', () => windows.listDisplays())

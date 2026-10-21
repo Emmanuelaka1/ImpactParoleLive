@@ -5,7 +5,7 @@ import { api } from '@/lib/api'
 import { buildVerseSelection, refRange, singleVerseSelection, verseTitle, type VerseSelection } from '@/lib/verses'
 import { addToDeroule, derouleErrorKey } from '@/lib/deroule'
 import type { PerPage } from '@/lib/derouleUi'
-import { useT } from '@/lib/i18n'
+import { toLang, useT } from '@/lib/i18n'
 import { filterVisibleBibleVersions, orderBibleVersions, pickDefaultBibleVersion } from '@/lib/bibleVersions'
 import { readRecentReferences, recentReferenceLabel, withRecentReference, writeRecentReferences } from '@/lib/bibleRecent'
 import type { Stage } from '../stage'
@@ -99,6 +99,9 @@ export default function BibleScreen({
   const [recentReferences, setRecentReferences] = useState<string[]>(readRecentReferences)
   const searchField = useRef<HTMLInputElement>(null)
   const searchSeq = useRef(0)
+  // Dernière recherche affichée : une relance due à la seule fin de l'import se fait en silence
+  // (résultats et focus clavier conservés pendant la relecture).
+  const lastSearchKey = useRef('')
   const browseTargetSeq = useRef(0)
   // Premier lancement : à la fin de l'import des Bibles, recherche, comparaison, livres et
   // navigateur se relisent d'eux-mêmes (une seule fois, sans ressaisie).
@@ -221,12 +224,15 @@ export default function BibleScreen({
     const trimmed = query.trim()
     const ready = searchKind === 'reference' ? hasReferenceSignal(trimmed) : hasKeywordSignal(trimmed)
     if (active == null || !ready) {
+      lastSearchKey.current = ''
       setResults([])
       setSearching(false)
       setSearchError('')
       return
     }
-    setSearching(true)
+    const searchKey = `${searchKind}|${active}|${trimmed}`
+    if (searchKey !== lastSearchKey.current) setSearching(true)
+    lastSearchKey.current = searchKey
     setSearchError('')
     const id = setTimeout(() => {
       const search = searchKind === 'reference' ? api.bible.searchReference : api.bible.search
@@ -529,7 +535,7 @@ export default function BibleScreen({
       <BibleImportBanner status={bibleImport} />
 
       {mode === 'browse' ? (
-        active != null && <BibleBrowser key={biblesReady ? 'ready' : 'importing'} versionId={active} stage={browseStage} initialTarget={browseTarget} onTargetConsumed={() => setBrowseTarget(null)} />
+        active != null && <BibleBrowser refreshKey={biblesReady} versionId={active} stage={browseStage} initialTarget={browseTarget} onTargetConsumed={() => setBrowseTarget(null)} />
       ) : mode === 'compare' ? (
         <div className="card">
           <div className="ch"><i className="ti ti-columns" /> {t('bible.compareTitle')}</div>
@@ -607,7 +613,7 @@ export default function BibleScreen({
             ) : null}
 
             {!query.trim() && (
-              <BibleSearchWelcome kind={searchKind} recent={recentReferences} onRun={runWelcomeSearch} onClearRecent={clearRecentReferences} />
+              <BibleSearchWelcome kind={searchKind} bibleLang={toLang(versions.find((v) => v.id === active)?.language)} recent={recentReferences} onRun={runWelcomeSearch} onClearRecent={clearRecentReferences} />
             )}
 
             {searching || !searchReady ? null : !hasRenderableResults ? (

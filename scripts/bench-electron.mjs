@@ -138,7 +138,7 @@ async function launch() {
   await operator.waitForFunction(() => !!window.api && !!window.__iplBenchStartup, null, { timeout: 90_000 })
   const ready = await operator.evaluate(() => window.__iplBenchStartup)
   if (!identity.creationTime) throw new Error('Electron process creationTime unavailable')
-  return { ms: ready.paintAt - identity.creationTime, domMs: ready.domAt - identity.creationTime, fontsMs: ready.fontsAt - identity.creationTime, observerInstalledMs: ready.installedAt - identity.creationTime, observerSource: ready.source, launcherElapsedMs: performance.now() - start }
+  return { creationTime: identity.creationTime, ms: ready.paintAt - identity.creationTime, domMs: ready.domAt - identity.creationTime, fontsMs: ready.fontsAt - identity.creationTime, observerInstalledMs: ready.installedAt - identity.creationTime, observerSource: ready.source, launcherElapsedMs: performance.now() - start }
 }
 
 async function close() {
@@ -265,7 +265,20 @@ try {
   report.build.bundles = ['out/main/index.js', 'out/preload/index.js', ...readdirSync(join(root, 'out/renderer/assets')).filter((name) => /\.(js|css)$/.test(name)).map((name) => `out/renderer/assets/${name}`)].map(bundle)
   save()
   console.log(`Electron benchmark: ${samples} samples/condition, ${warmup} warmups, ${starts} restarts; ${selectedBibles || 'all bundled Bibles'}.`)
-  metric('first_profile_initialization', [await launch()], null, 'REQ-NFR-PERF-008', 'process-start-including-first-import')
+  // Depuis l'import en worker, la console est prête avant les Bibles : les deux instants sont mesurés,
+  // et l'import doit être fini avant de lire le corpus et de mesurer les redémarrages.
+  const first = await launch()
+  const imported = await operator.evaluate(async () => {
+    let status = await window.api.bible.importStatus()
+    while (status.state === 'running') {
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      status = await window.api.bible.importStatus()
+    }
+    return { state: status.state, doneAt: performance.timeOrigin + performance.now() }
+  })
+  if (imported.state !== 'done') throw new Error(`Bundled Bible import ended in state ${imported.state}`)
+  metric('first_profile_initialization', [first], null, 'REQ-NFR-PERF-008', 'process-start-ui-ready-import-in-background')
+  metric('first_profile_bibles_ready', [{ ms: imported.doneAt - first.creationTime }], null, 'REQ-NFR-PERF-008', 'process-start-including-first-import')
   const db = new DatabaseSync(join(profile, 'impactparolelive.db'), { readOnly: true })
   try {
     report.corpus = db.prepare('SELECT ver.id, ver.code, ver.language, ver.is_active AS active, COUNT(v.id) AS verses FROM bible_versions ver LEFT JOIN bible_verses v ON v.version_id = ver.id GROUP BY ver.id ORDER BY ver.id').all()

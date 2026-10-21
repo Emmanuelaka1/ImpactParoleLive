@@ -1,5 +1,5 @@
 import { useId } from 'react'
-import { useT } from '@/lib/i18n'
+import { translate, useT, type Lang } from '@/lib/i18n'
 
 export type BibleSearchKind = 'reference' | 'keywords'
 
@@ -18,6 +18,8 @@ const SHORTCUTS: Array<{ keys: string[]; action: string }> = [
 
 interface BibleSearchWelcomeProps {
   kind: BibleSearchKind
+  /** Langue de la Bible active : les exemples doivent exister dans ses noms de livres et son texte. */
+  bibleLang: Lang
   /** Dernières références trouvées, la plus récente en tête. */
   recent: string[]
   /** Remplit le champ et lance la recherche (une référence récente repasse en mode référence). */
@@ -29,7 +31,7 @@ interface BibleSearchWelcomeProps {
  * Accueil de la recherche biblique sans requête : exemples cliquables, dernières références
  * trouvées sur ce poste et rappel discret des raccourcis.
  */
-export default function BibleSearchWelcome({ kind, recent, onRun, onClearRecent }: BibleSearchWelcomeProps): JSX.Element {
+export default function BibleSearchWelcome({ kind, bibleLang, recent, onRun, onClearRecent }: BibleSearchWelcomeProps): JSX.Element {
   const t = useT()
   const examplesId = useId()
   const recentId = useId()
@@ -40,7 +42,7 @@ export default function BibleSearchWelcome({ kind, recent, onRun, onClearRecent 
         <h3 id={examplesId} className="bible-welcome-label"><i className="ti ti-bulb" aria-hidden="true" /> {t('bible.welcomeExamples')}</h3>
         <ul className="bible-welcome-chips">
           {EXAMPLES[kind].map((key) => {
-            const query = t(key)
+            const query = translate(bibleLang, key)
             return (
               <li key={key}>
                 <button type="button" className="bible-welcome-chip" title={t('bible.welcomeRun', { query })} onClick={() => onRun(query, kind)}>{query}</button>
