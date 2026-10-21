@@ -1,0 +1,70 @@
+/*
+ * Paramètres › Horloge et minuteurs : onglets, galeries et aperçus. Les contrôles (galerie, tuiles,
+ * choix segmentés, couleur, curseur, actions) et le petit écran (.refstyle-screen) viennent de
+ * referenceStyleSettings.css ; l'horloge, le minuteur et le compte à rebours de styles/timerDisplay.css.
+ */
+
+.tstyle .tstyle-intro { margin: 14px 0 2px; max-width: 820px; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+
+/* ---------- Onglets : horloge, minuteur, compte à rebours ---------- */
+.tstyle-tabs {
+  display: inline-flex; flex-wrap: wrap; gap: 2px; margin: 12px 0 0; padding: 3px;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--bg);
+}
+.tstyle-tab {
+  display: inline-flex; align-items: center; gap: 7px; min-height: 32px; padding: 0 14px;
+  border: 0; border-radius: 8px; background: transparent; color: var(--muted);
+  font-size: 12.5px; font-weight: 650; transition: var(--t-colors);
+}
+.tstyle-tab:hover { color: var(--txt); }
+.tstyle-tab.on {
+  background: color-mix(in srgb, var(--accent) 16%, var(--bg3)); color: var(--txt);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+.tstyle-tab i { font-size: 16px; }
+.tstyle-tab.on i { color: var(--accent); }
+
+/* Quatre styles de compte à rebours : une rangée de quatre, deux colonnes à l'étroit. */
+.tstyle-gallery-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@container operator-workspace (max-width: 560px) {
+  .tstyle-gallery-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* ---------- Petit écran pasteur : en-tête (référence, horloge ou minuteur), puis texte ---------- */
+.tstyle-pastor {
+  position: absolute; inset: 0;
+  display: grid; grid-template-rows: auto minmax(0, 1fr); justify-items: center; align-items: center;
+  gap: 2cqw; padding: 4.5cqw 5cqw;
+}
+.tstyle-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 3cqw; width: 100%; min-width: 0; }
+.tstyle-header > .sref.verse-ref { flex: 0 1 auto; min-width: 0; margin: 0; }
+.tstyle-header > .td { flex: none; margin-left: auto; }
+/* Sans référence (vignettes) : l'horloge à droite, le minuteur au centre, comme sur l'écran pasteur. */
+.tstyle-screen-thumb .tstyle-header > .tdprev-clock-timer { margin-inline: auto; }
+.tstyle-pastor > :is(.refstyle-lines, .tstyle-verse) { align-self: center; }
+
+/* Vignettes : éléments agrandis pour comparer les styles ; l'état reste discret. */
+.tstyle-screen-thumb .tdprev-clock.td { --td-fs: 9cqw; }
+.tstyle-screen-thumb .tdprev-clock-timer.td { --td-fs: 11cqw; max-width: 100%; }
+.tstyle-screen-thumb .td .td-state { font-size: .17em; }
+.tstyle-screen-thumb .td .td-progress { height: max(2px, .065em); }
+/* Aperçu : proportions de l'écran pasteur (horloge 5 %, minuteur 7,8 % de la largeur). */
+.tstyle-screen-large .tdprev-clock.td { --td-fs: 5cqw; }
+.tstyle-screen-large .tdprev-clock-timer.td { --td-fs: 7.8cqw; max-width: 72%; }
+.tstyle-screen-large .td .td-state { font-size: max(7px, .17em); }
+.tstyle-verse { font-size: 3.6cqw; }
+
+/* ---------- Petit écran de projection : compte à rebours ---------- */
+.cdprev.cd { position: absolute; inset: 0; padding: 4cqw; --cd-fs: 15cqw; }
+.tstyle-screen-thumb .cdprev.cd { --cd-fs: 19cqw; }
+.cdprev .cd-label {
+  display: block; margin-top: 3cqw; font-size: 2.6cqw; letter-spacing: .06em;
+  color: var(--p-ref-color, #cfd8ea); text-transform: var(--p-ref-transform, none); text-shadow: 0 1px 10px rgba(0, 0, 0, .6);
+}
+.tstyle-screen-thumb .cdprev .cd-label { font-size: 4.6cqw; }
+
+/* ---------- Réglages ---------- */
+.tstyle-preview .tstyle-states { justify-self: start; }
+.tstyle-switch { display: inline-flex; align-items: center; gap: 10px; }
+.tstyle-pickers { display: inline-flex; flex-wrap: wrap; gap: 8px 14px; }
+.tstyle-picker-name { font-size: 12px; color: var(--muted); }

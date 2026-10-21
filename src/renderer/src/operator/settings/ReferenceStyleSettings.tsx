@@ -1,4 +1,3 @@
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import type {
   ReferenceColors,
   ReferencePosition,
@@ -25,7 +24,12 @@ import { api } from '@/lib/api'
 import { useT, type Translator } from '@/lib/i18n'
 import { applyReferenceStyle, publishReferenceStyle } from '@/lib/referenceStyleBus'
 import { VerseReference } from '@/components/VerseReference'
+import { RadioChoices } from './RadioChoices'
+import { useLiveStyle } from './useLiveStyle'
 import './referenceStyleSettings.css'
+
+// Groupes radio partagés avec la section « Horloge et minuteurs » (déplacés dans RadioChoices).
+export { choiceFromKey } from './RadioChoices'
 
 /** Délai entre le dernier réglage et le relais aux sorties + l'enregistrement (curseur, pipette). */
 export const REFERENCE_STYLE_COMMIT_DELAY = 250
@@ -41,66 +45,6 @@ const FALLBACK_ACCENT = '#7cb1ff'
 function themeAccent(): string {
   const value = getComputedStyle(document.documentElement).getPropertyValue('--p-accent').trim().toLowerCase()
   return REFERENCE_ACCENT_PATTERN.test(value) ? value : FALLBACK_ACCENT
-}
-
-/** Choix suivant pour une flèche (gauche/haut : précédent, droite/bas : suivant), Début, Fin ; sinon null. */
-export function choiceFromKey<T>(key: string, options: readonly T[], current: T): T | null {
-  if (!options.length) return null
-  const index = Math.max(0, options.indexOf(current))
-  if (key === 'ArrowRight' || key === 'ArrowDown') return options[(index + 1) % options.length]
-  if (key === 'ArrowLeft' || key === 'ArrowUp') return options[(index - 1 + options.length) % options.length]
-  if (key === 'Home') return options[0]
-  if (key === 'End') return options[options.length - 1]
-  return null
-}
-
-/**
- * Groupe de boutons radio (motif ARIA) : un seul arrêt de tabulation, les flèches changent le
- * choix et déplacent le focus. `renderOption` dessine le contenu de chaque bouton.
- */
-function RadioChoices<T extends string>({ label, options, value, onChange, disabled = false, className, optionClassName, renderOption, titleOf }: {
-  label: string
-  options: readonly T[]
-  value: T
-  onChange: (value: T) => void
-  disabled?: boolean
-  className: string
-  optionClassName: string
-  renderOption: (option: T) => ReactNode
-  /** Infobulle de chaque choix (choix dessinés sans texte visible). */
-  titleOf?: (option: T) => string
-}): JSX.Element {
-  const group = useRef<HTMLDivElement>(null)
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
-    const next = choiceFromKey(event.key, options, value)
-    if (!next || disabled) return
-    event.preventDefault()
-    if (next !== value) onChange(next)
-    group.current?.querySelector<HTMLButtonElement>(`[data-choice="${next}"]`)?.focus()
-  }
-  return (
-    <div ref={group} className={className} role="radiogroup" aria-label={label} aria-disabled={disabled || undefined} onKeyDown={onKeyDown}>
-      {options.map((option) => {
-        const checked = option === value
-        return (
-          <button
-            key={option}
-            type="button"
-            role="radio"
-            data-choice={option}
-            aria-checked={checked}
-            tabIndex={checked ? 0 : -1}
-            disabled={disabled}
-            className={`${optionClassName}${checked ? ' on' : ''}`}
-            title={titleOf?.(option)}
-            onClick={() => { if (!checked) onChange(option) }}
-          >
-            {renderOption(option)}
-          </button>
-        )
-      })}
-    </div>
-  )
 }
 
 /** Petit écran de projection : fond voilé aux couleurs du thème, verset et référence au style donné. */
@@ -123,61 +67,21 @@ function ReferenceScreen({ style, t, size, text }: { style: ReferenceStyle; t: T
  *
  * Enregistrement immédiat (après un court anti-rebond) plutôt que via « Enregistrer les
  * paramètres » : chaque réglage est relayé en direct aux sorties, et un style vu sur l'écran de
- * salle mais perdu à la relance serait trompeur — même règle que le sélecteur de thème voisin.
+ * salle mais perdu à la relance serait trompeur — même règle que le sélecteur de thème voisin
+ * (voir useLiveStyle, partagé avec la section « Horloge et minuteurs »).
  */
 export function ReferenceStyleSettings({ initial }: { initial?: ReferenceStyle }): JSX.Element {
   const t = useT()
-  const [style, setStyle] = useState<ReferenceStyle>(() => normalizeReferenceStyle(initial))
-  const [status, setStatus] = useState<'idle' | 'saving' | 'saved'>('idle')
-  const [error, setError] = useState('')
-  const pending = useRef<ReferenceStyle | null>(null)
-  const timer = useRef<ReturnType<typeof setTimeout>>()
-  const mounted = useRef(true)
-  const revision = useRef(0)
-
-  // Relais aux sorties puis enregistrement du dernier style demandé.
-  const commit = useCallback(async (): Promise<void> => {
-    clearTimeout(timer.current)
-    timer.current = undefined
-    const next = pending.current
-    if (!next) return
-    pending.current = null
-    const current = ++revision.current
-    try {
-      // Les deux sont tentés : une sortie fermée n'empêche pas d'enregistrer, et inversement.
-      const results = await Promise.allSettled([applyReferenceStyle(next), api.settings.save({ referenceStyle: next })])
-      const failure = results.find((result): result is PromiseRejectedResult => result.status === 'rejected')
-      if (failure) throw failure.reason
-      if (mounted.current && current === revision.current) setStatus('saved')
-    } catch (reason) {
-      // Un échec dépassé par un réglage plus récent n'est plus pertinent.
-      if (!mounted.current || current !== revision.current) return
-      setStatus('idle')
-      setError(t('refstyle.error', { message: reason instanceof Error ? reason.message : String(reason) }))
-    }
-  }, [t])
-
-  useEffect(() => {
-    mounted.current = true
-    return () => {
-      mounted.current = false
-      // Quitter Paramètres pendant l'anti-rebond n'abandonne pas le dernier réglage.
-      if (pending.current) void commit()
-    }
-  }, [commit])
-
-  const change = (patch: Partial<ReferenceStyle>, immediate = false): void => {
-    const next = normalizeReferenceStyle({ ...style, ...patch })
-    setStyle(next)
-    setError('')
-    setStatus('saving')
-    // Moniteurs de la régie aussitôt ; sorties et réglages après l'anti-rebond.
-    publishReferenceStyle(next)
-    pending.current = next
-    clearTimeout(timer.current)
-    if (immediate) void commit()
-    else timer.current = setTimeout(() => { void commit() }, REFERENCE_STYLE_COMMIT_DELAY)
-  }
+  const { style, status, error, change: changeStyle } = useLiveStyle<ReferenceStyle>({
+    initial,
+    normalize: normalizeReferenceStyle,
+    publish: publishReferenceStyle,
+    apply: applyReferenceStyle,
+    save: (referenceStyle) => api.settings.save({ referenceStyle }),
+    formatError: (message) => t('refstyle.error', { message }),
+    delay: REFERENCE_STYLE_COMMIT_DELAY
+  })
+  const change = (patch: Partial<ReferenceStyle>, immediate = false): void => changeStyle({ ...style, ...patch }, immediate)
 
   const locked = lockedReferencePosition(style.preset)
   const position = effectiveReferencePosition(style)
