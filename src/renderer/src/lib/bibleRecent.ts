@@ -12,7 +12,7 @@ export const BIBLE_RECENT_LIMIT = 8
 const tidy = (value: string): string => value.trim().replace(/\s+/g, ' ')
 const sameReference = (a: string, b: string): boolean => a.toLocaleLowerCase('fr') === b.toLocaleLowerCase('fr')
 
-/** Liste mémorisée, la plus récente en tête (entrées invalides ignorées). */
+/** Liste mémorisée, la plus récente en tête (entrées invalides et doublons ignorés). */
 export function readRecentReferences(): string[] {
   const raw = readStored(BIBLE_RECENT_KEY)
   if (!raw) return []
@@ -22,6 +22,8 @@ export function readRecentReferences(): string[] {
     return parsed
       .filter((item): item is string => typeof item === 'string' && tidy(item) !== '')
       .map(tidy)
+      // Un stockage retouché ne doit pas afficher deux fois la même référence (clé React en double).
+      .filter((item, index, list) => list.findIndex((other) => sameReference(other, item)) === index)
       .slice(0, BIBLE_RECENT_LIMIT)
   } catch {
     return []

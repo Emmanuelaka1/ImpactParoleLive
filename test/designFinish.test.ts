@@ -51,6 +51,29 @@ describe('feuilles de style des finitions', () => {
     expect(line).toMatch(/text-overflow: ellipsis/)
   })
 
+  it('tronque un culte au nom long au lieu de pousser les commandes sur le sélecteur de sorties', () => {
+    // Sans containment, le nom du culte fixe le min-content de la colonne minmax(min-content, 1fr).
+    expect(rule(operator, '.op .top .day')).toMatch(/contain: inline-size/)
+    expect(rule(operator, '.op .top-id-copy')).toMatch(/flex: 1 1 auto/)
+  })
+
+  it('garde culte et date sur une ligne dans l’entête à deux rangées (sans le faire grandir)', () => {
+    const compact = /@container operator-workspace \(max-width: 1120px\) \{([\s\S]*?)\n\}/.exec(operator)?.[1] ?? ''
+    expect(compact).toMatch(/\.op \.top \.day \{ flex-direction: row;/)
+    expect(compact).toMatch(/\.op \.top \.day > \.day-date \{ flex: none; \}/)
+    // Séparateur décoratif, ignoré des lecteurs d'écran (la virgule sr-only reste lue).
+    expect(compact).toMatch(/\.op \.top \.day-date::before \{ content: '·' \/ '';/)
+  })
+
+  it('laisse l’accueil Bible suivre le flux dans la pile à une colonne', () => {
+    const narrow = /@container operator-workspace \(max-width: 680px\) \{\n {2}\.content-bible \.bible-screen > \.bible-search-layout:not\(\.has-results\):has\(\.bible-welcome\) \{ grid-template-rows: none; \}/
+    const css = stylesheet('contentMenus.css')
+    const wide = css.indexOf(':not(.has-results):has(.bible-welcome) {\n    grid-template-rows: auto minmax(0, 1fr);')
+    expect(wide).toBeGreaterThan(0)
+    // Placée après la règle ≤ 980 px de même sélecteur, sinon celle-ci l'emporterait.
+    expect(css.search(narrow)).toBeGreaterThan(wide)
+  })
+
   it('fait suivre le niveau du micro à la vague, sans animation décorative', () => {
     expect(studio).not.toMatch(/capturewave/)
     expect(rule(studio, '.capture-wave span')).toMatch(/var\(--level\)/)

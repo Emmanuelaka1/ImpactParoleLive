@@ -1086,6 +1086,46 @@ describe('BibleScreen — accueil de la recherche', () => {
     expect(screen.queryByRole('button', { name: 'Effacer l’historique des recherches' })).not.toBeInTheDocument()
   })
 
+  it('rend le focus clavier au champ quand « Effacer » disparaît avec l’historique', async () => {
+    writeRecentReferences(['Jean 3:16'])
+    render(<BibleScreen stage={fakeStage()} />)
+    await flush()
+    const clear = screen.getByRole('button', { name: 'Effacer l’historique des recherches' })
+    clear.focus()
+    fireEvent.click(clear)
+    expect(screen.queryByRole('button', { name: 'Effacer l’historique des recherches' })).not.toBeInTheDocument()
+    // Sans retour explicite, le focus tomberait sur <body> avec le bouton retiré.
+    expect(searchInput()).toHaveFocus()
+  })
+
+  it('garde l’historique de la session quand le stockage local est bloqué', async () => {
+    vi.stubGlobal('localStorage', {
+      getItem: () => { throw new Error('SecurityError') },
+      setItem: () => { throw new Error('QuotaExceededError') },
+      clear: () => undefined
+    })
+    try {
+      bibleSearchReference.mockImplementation(async (query: string) => (
+        query === 'Jean 3:16' ? [chapterVerse(16, 'Car Dieu a tant aimé le monde')]
+          : query === 'Jean 3:17' ? [chapterVerse(17, 'Dieu, en effet, n’a pas envoyé son Fils')]
+            : []
+      ))
+      render(<BibleScreen stage={fakeStage()} />)
+      await flush()
+      for (const query of ['Jean 3:16', 'Jean 3:17']) {
+        fireEvent.change(searchInput(), { target: { value: query } })
+        await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+        await act(async () => { await vi.advanceTimersByTimeAsync(RECENT_REFERENCE_DELAY_MS) })
+      }
+      fireEvent.change(searchInput(), { target: { value: '' } })
+      await flush()
+      // Relire le stockage (vide) à chaque ajout ne garderait que la dernière référence.
+      expect(within(recentRegion()).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Jean 3:17', 'Jean 3:16'])
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('n’inscrit pas les recherches par mots-clés et repasse en mode référence pour une recherche récente', async () => {
     writeRecentReferences(['Romains 8:28-39'])
     bibleSearch.mockResolvedValue([keywordVerse('Jean 8:12', 90, 'Je suis la lumière du monde')])

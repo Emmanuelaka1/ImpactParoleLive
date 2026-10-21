@@ -110,15 +110,23 @@ export default function BibleScreen({
     setFlash(message)
     flashTimer.current = window.setTimeout(() => setFlash(''), 1800)
   }
-  /** Historique local des références trouvées (relu à chaque ajout : il est partagé avec les autres montages). */
-  const rememberReference = (label: string): void => {
-    const next = withRecentReference(readRecentReferences(), label)
+  /**
+   * Historique local des références trouvées. La liste en mémoire (lue au montage) fait foi :
+   * un stockage indisponible ne la ramène pas à la seule dernière référence pendant la session.
+   */
+  const recentRef = useRef(recentReferences)
+  const updateRecentReferences = (next: string[]): void => {
+    recentRef.current = next
     writeRecentReferences(next)
     setRecentReferences(next)
   }
+  const rememberReference = (label: string): void => {
+    updateRecentReferences(withRecentReference(recentRef.current, label))
+  }
   const clearRecentReferences = (): void => {
-    writeRecentReferences([])
-    setRecentReferences([])
+    updateRecentReferences([])
+    // Le bouton « Effacer » disparaît avec la liste : le focus clavier revient au champ de recherche.
+    searchField.current?.focus()
   }
   /** Utiliser un résultat de référence (aperçu, projection, déroulé) l'inscrit sans attendre la pause. */
   const rememberShownReference = (): void => {

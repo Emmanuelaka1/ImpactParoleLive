@@ -900,6 +900,10 @@
   .content-bible .bible-welcome { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; gap: 12px 22px; padding-top: 12px; margin-top: 10px; }
   .content-bible .bible-welcome-keys { display: none; }
 }
+/* Pile à une colonne (≤ 680 px) : comme la carte sans résultat, aucune rangée imposée à l'accueil. */
+@container operator-workspace (max-width: 680px) {
+  .content-bible .bible-screen > .bible-search-layout:not(.has-results):has(.bible-welcome) { grid-template-rows: none; }
+}
 @container operator-workspace (max-width: 560px) {
   .content-bible .bible-welcome { grid-template-columns: minmax(0, 1fr); }
 }

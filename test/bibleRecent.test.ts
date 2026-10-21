@@ -40,6 +40,9 @@ describe('historique des références bibliques', () => {
     expect(readRecentReferences()).toEqual([])
     window.localStorage.setItem(BIBLE_RECENT_KEY, JSON.stringify(['Jean 1:1', 3, '', ' Marc  2 ']))
     expect(readRecentReferences()).toEqual(['Jean 1:1', 'Marc 2'])
+    // Doublons d'un stockage retouché : la première occurrence (la plus récente) reste seule.
+    window.localStorage.setItem(BIBLE_RECENT_KEY, JSON.stringify(['Jean 1:1', ' jean  1:1', 'Marc 2', 'JEAN 1:1']))
+    expect(readRecentReferences()).toEqual(['Jean 1:1', 'Marc 2'])
   })
 
   it('retombe sur une liste vide quand le stockage est bloqué', () => {
