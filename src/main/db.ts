@@ -28,6 +28,7 @@ import type {
   DerouleItem,
   AppSettingsView,
   CustomTheme,
+  ReferenceStyle,
   CurrentService,
   CountdownPreset,
   CountdownPresetDraft,
@@ -42,6 +43,7 @@ import type {
 } from '../shared/types'
 import { BIBLE_VERSION_CATALOG } from '../shared/bibleCatalog'
 import { themeAfterCustomThemes } from '../shared/customThemeSettings'
+import { normalizeReferenceStyle } from '../shared/referenceStyle'
 import { customTheme } from './ipc/themeValidation'
 import {
   DEFAULT_BACKGROUND_ASSETS,
@@ -174,6 +176,8 @@ function migrate(): void {
   if (!aset.some((c) => c.name === 'verse_line_break')) db.exec('ALTER TABLE app_settings ADD COLUMN verse_line_break INTEGER NOT NULL DEFAULT 0')
   // Thèmes de l'utilisateur (JSON) : AppSettingsView.customThemes, désignés par « custom:<id> ».
   if (!aset.some((c) => c.name === 'custom_themes')) db.exec("ALTER TABLE app_settings ADD COLUMN custom_themes TEXT DEFAULT '[]'")
+  // Style de la référence biblique (JSON) : AppSettingsView.referenceStyle ; NULL = style par défaut.
+  if (!aset.some((c) => c.name === 'reference_style')) db.exec('ALTER TABLE app_settings ADD COLUMN reference_style TEXT')
   // Recueils de chants (ajoutés après coup → bases antérieures)
   db.exec(`
     CREATE TABLE IF NOT EXISTS song_collections (
@@ -442,6 +446,16 @@ function sanitizeCustomThemes(value: unknown): CustomTheme[] {
     if (themes.length >= MAX_CUSTOM_THEMES) break
   }
   return themes
+}
+
+/** Colonne reference_style → style complet ; JSON absent, illisible ou d'un autre format : style par défaut. */
+function parseReferenceStyle(value: string | null | undefined): ReferenceStyle {
+  if (!value) return normalizeReferenceStyle(null)
+  try {
+    return normalizeReferenceStyle(JSON.parse(value) as unknown)
+  } catch {
+    return normalizeReferenceStyle(null)
+  }
 }
 
 /** Colonne custom_themes → liste ; un JSON illisible donne une liste vide, sans erreur. */
@@ -1227,7 +1241,7 @@ export function getSettingsView(): AppSettingsView {
                a.default_return_background_id, a.default_return_scrim,
                a.default_return_home_background_id, a.default_return_home_scrim,
                a.projection_display_id, a.return_display_id, a.visible_bible_version_codes,
-               a.verse_line_break, a.custom_themes,
+               a.verse_line_break, a.custom_themes, a.reference_style,
                v.code AS version
        FROM app_settings a LEFT JOIN bible_versions v ON v.id = a.default_bible_version_id
        WHERE a.id = 1`
@@ -1251,6 +1265,7 @@ export function getSettingsView(): AppSettingsView {
         visible_bible_version_codes: string | null
         verse_line_break: number | null
         custom_themes: string | null
+        reference_style: string | null
         version: string | null
       }
     | undefined
@@ -1274,7 +1289,8 @@ export function getSettingsView(): AppSettingsView {
     defaultReturnHomeScrim: s?.default_return_home_scrim ?? 0.45,
     verseLineBreak: Boolean(s?.verse_line_break),
     mediaFolder: s?.media_folder_path ?? '…/ImpactParoleLive/medias',
-    customThemes
+    customThemes,
+    referenceStyle: parseReferenceStyle(s?.reference_style)
   }
 }
 
@@ -1407,8 +1423,10 @@ export function saveSettings(patch: Partial<AppSettingsView>): AppSettingsView {
   // figure pas) laisse la place au thème par défaut : jamais de référence morte enregistrée.
   const customThemes = patch.customThemes !== undefined ? sanitizeCustomThemes(patch.customThemes) : null
   const theme = themeAfterCustomThemes(next.theme, customThemes ?? cur.customThemes ?? [])
+  // Style de la référence remplacé seulement s'il est fourni, toujours enregistré normalisé.
+  const referenceStyle = patch.referenceStyle !== undefined ? JSON.stringify(normalizeReferenceStyle(patch.referenceStyle)) : null
   db.prepare(
-    "UPDATE app_settings SET app_language=?, default_bible_language=?, default_bible_version_id=COALESCE(?, default_bible_version_id), media_folder_path=?, active_theme=?, default_projection_background_id=?, default_projection_scrim=?, default_home_background_id=?, default_home_scrim=?, default_return_background_id=?, default_return_scrim=?, default_return_home_background_id=?, default_return_home_scrim=?, projection_display_id=?, return_display_id=?, visible_bible_version_codes=?, verse_line_break=?, custom_themes=COALESCE(?, custom_themes), updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=1"
+    "UPDATE app_settings SET app_language=?, default_bible_language=?, default_bible_version_id=COALESCE(?, default_bible_version_id), media_folder_path=?, active_theme=?, default_projection_background_id=?, default_projection_scrim=?, default_home_background_id=?, default_home_scrim=?, default_return_background_id=?, default_return_scrim=?, default_return_home_background_id=?, default_return_home_scrim=?, projection_display_id=?, return_display_id=?, visible_bible_version_codes=?, verse_line_break=?, custom_themes=COALESCE(?, custom_themes), reference_style=COALESCE(?, reference_style), updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=1"
   ).run(
     lang(next.appLanguage),
     lang(next.bibleLanguage),
@@ -1427,7 +1445,8 @@ export function saveSettings(patch: Partial<AppSettingsView>): AppSettingsView {
     displayId(next.returnScreen),
     encodeVisibleBibleVersionCodes(next.visibleBibleVersionCodes, defaultCode),
     next.verseLineBreak ? 1 : 0,
-    customThemes ? JSON.stringify(customThemes) : null
+    customThemes ? JSON.stringify(customThemes) : null,
+    referenceStyle
   )
   return getSettingsView()
 }

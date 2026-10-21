@@ -159,6 +159,8 @@ const PROJECTOR = display(2, 1920)
 const PASTOR = display(3, 3840)
 
 const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0))
+/** Style de référence complet, tel que la régie le relaie. */
+const REFERENCE = { preset: 'capsule', position: 'bottom-right', size: 'large', version: 'text', transform: 'none', colors: 'custom', accent: '#e8607a', background: 0.4 }
 const invoke = (channel: string, ...args: unknown[]): unknown => {
   const handler = fake.handlers.get(channel)
   if (!handler) throw new Error(`Canal IPC absent : ${channel}`)
@@ -599,7 +601,7 @@ describe('processus principal : contrat IPC', () => {
     // Abonnements : seulement les canaux que le main pousse aux fenêtres.
     const listened = new Set(fake.ipcRenderer.on.mock.calls.map((args: unknown[]) => args[0] as string))
     expect([...listened].sort()).toEqual([
-      'bible:importStatus', 'projection:background', 'projection:control', 'projection:theme',
+      'bible:importStatus', 'projection:background', 'projection:control', 'projection:referenceStyle', 'projection:theme',
       'projection:update', 'return:background', 'return:content', 'return:timer'
     ])
   })
@@ -638,6 +640,12 @@ describe('processus principal : validation des arguments IPC', () => {
     { channel: 'media:remove', args: [Number.NaN], message: 'Identifiant du média invalide : entier positif attendu.', untouched: (m) => m.db.removeMedia },
     { channel: 'settings:save', args: [{ defaultProjectionScrim: '0.5' }], message: 'Réglages, champ « defaultProjectionScrim » invalide : nombre attendu.', untouched: (m) => m.db.saveSettings },
     { channel: 'settings:save', args: [null], message: 'Réglages invalide : objet attendu.', untouched: (m) => m.db.saveSettings },
+    {
+      channel: 'settings:save',
+      args: [{ referenceStyle: { preset: 'capsule', position: 'top-left', size: 'medium', version: 'badge', transform: 'theme', colors: 'custom', accent: 'red' } }],
+      message: 'Réglages, champ « referenceStyle », champ « accent » invalide : couleur #rrggbb attendue.',
+      untouched: (m) => m.db.saveSettings
+    },
     { channel: 'deroule:save', args: [[], null], message: 'Identifiant du culte invalide : entier positif attendu.', untouched: (m) => m.db.saveDeroule },
     { channel: 'deroule:save', args: ['[]'], message: 'Déroulé invalide : liste attendue.', untouched: (m) => m.db.saveDeroule },
     { channel: 'deroule:createFromTemplate', args: [2, ['Culte']], message: 'Titre du culte invalide : texte attendu.', untouched: (m) => m.db.createDerouleFromTemplate },
@@ -697,6 +705,8 @@ describe('processus principal : validation des arguments IPC', () => {
     expect(() => invoke('return:timer', { text: 5 })).toThrow('Décompteur pasteur, champ « text » invalide : texte attendu.')
     expect(() => invoke('return:content', undefined)).toThrow('Contenu pasteur invalide : objet attendu.')
     expect(() => invoke('return:background', 'noir')).toThrow('Fond pasteur invalide : objet attendu.')
+    expect(() => invoke('projection:referenceStyle', { preset: 'néon' })).toThrow('Style de référence, champ « preset » invalide')
+    expect(() => invoke('projection:referenceStyle', { ...REFERENCE, background: 2 })).toThrow('Style de référence, champ « background » invalide')
     for (const win of outputs) expect(win.webContents.send).not.toHaveBeenCalled()
 
     expect(() => invoke('screens:setMirror', '1')).toThrow('Écrans miroirs invalide : liste attendue.')
@@ -899,6 +909,32 @@ describe('processus principal : usage des fonds', () => {
 })
 
 describe('processus principal : relais vers les sorties', () => {
+  it('relays the reference style to every output, remembers it and replays it to an output that (re)loads', async () => {
+    await boot({ projectionScreen: '2', returnScreen: '3' })
+    const projection = only('projection')
+    const pastor = only('return')
+    // Avant tout relais : rien à rejouer, les sorties lisent les réglages enregistrés.
+    projection.webContents.emit('did-finish-load')
+    pastor.webContents.emit('did-finish-load')
+    expect(projection.webContents.send).not.toHaveBeenCalled()
+    expect(pastor.webContents.send).not.toHaveBeenCalled()
+
+    // Copie validée : un champ inconnu n'atteint pas les sorties.
+    invoke('projection:referenceStyle', { ...REFERENCE, inconnu: 'x' })
+    invoke('screens:setMirror', [PRIMARY.id])
+    const mirror = pageWindows('projection').find((win) => win !== projection)!
+    for (const win of [projection, pastor]) expect(win.webContents.send).toHaveBeenCalledWith('projection:referenceStyle', REFERENCE)
+
+    // Un miroir ouvert ensuite, une projection rechargée et l'écran pasteur rouvert reçoivent le dernier style.
+    const latest = { preset: 'bandeau', position: 'top-left', size: 'small', version: 'hidden', transform: 'theme', colors: 'theme' }
+    invoke('projection:referenceStyle', latest)
+    for (const win of [projection, mirror, pastor]) {
+      win.webContents.send.mockClear()
+      win.webContents.emit('did-finish-load')
+      expect(win.webContents.send.mock.calls, win.webContents.url).toEqual([['projection:referenceStyle', latest]])
+    }
+  })
+
   it('routes each live channel to its outputs and replays the state to a reloaded output', async () => {
     await boot({ projectionScreen: '2', returnScreen: '3' })
     invoke('screens:setMirror', [PRIMARY.id])

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ProjectionPayload } from '@shared/types'
+import { effectiveReferencePosition } from '@shared/referenceStyle'
 import { api } from '@/lib/api'
 import { DEFAULT_EMPHASIS_COLOR, emphasisSet, renderEmphasis as renderVerse } from '@/lib/emphasis'
 import { translate, type Translator } from '@/lib/i18n'
@@ -10,17 +11,20 @@ import { VerseRows } from '@/components/OutputLayers'
 
 export default function Projection(): JSX.Element {
   const [payload, setPayload] = useState<ProjectionPayload | null>(null)
-  const { bg, verseLineBreak, lang } = useOutputSettings('projection')
+  const { bg, verseLineBreak, lang, referenceStyle } = useOutputSettings('projection')
   // Langue d'interface enregistrée (relue quand la régie la change) : la salle suit la régie.
   const t: Translator = (key, params) => translate(lang, key, params)
   useEffect(() => api.projection.onUpdate(setPayload), [])
   const isVersePayload = payload?.kind === 'verse'
   const effectiveVerseLineBreak = isVersePayload ? payload.verseLineBreak ?? verseLineBreak : verseLineBreak
+  // Place de la référence dans le cadre du verset (le bandeau impose le bas, le classique suit le texte).
+  const referencePosition = effectiveReferencePosition(referenceStyle)
 
   const { frameRef: pcRef, textRef: txtRef, titleRef } = useOutputTextFit({
     enabled: !!payload && ['verse', 'song', 'text'].includes(payload.kind),
     content: payload,
-    layout: effectiveVerseLineBreak,
+    // Un autre style ou une autre place de la référence change la place laissée au texte.
+    layout: `${effectiveVerseLineBreak}|${referenceStyle.preset}|${referencePosition}|${referenceStyle.size}|${referenceStyle.version}`,
     maxFontSize: 64
   })
 
@@ -107,8 +111,14 @@ export default function Projection(): JSX.Element {
       )}
 
       {payload?.kind === 'verse' && (
-        <div className="pc text-fit verse-content" ref={pcRef} style={{ '--emph': payload.emphasisColor ?? DEFAULT_EMPHASIS_COLOR } as React.CSSProperties}>
-          <VerseReference className="pref" ref={titleRef} reference={payload.reference} />
+        <div
+          className="pc text-fit verse-content"
+          ref={pcRef}
+          data-ref-style={referenceStyle.preset}
+          data-ref-position={referencePosition}
+          style={{ '--emph': payload.emphasisColor ?? DEFAULT_EMPHASIS_COLOR } as React.CSSProperties}
+        >
+          <VerseReference className="pref" ref={titleRef} reference={payload.reference} referenceStyle={referenceStyle} />
           {payload.verses ? (
             <div className="pverse vlines" ref={txtRef}><VerseRows verses={payload.verses} emphasis={emph} /></div>
           ) : (

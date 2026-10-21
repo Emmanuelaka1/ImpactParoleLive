@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, render, waitFor } from '@testing-library/react'
-import type { AppSettingsView, MediaItem, ProjectionBackground, ThemePayload } from '@shared/types'
+import { act, render, renderHook, waitFor } from '@testing-library/react'
+import type { AppSettingsView, MediaItem, ProjectionBackground, ReferenceStyle, ThemePayload } from '@shared/types'
 import Projection from '@/projection/Projection'
 import ReturnView from '@/return/ReturnView'
 import { setCustomThemes, THEMES } from '@/lib/theme'
+import { useOutputSettings } from '@/lib/useOutputSettings'
+import { DEFAULT_REFERENCE_STYLE } from '@shared/referenceStyle'
 
 const h = vi.hoisted(() => ({
   settings: vi.fn<() => Promise<AppSettingsView>>(),
@@ -13,8 +15,11 @@ const h = vi.hoisted(() => ({
   theme: null as ((theme: ThemePayload) => void) | null,
   replay: null as ProjectionBackground | null,
   replayTheme: null as ThemePayload | null,
+  referenceStyle: null as ((style: ReferenceStyle) => void) | null,
+  replayReferenceStyle: null as ReferenceStyle | null,
   unsubscribeBackground: vi.fn(),
-  unsubscribeTheme: vi.fn()
+  unsubscribeTheme: vi.fn(),
+  unsubscribeReferenceStyle: vi.fn()
 }))
 vi.mock('@/lib/api', () => {
   const onBackground = (cb: (bg: ProjectionBackground) => void): (() => void) => {
@@ -30,6 +35,11 @@ vi.mock('@/lib/api', () => {
         h.theme = cb
         if (h.replayTheme) cb(h.replayTheme)
         return h.unsubscribeTheme
+      },
+      onReferenceStyle: (cb: (style: ReferenceStyle) => void) => {
+        h.referenceStyle = cb
+        if (h.replayReferenceStyle) cb(h.replayReferenceStyle)
+        return h.unsubscribeReferenceStyle
       }
     },
     returnScreen: { onContent: () => () => {}, onTimer: () => () => {}, onBackground }
@@ -60,6 +70,7 @@ describe.each([
     vi.clearAllMocks()
     h.replay = null
     h.replayTheme = null
+    h.replayReferenceStyle = null
     h.settings.mockResolvedValue(settings)
     h.media.mockResolvedValue(media)
     document.documentElement.removeAttribute('data-theme')
@@ -163,5 +174,50 @@ describe.each([
     expect(document.documentElement.dataset.theme).toBeUndefined()
     expect(h.unsubscribeBackground).toHaveBeenCalledTimes(1)
     expect(h.unsubscribeTheme).toHaveBeenCalledTimes(1)
+    expect(h.unsubscribeReferenceStyle).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('style de la référence des sorties', () => {
+  const saved: ReferenceStyle = { preset: 'encadre', position: 'top-right', size: 'small', version: 'text', transform: 'none', colors: 'theme' }
+  const live: ReferenceStyle = { preset: 'capsule', position: 'below-text', size: 'large', version: 'badge', transform: 'uppercase', colors: 'custom', accent: '#e8607a' }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    h.replay = null
+    h.replayTheme = null
+    h.replayReferenceStyle = null
+    h.media.mockResolvedValue([])
+  })
+
+  it('starts from the default style, then reads the saved one (normalized)', async () => {
+    h.settings.mockResolvedValue({ ...settings, referenceStyle: { ...saved, accent: 'rouge' } as ReferenceStyle })
+    const { result } = renderHook(() => useOutputSettings('projection'))
+    expect(result.current.referenceStyle).toEqual(DEFAULT_REFERENCE_STYLE)
+    await waitFor(() => expect(result.current.referenceStyle).toEqual(saved))
+  })
+
+  it('falls back to the default style for older settings without it', async () => {
+    h.settings.mockResolvedValue(settings)
+    const { result } = renderHook(() => useOutputSettings('return'))
+    await waitFor(() => expect(h.settings).toHaveBeenCalled())
+    await act(async () => {})
+    expect(result.current.referenceStyle).toEqual(DEFAULT_REFERENCE_STYLE)
+  })
+
+  it('keeps the style relayed live (or replayed by the main) over the saved one read later', async () => {
+    const pending = deferred<AppSettingsView>()
+    h.settings.mockReturnValueOnce(pending.promise)
+    const { result } = renderHook(() => useOutputSettings('projection'))
+    act(() => { h.referenceStyle?.(live) })
+    expect(result.current.referenceStyle).toEqual(live)
+    await act(async () => { pending.resolve({ ...settings, referenceStyle: saved }) })
+    expect(result.current.referenceStyle).toEqual(live)
+
+    h.replayReferenceStyle = live
+    h.settings.mockResolvedValueOnce({ ...settings, referenceStyle: saved })
+    const replayed = renderHook(() => useOutputSettings('return'))
+    await act(async () => {})
+    expect(replayed.result.current.referenceStyle).toEqual(live)
   })
 })

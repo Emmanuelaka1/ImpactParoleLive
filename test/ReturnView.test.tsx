@@ -1,20 +1,22 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi } from 'vitest'
 import { act, render } from '@testing-library/react'
-import type { ProjectionBackground, ProjectionPayload, ReturnTimer } from '@shared/types'
+import type { ProjectionBackground, ProjectionPayload, ReferenceStyle, ReturnTimer } from '@shared/types'
 
 const h = vi.hoisted(() => ({
   projectionUpdate: null as ((p: ProjectionPayload) => void) | null,
   returnContent: null as ((p: ProjectionPayload | null) => void) | null,
   returnTimer: null as ((t: ReturnTimer) => void) | null,
-  returnBackground: null as ((b: ProjectionBackground) => void) | null
+  returnBackground: null as ((b: ProjectionBackground) => void) | null,
+  referenceStyle: null as ((style: ReferenceStyle) => void) | null
 }))
 
 vi.mock('@/lib/api', () => ({
   api: {
     projection: {
       onUpdate: (cb: (p: ProjectionPayload) => void) => { h.projectionUpdate = cb; return () => {} },
-      onTheme: () => () => {}
+      onTheme: () => () => {},
+      onReferenceStyle: (cb: (style: ReferenceStyle) => void) => { h.referenceStyle = cb; return () => {} }
     },
     returnScreen: {
       onContent: (cb: (p: ProjectionPayload | null) => void) => { h.returnContent = cb; return () => {} },
@@ -74,6 +76,22 @@ describe('ReturnView', () => {
     expect(container.querySelector('.rscreen .rref')).not.toHaveTextContent('2/4')
     expect(container.querySelector('.rscreen .vlines')?.textContent).toContain('Si vous ne croyez pas')
     expect(container.querySelector('.rscreen .vlines')?.textContent).toContain("Personne n'est monte au ciel")
+  })
+
+  it('garde la référence dans l’en-tête mais adopte le style, la taille, la version et la casse de la salle', () => {
+    const { container } = render(<ReturnView />)
+    act(() => { h.projectionUpdate?.({ kind: 'verse', text: 'Aaron rapporta', reference: 'Exode 4:30 · LSG' }) })
+    const reference = (): Element | null => container.querySelector('.rheader > .rref.verse-ref')
+    expect(reference()).toHaveAttribute('data-ref-style', 'badge')
+    act(() => { h.referenceStyle?.({ preset: 'classique', position: 'top-right', size: 'small', version: 'text', transform: 'none', colors: 'theme' }) })
+    expect(reference()).toHaveAttribute('data-ref-style', 'classique')
+    expect(reference()).toHaveAttribute('data-ref-size', 'small')
+    expect(reference()).toHaveAttribute('data-ref-version', 'text')
+    expect(reference()).toHaveAttribute('data-ref-transform', 'none')
+    expect(container.querySelector('.verse-ref-version')).toHaveTextContent('LSG')
+    // Toujours dans l'en-tête, à côté de l'horloge : la position ne concerne que la salle.
+    expect(container.querySelector('.rmain .verse-ref')).toBeNull()
+    expect(container.querySelector('.rheader > .rclock')).not.toBeNull()
   })
 
   it('garde l’accueil pasteur sans texte ni message d’attente', () => {

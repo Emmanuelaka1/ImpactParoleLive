@@ -5,6 +5,8 @@ import { getReturnTimer, subscribeReturnTimer } from '@/lib/returnbus'
 import type { ReturnContent } from '@/lib/returncontent'
 import { DEFAULT_EMPHASIS_COLOR, emphasisSet, renderEmphasis } from '@/lib/emphasis'
 import { BackgroundLayer, TimerOrClock, VerseRows } from '@/components/OutputLayers'
+import { VerseReference } from '@/components/VerseReference'
+import { useReferenceStyle } from '@/lib/referenceStyleBus'
 import type { Slide } from './stage'
 
 /**
@@ -40,6 +42,19 @@ function Words({ text, vid, emphasis, onToggle }: { text: string; vid: number; e
   )
 }
 
+/** Hauteur (marges comprises) des voisins du texte restés dans le flux de sa cellule. */
+function siblingsHeight(el: HTMLElement, box: HTMLElement | null): number {
+  if (!box || el.parentElement !== box) return 0
+  let total = 0
+  for (const child of Array.from(box.children)) {
+    if (child === el || !(child instanceof HTMLElement)) continue
+    const style = getComputedStyle(child)
+    if (style.position === 'absolute' || style.position === 'fixed' || style.display === 'none') continue
+    total += child.getBoundingClientRect().height + (Number.parseFloat(style.marginTop) || 0) + (Number.parseFloat(style.marginBottom) || 0)
+  }
+  return total
+}
+
 /** Ajuste la taille du texte d'un moniteur à sa cellule (pas de 0,5 px entre `max` et `min`). */
 function useAutoFitFont<T extends HTMLElement>(active: boolean, watchKey: string, max = 16, min = 7): { ref: React.RefObject<T>; style: React.CSSProperties | undefined } {
   const ref = useRef<T>(null)
@@ -56,7 +71,8 @@ function useAutoFitFont<T extends HTMLElement>(active: boolean, watchKey: string
       const el = ref.current
       if (!el) return
       const box = el.closest<HTMLElement>('.slidebox-main, .rprev-main') ?? el.parentElement
-      const availableHeight = Math.max(0, (box?.clientHeight ?? el.clientHeight) - 2)
+      // La référence en miniature, posée dans le flux à côté du texte, lui retire sa hauteur.
+      const availableHeight = Math.max(0, (box?.clientHeight ?? el.clientHeight) - siblingsHeight(el, box) - 2)
       const availableWidth = Math.max(0, (box?.clientWidth ?? el.clientWidth) - 2)
       if (!availableHeight || !availableWidth) return
 
@@ -93,10 +109,18 @@ function useAutoFitFont<T extends HTMLElement>(active: boolean, watchKey: string
   return { ref, style: active ? { fontSize } : undefined }
 }
 
-/** Contenu d'un moniteur assemblée : média (image/vidéo), versets avec badge, ou texte simple. */
-export function SlideBox({ slide, emphasis, onToggle }: { slide: Slide; emphasis?: Set<string>; onToggle?: (vid: number, i: number, shift: boolean) => void }): JSX.Element {
-  const fitKey = `${slide.title}|${slide.text}|${slide.verses?.map((v) => `${v.n}:${v.text}`).join('|') ?? ''}`
+/**
+ * Contenu d'un moniteur assemblée : média (image/vidéo), versets avec badge, ou texte simple.
+ * `reference` (verset projeté) : référence biblique en miniature, au style et à la place de la salle.
+ */
+export function SlideBox({ slide, emphasis, onToggle, reference }: { slide: Slide; emphasis?: Set<string>; onToggle?: (vid: number, i: number, shift: boolean) => void; reference?: string }): JSX.Element {
+  const referenceStyle = useReferenceStyle()
+  // Tout réglage qui change l'encombrement de la référence (la cellule, elle, garde sa taille).
+  const fitKey = `${slide.title}|${slide.text}|${slide.verses?.map((v) => `${v.n}:${v.text}`).join('|') ?? ''}|${reference ? `${reference}:${referenceStyle.preset}:${referenceStyle.position}:${referenceStyle.size}:${referenceStyle.version}:${referenceStyle.transform}` : ''}`
   const fit = useAutoFitFont<HTMLDivElement>(!slide.media, fitKey)
+  const miniReference = reference && !slide.media
+    ? <VerseReference className="mref" reference={reference} referenceStyle={referenceStyle} />
+    : null
   if (slide.media) {
     return (
       <>
@@ -109,7 +133,7 @@ export function SlideBox({ slide, emphasis, onToggle }: { slide: Slide; emphasis
       </>
     )
   }
-  return slide.verses ? (
+  const text = slide.verses ? (
     <div ref={fit.ref} className="big vlines autofit" style={fit.style}>
       {slide.verses.map((v) => (
         <div className="vrow" key={v.n}><span className="vbadge">{v.n}</span><span><Words text={v.text} vid={v.n} emphasis={emphasis} onToggle={onToggle} /></span></div>
@@ -118,6 +142,8 @@ export function SlideBox({ slide, emphasis, onToggle }: { slide: Slide; emphasis
   ) : (
     <div ref={fit.ref} className="big autofit" style={{ whiteSpace: 'pre-line', ...fit.style }}><Words text={slide.text} vid={0} emphasis={emphasis} onToggle={onToggle} /></div>
   )
+  // La référence prend sa place dans le cadre (styles/verseReference.css) : le texte s'ajuste au reste.
+  return miniReference ? <>{text}{miniReference}</> : text
 }
 
 /** Cadre 16:9 d'un moniteur assemblée : fond de projection (image/vidéo + voile) sous le contenu. */
@@ -151,8 +177,16 @@ export function slideContent(slide: Slide | null): ReturnContent | null {
  * (surlignage des mots compris), décompteur de parole en bas — la mise en page de la fenêtre de retour.
  * L'horloge et le décompteur sont lus ici : leurs mises à jour ne re-rendent pas toute la régie.
  */
-export function ReturnPreview({ content, background, black = false, verseLineBreak = false }: { content: ReturnContent | null; background?: ProjectionBackground; black?: boolean; verseLineBreak?: boolean }): JSX.Element {
+export function ReturnPreview({ content, background, black = false, verseLineBreak = false, reference }: {
+  content: ReturnContent | null
+  background?: ProjectionBackground
+  black?: boolean
+  verseLineBreak?: boolean
+  /** Verset affiché : sa référence en miniature dans l'en-tête, comme sur l'écran pasteur. */
+  reference?: string
+}): JSX.Element {
   const lang = useContext(LangContext)
+  const referenceStyle = useReferenceStyle()
   const timer = useSyncExternalStore(subscribeReturnTimer, getReturnTimer)
   const emph = emphasisSet(content?.emphasis)
   const verseLayoutClass = content?.verses?.length ? (verseLineBreak ? ' verse-lines' : ' verse-inline') : ''
@@ -164,6 +198,7 @@ export function ReturnPreview({ content, background, black = false, verseLineBre
       <BackgroundLayer bg={background} className="rprev-bg" scrimClassName="rprev-scrim" />
       {/* En haut à droite : le décompteur s'il est actif, sinon l'horloge (comme la vraie fenêtre pasteur). */}
       <TimerOrClock timer={timer} prefix="rprev-" lang={lang} />
+      {content && reference && <VerseReference className="mref" reference={reference} referenceStyle={referenceStyle} />}
       <div className="rprev-main">
         {content && (
           <div ref={fit.ref} className="rprev-text autofit" style={fit.style}>

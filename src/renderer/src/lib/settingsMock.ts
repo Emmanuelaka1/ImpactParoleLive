@@ -1,10 +1,13 @@
-import type { AppSettingsView, CustomTheme, MediaItem } from '@shared/types'
+import type { AppSettingsView, CustomTheme, MediaItem, ReferenceStyle } from '@shared/types'
 import { themeAfterCustomThemes } from '@shared/customThemeSettings'
+import { normalizeReferenceStyle } from '@shared/referenceStyle'
 
 type Storage = { getItem: (key: string) => string | null; setItem: (key: string, value: string) => void }
 
 /** Thèmes de l'utilisateur du mode navigateur (les autres réglages simulés restent en mémoire). */
 export const MOCK_CUSTOM_THEMES_KEY = 'ipl.settings.customThemes.v1'
+/** Style de la référence biblique du mode navigateur : relu par les onglets de sortie au chargement. */
+export const MOCK_REFERENCE_STYLE_KEY = 'ipl.settings.referenceStyle.v1'
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -39,6 +42,17 @@ function readThemes(storage?: Storage): CustomTheme[] {
   }
 }
 
+/** Style enregistré par un autre onglet, sinon celui des réglages initiaux ; toujours normalisé. */
+function readReferenceStyle(storage: Storage | undefined, fallback: unknown): ReferenceStyle {
+  try {
+    const saved = storage?.getItem(MOCK_REFERENCE_STYLE_KEY)
+    if (saved) return normalizeReferenceStyle(JSON.parse(saved) as unknown)
+  } catch {
+    // Stockage indisponible ou JSON endommagé : style des réglages initiaux.
+  }
+  return normalizeReferenceStyle(fallback)
+}
+
 export interface MockSettings {
   get: () => Promise<AppSettingsView>
   save: (patch: Partial<AppSettingsView>) => Promise<AppSettingsView>
@@ -47,18 +61,28 @@ export interface MockSettings {
 /**
  * Réglages du mode navigateur, même contrat que SQLite : `customThemes` remplace la liste
  * seulement s'il est fourni, et un thème de l'utilisateur absent de la liste (retiré, ou
- * demandé sans y figurer) revient au thème par défaut.
+ * demandé sans y figurer) revient au thème par défaut. `referenceStyle` est toujours renseigné,
+ * normalisé, et mémorisé dans le navigateur pour les onglets de sortie.
  * L'objet `settings` est modifié sur place (les lectures renvoient toujours le même objet).
  */
 export function createMockSettings(settings: AppSettingsView, storage?: Storage): MockSettings {
   let themes = readThemes(storage)
   settings.customThemes = themes
   settings.theme = themeAfterCustomThemes(settings.theme, themes)
+  settings.referenceStyle = readReferenceStyle(storage, settings.referenceStyle)
   return {
     get: async () => settings,
     save: async (patch) => {
-      const { customThemes, ...rest } = patch
+      const { customThemes, referenceStyle, ...rest } = patch
       Object.assign(settings, rest)
+      if (referenceStyle !== undefined) {
+        settings.referenceStyle = normalizeReferenceStyle(referenceStyle)
+        try {
+          storage?.setItem(MOCK_REFERENCE_STYLE_KEY, JSON.stringify(settings.referenceStyle))
+        } catch {
+          // Stockage bloqué : le style reste valable pour cette session.
+        }
+      }
       if (customThemes !== undefined) {
         themes = cleanThemes(customThemes)
         settings.customThemes = themes

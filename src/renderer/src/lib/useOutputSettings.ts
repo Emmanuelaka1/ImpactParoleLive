@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import type { ProjectionBackground } from '@shared/types'
+import type { ProjectionBackground, ReferenceStyle } from '@shared/types'
+import { normalizeReferenceStyle } from '@shared/referenceStyle'
 import { api } from './api'
 import { backgroundFromSettings } from './backgrounds'
 import { toLang, type Lang } from './i18n'
@@ -10,15 +11,19 @@ export function useOutputSettings(target: 'projection' | 'return'): {
   bg: ProjectionBackground
   verseLineBreak: boolean
   lang: Lang
+  /** Style de la référence biblique : relais de la régie, sinon réglages enregistrés. */
+  referenceStyle: ReferenceStyle
 } {
   const [bg, setBg] = useState<ProjectionBackground>({ scrim: 0.45 })
   const [verseLineBreak, setVerseLineBreak] = useState(false)
   const [lang, setLang] = useState<Lang>('fr')
+  const [referenceStyle, setReferenceStyle] = useState<ReferenceStyle>(() => normalizeReferenceStyle(null))
 
   useEffect(() => {
     let active = true
     let receivedBackground = false
     let receivedTheme = false
+    let receivedReferenceStyle = false
     // Seule la dernière lecture de la langue compte (lecture initiale ou relecture après un thème).
     let langRequest = 0
     const refreshLang = (): void => {
@@ -42,6 +47,11 @@ export function useOutputSettings(target: 'projection' | 'return'): {
       // Un thème rejoué à l'abonnement précède la lecture initiale, qui suffit alors.
       if (langRequest > 0) refreshLang()
     })
+    // Style de la référence relayé par la régie (ou rejoué par le main) : prime sur les réglages lus.
+    const unsubscribeReferenceStyle = api.projection.onReferenceStyle((next) => {
+      receivedReferenceStyle = true
+      setReferenceStyle(normalizeReferenceStyle(next))
+    })
     // Une erreur de bibliothèque ne doit pas empêcher le thème de s'initialiser.
     const media = api.media.list('Tous').catch(() => [])
     const initialRequest = ++langRequest
@@ -52,6 +62,7 @@ export function useOutputSettings(target: 'projection' | 'return'): {
       if (!receivedTheme) applyTheme(resolveThemeRef(settings.theme))
       if (initialRequest === langRequest) setLang(toLang(settings.appLanguage))
       setVerseLineBreak(settings.verseLineBreak)
+      if (!receivedReferenceStyle) setReferenceStyle(normalizeReferenceStyle(settings.referenceStyle))
       const items = await media
       if (active && !receivedBackground) setBg(backgroundFromSettings(settings, items, target))
     }).catch(() => {
@@ -61,8 +72,9 @@ export function useOutputSettings(target: 'projection' | 'return'): {
       active = false
       unsubscribeBackground()
       unsubscribeTheme()
+      unsubscribeReferenceStyle()
     }
   }, [target])
 
-  return { bg, verseLineBreak, lang }
+  return { bg, verseLineBreak, lang, referenceStyle }
 }

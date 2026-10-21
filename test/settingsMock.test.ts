@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { AppSettingsView, CustomTheme, MediaItem } from '@shared/types'
-import { createMockSettings, mockMostUsedBackground, MOCK_CUSTOM_THEMES_KEY } from '@/lib/settingsMock'
+import { createMockSettings, mockMostUsedBackground, MOCK_CUSTOM_THEMES_KEY, MOCK_REFERENCE_STYLE_KEY } from '@/lib/settingsMock'
+import { DEFAULT_REFERENCE_STYLE } from '@shared/referenceStyle'
 import { customThemeId, customThemeRef, themeAfterCustomThemes } from '@shared/customThemeSettings'
 
 const bordeaux: CustomTheme = { id: 'a1', name: 'Bordeaux', base: 'Studio', vars: { '--accent': '#c2185b' }, source: { mediaId: 3, title: 'Bordeaux' } }
@@ -111,6 +112,33 @@ describe('réglages du mode navigateur', () => {
     storage.setItem.mockImplementation(() => { throw new DOMException('quota', 'QuotaExceededError') })
     const settings = createMockSettings(baseSettings(), storage)
     await expect(settings.save({ customThemes: [bordeaux] })).resolves.toMatchObject({ customThemes: [bordeaux] })
+  })
+})
+
+describe('style de la référence du mode navigateur', () => {
+  const encadre = { preset: 'encadre', position: 'top-right', size: 'small', version: 'hidden', transform: 'none', colors: 'custom', accent: '#e8607a' } as const
+
+  it('reads the default style, or the one stored by another tab (normalized)', async () => {
+    expect((await createMockSettings(baseSettings(), memoryStorage()).get()).referenceStyle).toEqual(DEFAULT_REFERENCE_STYLE)
+    const storage = memoryStorage()
+    storage.values.set(MOCK_REFERENCE_STYLE_KEY, JSON.stringify({ ...encadre, size: 'géant' }))
+    expect((await createMockSettings(baseSettings(), storage).get()).referenceStyle).toEqual({ ...encadre, size: 'medium' })
+    storage.values.set(MOCK_REFERENCE_STYLE_KEY, '{oops')
+    expect((await createMockSettings({ ...baseSettings(), referenceStyle: encadre }, storage).get()).referenceStyle).toEqual(encadre)
+  })
+
+  it('stores the style only when the patch carries it, and survives a blocked storage', async () => {
+    const storage = memoryStorage()
+    const settings = createMockSettings(baseSettings(), storage)
+    expect((await settings.save({ referenceStyle: { ...encadre, accent: '#E8607A' } })).referenceStyle).toEqual(encadre)
+    expect(JSON.parse(storage.values.get(MOCK_REFERENCE_STYLE_KEY) ?? 'null')).toEqual(encadre)
+    storage.setItem.mockClear()
+    expect((await settings.save({ verseLineBreak: true })).referenceStyle).toEqual(encadre)
+    expect(storage.setItem).not.toHaveBeenCalled()
+    expect((await createMockSettings(baseSettings(), storage).get()).referenceStyle).toEqual(encadre)
+
+    storage.setItem.mockImplementation(() => { throw new DOMException('quota', 'QuotaExceededError') })
+    await expect(settings.save({ referenceStyle: DEFAULT_REFERENCE_STYLE })).resolves.toMatchObject({ referenceStyle: DEFAULT_REFERENCE_STYLE })
   })
 })
 

@@ -35,6 +35,7 @@ import type {
   PollServerState,
   ProjectionBackground,
   ProjectionPayload,
+  ReferenceStyle,
   ReturnTimer,
   Song,
   SongCollection,
@@ -210,6 +211,12 @@ export interface Api {
      */
     setTheme: Send<ThemePayload>
     onTheme: Subscribe<ThemePayload>
+    /**
+     * Style de la référence biblique (opérateur → toutes les sorties, application à chaud) ;
+     * le main mémorise le dernier et le rejoue aux sorties qui s'ouvrent ou se rechargent.
+     */
+    setReferenceStyle: Send<ReferenceStyle>
+    onReferenceStyle: Subscribe<ReferenceStyle>
   }
   returnScreen: {
     setTimer: Send<ReturnTimer>
@@ -235,7 +242,7 @@ export interface Api {
  * ainsi ni écrire en base, ni ouvrir de boîte de dialogue, ni piloter les écrans.
  */
 export interface OutputApi {
-  projection: Pick<Api['projection'], 'onUpdate' | 'onControl' | 'onBackground' | 'onTheme'>
+  projection: Pick<Api['projection'], 'onUpdate' | 'onControl' | 'onBackground' | 'onTheme' | 'onReferenceStyle'>
   returnScreen: Pick<Api['returnScreen'], 'onTimer' | 'onContent' | 'onBackground'>
   settings: Pick<Api['settings'], 'get'>
   media: Pick<Api['media'], 'list'>

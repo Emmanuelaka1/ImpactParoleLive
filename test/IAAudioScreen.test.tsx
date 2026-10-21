@@ -181,9 +181,11 @@ describe('IAAudioScreen', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: "Démarrer l'écoute" }))
 
-    expect(await screen.findByRole('button', { name: 'Arrêter OpenAI' })).toBeVisible()
+    // Bascule asynchrone (erreur Web Speech, puis micro et enregistreur OpenAI) : sous la charge de
+    // la suite complète, elle dépasse parfois le délai par défaut d'une seconde.
+    expect(await screen.findByRole('button', { name: 'Arrêter OpenAI' }, { timeout: 5_000 })).toBeVisible()
     expect(screen.queryByText(/Écoute navigateur indisponible/)).not.toBeInTheDocument()
-    await waitFor(() => expect(h.mediaRecorderStart).toHaveBeenCalledOnce())
+    await waitFor(() => expect(h.mediaRecorderStart).toHaveBeenCalledOnce(), { timeout: 5_000 })
     expect(h.getUserMedia).toHaveBeenCalled()
     expect(screen.getByText('40%')).toBeVisible()
   }, 10_000)

@@ -462,6 +462,40 @@ export interface AppSettingsView {
   verseLineBreak: boolean
   /** Thèmes créés par l'utilisateur ; `theme` les désigne par `custom:<id>`. */
   customThemes?: CustomTheme[]
+  /**
+   * Style de la référence biblique projetée. Toujours renseigné à la lecture (main et maquette,
+   * normalisé) ; facultatif ici pour les correctifs partiels et les jeux d'essai antérieurs.
+   */
+  referenceStyle?: ReferenceStyle
+}
+
+/** Modèle visuel de la référence biblique (badge actuel, capsule « verre », bandeau bas…). */
+export type ReferencePreset = 'badge' | 'capsule' | 'minimal' | 'bandeau' | 'souligne' | 'encadre' | 'classique'
+/** Place sur la projection assemblée ; `below-text` la pose juste après le verset. */
+export type ReferencePosition =
+  | 'top-left' | 'top-center' | 'top-right'
+  | 'bottom-left' | 'bottom-center' | 'bottom-right'
+  | 'below-text'
+export type ReferenceSize = 'small' | 'medium' | 'large'
+/** Version de la Bible : pastille, simple texte, ou masquée. */
+export type ReferenceVersionDisplay = 'badge' | 'text' | 'hidden'
+/** Casse : celle du thème (`--p-ref-transform`), majuscules, ou telle quelle. */
+export type ReferenceTransform = 'theme' | 'uppercase' | 'none'
+/** Couleurs tirées du thème, ou accent choisi par l'utilisateur. */
+export type ReferenceColors = 'theme' | 'custom'
+
+/** Style de la référence biblique, partagé par la projection, l'écran pasteur et les moniteurs. */
+export interface ReferenceStyle {
+  preset: ReferencePreset
+  position: ReferencePosition
+  size: ReferenceSize
+  version: ReferenceVersionDisplay
+  transform: ReferenceTransform
+  colors: ReferenceColors
+  /** Accent personnalisé (#rrggbb), appliqué quand `colors` vaut `custom` ; conservé sinon. */
+  accent?: string
+  /** Opacité du fond du style (0–1) ; absente : opacité propre au style. */
+  background?: number
 }
 
 /** Jeu de variables CSS d'un thème (`--bg`, `--accent`, `--p-color`…), appliqué sur :root. */
