@@ -18,7 +18,8 @@
   /* Transitions limitées aux couleurs : largeurs, marges et listes longues ne s'animent pas. */
   --t-colors: color .15s ease, background-color .15s ease, border-color .15s ease, box-shadow .15s ease;
 }
-:root[data-theme="Daylight"], :root[data-theme="Brume"] { --focus-ring: var(--accent); }
+/* Thèmes clairs (intégrés ou personnalisés) : data-scheme est posé par applyTheme depuis --color-scheme. */
+:root[data-scheme="light"] { --focus-ring: var(--accent); }
 /* Changement de thème : un seul rendu, sans animer chaque ligne de la Bible (cf. applyTheme). */
 :root.theme-switching *, :root.theme-switching *::before, :root.theme-switching *::after { transition: none !important; }
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -1073,7 +1074,7 @@ button { font-family: inherit; color: inherit; cursor: pointer; }
 .rclock-timer.warn .rtimer-v { color: var(--p-warn); } /* seuil atteint (jaune) */
 .rclock-timer.over .rtimer-v { color: var(--p-danger); } /* temps écoulé / dépassement (rouge) */
 /* Thèmes clairs : les libellés posés sur --slide (toujours sombre) prennent l'encre de projection. */
-:root:is([data-theme="Daylight"], [data-theme="Brume"]) :is(.rtimer-l, .rprev-timer-l, .rprev-idle, .mpreview > i) { color: var(--p-ref-color); }
+:root[data-scheme="light"] :is(.rtimer-l, .rprev-timer-l, .rprev-idle, .mpreview > i) { color: var(--p-ref-color); }
 
 /* ---------- minuteurs ---------- */
 .big-timer { font-family: var(--mono); font-size: 58px; font-weight: 500; letter-spacing: 1px; text-align: center; margin: 10px 0; }
