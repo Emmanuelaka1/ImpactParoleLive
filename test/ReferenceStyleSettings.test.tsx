@@ -78,6 +78,24 @@ describe('Paramètres › Référence biblique', () => {
     expect(screen.getByRole('slider', { name: 'Opacité du fond' })).toHaveAttribute('aria-valuetext', '35 %')
   })
 
+  it('reprend le fond propre au style choisi : l’opacité réglée pour un autre style ne le suit pas', async () => {
+    render(<ReferenceStyleSettings initial={{ ...DEFAULT_REFERENCE_STYLE, background: 0.5 }} />)
+    const slider = (): HTMLElement => screen.getByRole('slider', { name: 'Opacité du fond' })
+    expect(slider()).toHaveAttribute('aria-valuetext', '50 %')
+    // Chaque vignette montre le fond de son style, pas l'opacité réglée pour le style courant.
+    const tiles = within(gallery()).getAllByRole('radio')
+    expect((tiles[1].querySelector('.sref.verse-ref') as HTMLElement).style.getPropertyValue('--ref-bg-alpha')).toBe('0.55')
+    expect((tiles[5].querySelector('.sref.verse-ref') as HTMLElement).style.getPropertyValue('--ref-bg-alpha')).toBe('0')
+    fireEvent.click(within(gallery()).getByRole('radio', { name: /Encadré/ }))
+    expect(slider()).toHaveAttribute('aria-valuetext', '0 %')
+    await flush()
+    expect(h.save).toHaveBeenCalledWith({ referenceStyle: { ...DEFAULT_REFERENCE_STYLE, preset: 'encadre' } })
+    // Une opacité réglée ensuite s'applique bien au nouveau style.
+    fireEvent.change(slider(), { target: { value: '40' } })
+    await flush()
+    expect(h.save).toHaveBeenLastCalledWith({ referenceStyle: { ...DEFAULT_REFERENCE_STYLE, preset: 'encadre', background: 0.4 } })
+  })
+
   it('verrouille la position imposée par le bandeau et le style classique', () => {
     render(<ReferenceStyleSettings initial={{ ...encadre, preset: 'bandeau' }} />)
     const pad = group('Position')

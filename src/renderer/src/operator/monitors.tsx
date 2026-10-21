@@ -115,7 +115,8 @@ function useAutoFitFont<T extends HTMLElement>(active: boolean, watchKey: string
  */
 export function SlideBox({ slide, emphasis, onToggle, reference }: { slide: Slide; emphasis?: Set<string>; onToggle?: (vid: number, i: number, shift: boolean) => void; reference?: string }): JSX.Element {
   const referenceStyle = useReferenceStyle()
-  const fitKey = `${slide.title}|${slide.text}|${slide.verses?.map((v) => `${v.n}:${v.text}`).join('|') ?? ''}|${reference ? `${referenceStyle.preset}:${referenceStyle.position}:${referenceStyle.size}` : ''}`
+  // Tout réglage qui change l'encombrement de la référence (la cellule, elle, garde sa taille).
+  const fitKey = `${slide.title}|${slide.text}|${slide.verses?.map((v) => `${v.n}:${v.text}`).join('|') ?? ''}|${reference ? `${reference}:${referenceStyle.preset}:${referenceStyle.position}:${referenceStyle.size}:${referenceStyle.version}:${referenceStyle.transform}` : ''}`
   const fit = useAutoFitFont<HTMLDivElement>(!slide.media, fitKey)
   const miniReference = reference && !slide.media
     ? <VerseReference className="mref" reference={reference} referenceStyle={referenceStyle} />

@@ -195,12 +195,14 @@ export function ReferenceStyleSettings({ initial }: { initial?: ReferenceStyle }
         label={t('refstyle.gallery')}
         options={REFERENCE_PRESETS}
         value={style.preset}
-        onChange={(preset) => change({ preset })}
+        // Un autre style reprend son propre fond (« fond transparent » de l'encadré…) : l'opacité
+        // réglée pour le style précédent ne le suit pas, et la vignette montre ce qui sera appliqué.
+        onChange={(preset) => change({ preset, background: undefined })}
         className="refstyle-gallery"
         optionClassName="refstyle-tile"
         renderOption={(preset) => (
           <>
-            <ReferenceScreen style={{ ...style, preset }} t={t} size="thumb" />
+            <ReferenceScreen style={{ ...style, preset, background: undefined }} t={t} size="thumb" />
             <span className="refstyle-tile-name">{presetName(preset)}</span>
             <small className="refstyle-tile-hint">{t(`refstyle.presetHint.${preset}`)}</small>
           </>

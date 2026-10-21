@@ -12,12 +12,15 @@
 .verse-ref[data-ref-size] {
   --ref-scale: 1;
   --ref-accent: var(--p-accent, #22e0ad);
+  /* Accent employé comme couleur de texte (version des styles minimal et encadré). */
+  --ref-accent-ink: var(--ref-accent);
   --ref-ink: var(--p-ref-color, #cfd8ea);
   --ref-strong: var(--p-color, #ffffff);
   /* Surface sombre tirée du fond des sorties, à peine teintée par l'accent. */
   --ref-surface: color-mix(in srgb, color-mix(in srgb, var(--slide, #06070e) 88%, var(--ref-accent)) 72%, #000000);
   --ref-fill: color-mix(in srgb, var(--ref-surface) calc(var(--ref-bg-alpha, .9) * 100%), transparent);
-  --ref-shade: 0 1px 2px rgba(0, 0, 0, .55), 0 2px 14px rgba(0, 0, 0, .55);
+  /* Ombre des styles sans fond : un liseré serré détache les lettres d'un fond clair peu voilé. */
+  --ref-shade: 0 0 1px rgba(0, 0, 0, .75), 0 1px 2px rgba(0, 0, 0, .55), 0 2px 14px rgba(0, 0, 0, .55);
   position: relative; z-index: 3;
   display: inline-flex; flex-wrap: wrap; align-items: center; column-gap: .8em; row-gap: .35em;
   min-width: 0; max-width: 100%; margin: 0; padding: 0;
@@ -34,6 +37,9 @@
 .verse-ref[data-ref-size][data-ref-colors="custom"] {
   --ref-accent: var(--ref-custom-accent, var(--p-accent, #22e0ad));
   --ref-ink: color-mix(in srgb, var(--ref-accent) 32%, #ffffff);
+  /* Un accent choisi peut être sombre (bleu nuit, bordeaux) : en texte, il est éclairci pour rester
+     lisible sur le fond sombre des sorties. Les accents des thèmes sont déjà prévus pour la projection. */
+  --ref-accent-ink: color-mix(in srgb, var(--ref-accent) 55%, #ffffff);
 }
 
 .verse-ref[data-ref-size] .verse-ref-label {
@@ -103,7 +109,7 @@
 .verse-ref[data-ref-size][data-ref-style="minimal"] .verse-ref-book { color: var(--ref-strong); }
 .verse-ref[data-ref-size][data-ref-style="minimal"] .verse-ref-passage { color: var(--ref-strong); }
 .verse-ref[data-ref-size][data-ref-style="minimal"][data-ref-version="badge"] .verse-ref-version {
-  padding: .22em .45em; border-radius: .3em; color: var(--ref-accent); text-shadow: var(--ref-shade);
+  padding: .22em .45em; border-radius: .3em; color: var(--ref-accent-ink); text-shadow: var(--ref-shade);
   box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--ref-accent) 75%, transparent);
 }
 
@@ -153,7 +159,7 @@
 .verse-ref[data-ref-size][data-ref-style="encadre"] .verse-ref-book { color: var(--ref-strong); }
 .verse-ref[data-ref-size][data-ref-style="encadre"][data-ref-version="badge"] .verse-ref-version {
   padding-left: .8em; border-left: max(1.5px, .07em) solid color-mix(in srgb, var(--ref-accent) 82%, transparent);
-  color: var(--ref-accent);
+  color: var(--ref-accent-ink);
 }
 
 /* ---------- 7. Classique : « — Exode 4:30 (LSG) », police de projection, italique ---------- */
@@ -178,7 +184,8 @@
 
 /* ---------- Projection assemblée : taille et place dans le cadre du verset ---------- */
 .pscreen .pc.verse-content > .pref.verse-ref {
-  --ref-fs: clamp(18px, 1.375vw, 30px);
+  /* Taille historique du badge : 22 px, 18 px sur les sorties de 1024 px ou moins (voir plus bas). */
+  --ref-fs: 22px;
   grid-row: 1; justify-self: start; align-self: start;
   margin: 0 0 clamp(22px, 3.5vh, 38px);
 }
@@ -212,11 +219,21 @@
 
 /* ---------- Écran pasteur : la référence garde l'en-tête ---------- */
 .rscreen .rheader > .rref.verse-ref {
-  --ref-fs: clamp(18px, 1.375vw, 30px);
-  justify-self: start; align-self: center; margin: 0;
+  --ref-fs: 22px;
+  justify-self: start; align-self: start; margin: 0;
 }
 .rscreen .rheader > .rref.verse-ref[data-ref-style="bandeau"] { padding-inline: 1em 1.2em; border-radius: .2em; }
 .rscreen .rheader > .rref.verse-ref[data-ref-style="classique"] { justify-content: flex-start; text-align: left; }
+/* L'horloge (ou le décompteur) garde au moins sa largeur incompressible : une référence longue ou
+   agrandie passe à la ligne au lieu de la pousser hors de l'écran. Une colonne sous 761 px (studio.css). */
+@media (min-width: 761px) {
+  .rscreen.verse-mode .rheader:has(> .rref.verse-ref) { grid-template-columns: minmax(0, max-content) minmax(min-content, 1fr); }
+}
+/* Même taille qu'avant les styles sur les petites sorties. */
+@media (max-width: 1024px) {
+  .pscreen .pc.verse-content > .pref.verse-ref,
+  .rscreen .rheader > .rref.verse-ref { --ref-fs: 18px; }
+}
 
 /* ---------- Moniteurs de la régie : même style et même place, en miniature ---------- */
 :is(.slidebox, .rprev) .mref.verse-ref { --ref-fs: 8px; box-shadow: none; max-width: 100%; }
@@ -241,8 +258,18 @@
 .slidebox .slidebox-main:has(> .mref[data-ref-style="bandeau"]) { overflow: visible; }
 .slidebox .slidebox-main > .mref.verse-ref[data-ref-style="bandeau"] { justify-self: stretch; max-width: none; margin: 5px -22px 0; padding-block: .55em; }
 .content-preview-grid > .monitor-dock .slidebox .slidebox-main > .mref.verse-ref[data-ref-style="bandeau"] { margin-inline: -12px; }
-/* Écran pasteur : en-tête à deux colonnes, la référence à gauche de l'horloge (comme la fenêtre). */
-.rprev:has(> .mref.verse-ref) { grid-template-columns: max-content minmax(0, 1fr); column-gap: 8px; }
+/* Dock compact (sous les écrans de contenu) : la référence reste sur une seule ligne, libellé rogné
+   au besoin, pour ne jamais repousser l'horloge ni prendre la hauteur du verset. */
+.content-preview-grid > .monitor-dock :is(.slidebox, .rprev) .mref.verse-ref { flex-wrap: nowrap; overflow: hidden; }
+.content-preview-grid > .monitor-dock :is(.slidebox, .rprev) .mref.verse-ref .verse-ref-label { flex-wrap: nowrap; overflow: hidden; }
+/* Fenêtre basse : les cellules du dock n'ont plus que ≈ 85 px (1024 × 768). La référence y garde son
+   style et sa place, mais en petit (taille réglée ignorée) : le verset doit rester lisible à côté. */
+@media (max-height: 820px) {
+  .content-preview-grid > .monitor-dock :is(.slidebox, .rprev) .mref.verse-ref { --ref-fs: 6.5px; --ref-scale: 1; }
+}
+/* Écran pasteur : en-tête à deux colonnes, la référence à gauche de l'horloge (comme la fenêtre) ;
+   l'horloge garde sa largeur, la référence passe à la ligne si besoin. */
+.rprev:has(> .mref.verse-ref) { grid-template-columns: minmax(0, max-content) minmax(min-content, 1fr); column-gap: 8px; }
 .rprev > .mref.verse-ref { grid-row: 1; grid-column: 1; justify-self: start; align-self: center; }
 .rprev:has(> .mref.verse-ref) > .rprev-clock { grid-row: 1; grid-column: 2; justify-self: end; }
 .rprev:has(> .mref.verse-ref) > .rprev-main { grid-row: 2; grid-column: 1 / -1; }

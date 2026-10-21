@@ -2,9 +2,13 @@ import { describe, expect, it } from 'vitest'
 import type { ReferenceStyle } from '../src/shared/types'
 import {
   DEFAULT_REFERENCE_STYLE,
+  REFERENCE_COLORS,
   REFERENCE_POSITIONS,
   REFERENCE_PRESETS,
   REFERENCE_PRESET_BACKGROUND,
+  REFERENCE_SIZES,
+  REFERENCE_TRANSFORMS,
+  REFERENCE_VERSIONS,
   effectiveReferencePosition,
   lockedReferencePosition,
   normalizeReferenceStyle,
@@ -84,6 +88,23 @@ describe('style de la référence : validation IPC', () => {
   it('accepts a complete style and copies only its fields', () => {
     expect(referenceStyle({ ...capsule, inconnu: true }, 'Style de référence')).toEqual(capsule)
     expect(referenceStyle({ ...DEFAULT_REFERENCE_STYLE }, 'Style de référence')).toEqual(DEFAULT_REFERENCE_STYLE)
+  })
+
+  it('accepts every style the settings screen can send (normalized, slider by steps of 5 %, color picker)', () => {
+    let count = 0
+    for (const preset of REFERENCE_PRESETS) for (const position of REFERENCE_POSITIONS) for (const size of REFERENCE_SIZES)
+      for (const version of REFERENCE_VERSIONS) for (const transform of REFERENCE_TRANSFORMS) for (const colors of REFERENCE_COLORS) {
+        const percent = (count * 5) % 105
+        const sent = normalizeReferenceStyle({
+          preset, position, size, version, transform, colors,
+          // « Rétablir » envoie des champs vidés ; la pipette donne #rrggbb, le curseur 0–100 par pas de 5.
+          accent: count % 3 === 0 ? undefined : '#A1b2C3',
+          background: count % 4 === 0 ? undefined : percent / 100
+        })
+        expect(referenceStyle(sent, 'Style de référence')).toEqual(sent)
+        count += 1
+      }
+    expect(count).toBe(7 * 7 * 3 * 3 * 3 * 2)
   })
 
   it.each([
