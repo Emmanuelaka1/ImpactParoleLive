@@ -41,6 +41,7 @@ import type {
   SongCollection,
   SongDetail,
   ThemePayload,
+  TimerDisplayStyle,
   TtsGenerateRequest,
   TtsGeneration,
   TtsStatus,
@@ -217,6 +218,12 @@ export interface Api {
      */
     setReferenceStyle: Send<ReferenceStyle>
     onReferenceStyle: Subscribe<ReferenceStyle>
+    /**
+     * Styles de l'horloge et du minuteur pasteur, et du compte à rebours projeté (opérateur →
+     * toutes les sorties) ; mémorisés et rejoués par le main comme le style de la référence.
+     */
+    setTimerStyle: Send<TimerDisplayStyle>
+    onTimerStyle: Subscribe<TimerDisplayStyle>
   }
   returnScreen: {
     setTimer: Send<ReturnTimer>
@@ -242,7 +249,7 @@ export interface Api {
  * ainsi ni écrire en base, ni ouvrir de boîte de dialogue, ni piloter les écrans.
  */
 export interface OutputApi {
-  projection: Pick<Api['projection'], 'onUpdate' | 'onControl' | 'onBackground' | 'onTheme' | 'onReferenceStyle'>
+  projection: Pick<Api['projection'], 'onUpdate' | 'onControl' | 'onBackground' | 'onTheme' | 'onReferenceStyle' | 'onTimerStyle'>
   returnScreen: Pick<Api['returnScreen'], 'onTimer' | 'onContent' | 'onBackground'>
   settings: Pick<Api['settings'], 'get'>
   media: Pick<Api['media'], 'list'>

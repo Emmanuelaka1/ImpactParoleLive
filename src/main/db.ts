@@ -28,7 +28,6 @@ import type {
   DerouleItem,
   AppSettingsView,
   CustomTheme,
-  ReferenceStyle,
   CurrentService,
   CountdownPreset,
   CountdownPresetDraft,
@@ -44,6 +43,7 @@ import type {
 import { BIBLE_VERSION_CATALOG } from '../shared/bibleCatalog'
 import { themeAfterCustomThemes } from '../shared/customThemeSettings'
 import { normalizeReferenceStyle } from '../shared/referenceStyle'
+import { normalizeTimerStyle } from '../shared/timerStyle'
 import { customTheme } from './ipc/themeValidation'
 import {
   DEFAULT_BACKGROUND_ASSETS,
@@ -178,6 +178,8 @@ function migrate(): void {
   if (!aset.some((c) => c.name === 'custom_themes')) db.exec("ALTER TABLE app_settings ADD COLUMN custom_themes TEXT DEFAULT '[]'")
   // Style de la référence biblique (JSON) : AppSettingsView.referenceStyle ; NULL = style par défaut.
   if (!aset.some((c) => c.name === 'reference_style')) db.exec('ALTER TABLE app_settings ADD COLUMN reference_style TEXT')
+  // Styles de l'horloge et des minuteurs (JSON) : AppSettingsView.timerStyle ; NULL = styles par défaut.
+  if (!aset.some((c) => c.name === 'timer_style')) db.exec('ALTER TABLE app_settings ADD COLUMN timer_style TEXT')
   // Recueils de chants (ajoutés après coup → bases antérieures)
   db.exec(`
     CREATE TABLE IF NOT EXISTS song_collections (
@@ -448,13 +450,16 @@ function sanitizeCustomThemes(value: unknown): CustomTheme[] {
   return themes
 }
 
-/** Colonne reference_style → style complet ; JSON absent, illisible ou d'un autre format : style par défaut. */
-function parseReferenceStyle(value: string | null | undefined): ReferenceStyle {
-  if (!value) return normalizeReferenceStyle(null)
+/**
+ * Colonne de style d'affichage (reference_style, timer_style) → style complet ; JSON absent,
+ * illisible ou d'un autre format : style par défaut.
+ */
+function parseStoredStyle<T>(value: string | null | undefined, normalize: (input: unknown) => T): T {
+  if (!value) return normalize(null)
   try {
-    return normalizeReferenceStyle(JSON.parse(value) as unknown)
+    return normalize(JSON.parse(value) as unknown)
   } catch {
-    return normalizeReferenceStyle(null)
+    return normalize(null)
   }
 }
 
@@ -1241,7 +1246,7 @@ export function getSettingsView(): AppSettingsView {
                a.default_return_background_id, a.default_return_scrim,
                a.default_return_home_background_id, a.default_return_home_scrim,
                a.projection_display_id, a.return_display_id, a.visible_bible_version_codes,
-               a.verse_line_break, a.custom_themes, a.reference_style,
+               a.verse_line_break, a.custom_themes, a.reference_style, a.timer_style,
                v.code AS version
        FROM app_settings a LEFT JOIN bible_versions v ON v.id = a.default_bible_version_id
        WHERE a.id = 1`
@@ -1266,6 +1271,7 @@ export function getSettingsView(): AppSettingsView {
         verse_line_break: number | null
         custom_themes: string | null
         reference_style: string | null
+        timer_style: string | null
         version: string | null
       }
     | undefined
@@ -1290,7 +1296,8 @@ export function getSettingsView(): AppSettingsView {
     verseLineBreak: Boolean(s?.verse_line_break),
     mediaFolder: s?.media_folder_path ?? '…/ImpactParoleLive/medias',
     customThemes,
-    referenceStyle: parseReferenceStyle(s?.reference_style)
+    referenceStyle: parseStoredStyle(s?.reference_style, normalizeReferenceStyle),
+    timerStyle: parseStoredStyle(s?.timer_style, normalizeTimerStyle)
   }
 }
 
@@ -1425,8 +1432,10 @@ export function saveSettings(patch: Partial<AppSettingsView>): AppSettingsView {
   const theme = themeAfterCustomThemes(next.theme, customThemes ?? cur.customThemes ?? [])
   // Style de la référence remplacé seulement s'il est fourni, toujours enregistré normalisé.
   const referenceStyle = patch.referenceStyle !== undefined ? JSON.stringify(normalizeReferenceStyle(patch.referenceStyle)) : null
+  // Styles de l'horloge et des minuteurs : même règle.
+  const timerStyle = patch.timerStyle !== undefined ? JSON.stringify(normalizeTimerStyle(patch.timerStyle)) : null
   db.prepare(
-    "UPDATE app_settings SET app_language=?, default_bible_language=?, default_bible_version_id=COALESCE(?, default_bible_version_id), media_folder_path=?, active_theme=?, default_projection_background_id=?, default_projection_scrim=?, default_home_background_id=?, default_home_scrim=?, default_return_background_id=?, default_return_scrim=?, default_return_home_background_id=?, default_return_home_scrim=?, projection_display_id=?, return_display_id=?, visible_bible_version_codes=?, verse_line_break=?, custom_themes=COALESCE(?, custom_themes), reference_style=COALESCE(?, reference_style), updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=1"
+    "UPDATE app_settings SET app_language=?, default_bible_language=?, default_bible_version_id=COALESCE(?, default_bible_version_id), media_folder_path=?, active_theme=?, default_projection_background_id=?, default_projection_scrim=?, default_home_background_id=?, default_home_scrim=?, default_return_background_id=?, default_return_scrim=?, default_return_home_background_id=?, default_return_home_scrim=?, projection_display_id=?, return_display_id=?, visible_bible_version_codes=?, verse_line_break=?, custom_themes=COALESCE(?, custom_themes), reference_style=COALESCE(?, reference_style), timer_style=COALESCE(?, timer_style), updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=1"
   ).run(
     lang(next.appLanguage),
     lang(next.bibleLanguage),
@@ -1446,7 +1455,8 @@ export function saveSettings(patch: Partial<AppSettingsView>): AppSettingsView {
     encodeVisibleBibleVersionCodes(next.visibleBibleVersionCodes, defaultCode),
     next.verseLineBreak ? 1 : 0,
     customThemes ? JSON.stringify(customThemes) : null,
-    referenceStyle
+    referenceStyle,
+    timerStyle
   )
   return getSettingsView()
 }

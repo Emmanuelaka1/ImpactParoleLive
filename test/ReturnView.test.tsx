@@ -1,14 +1,16 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi } from 'vitest'
 import { act, render } from '@testing-library/react'
-import type { ProjectionBackground, ProjectionPayload, ReferenceStyle, ReturnTimer } from '@shared/types'
+import type { ProjectionBackground, ProjectionPayload, ReferenceStyle, ReturnTimer, TimerDisplayStyle } from '@shared/types'
+import { DEFAULT_TIMER_STYLE } from '@shared/timerStyle'
 
 const h = vi.hoisted(() => ({
   projectionUpdate: null as ((p: ProjectionPayload) => void) | null,
   returnContent: null as ((p: ProjectionPayload | null) => void) | null,
   returnTimer: null as ((t: ReturnTimer) => void) | null,
   returnBackground: null as ((b: ProjectionBackground) => void) | null,
-  referenceStyle: null as ((style: ReferenceStyle) => void) | null
+  referenceStyle: null as ((style: ReferenceStyle) => void) | null,
+  timerStyle: null as ((style: TimerDisplayStyle) => void) | null
 }))
 
 vi.mock('@/lib/api', () => ({
@@ -16,7 +18,8 @@ vi.mock('@/lib/api', () => ({
     projection: {
       onUpdate: (cb: (p: ProjectionPayload) => void) => { h.projectionUpdate = cb; return () => {} },
       onTheme: () => () => {},
-      onReferenceStyle: (cb: (style: ReferenceStyle) => void) => { h.referenceStyle = cb; return () => {} }
+      onReferenceStyle: (cb: (style: ReferenceStyle) => void) => { h.referenceStyle = cb; return () => {} },
+      onTimerStyle: (cb: (style: TimerDisplayStyle) => void) => { h.timerStyle = cb; return () => {} }
     },
     returnScreen: {
       onContent: (cb: (p: ProjectionPayload | null) => void) => { h.returnContent = cb; return () => {} },
@@ -92,6 +95,41 @@ describe('ReturnView', () => {
     // Toujours dans l'en-tête, à côté de l'horloge : la position ne concerne que la salle.
     expect(container.querySelector('.rmain .verse-ref')).toBeNull()
     expect(container.querySelector('.rheader > .rclock')).not.toBeNull()
+  })
+
+  it('applique à chaud les styles de l’horloge et du minuteur relayés par la régie', () => {
+    const { container } = render(<ReturnView />)
+    const clock = (): Element | null => container.querySelector('.rheader > .rclock.td')
+    // Par défaut : le panneau actuel, heure sur 24 h avec les secondes.
+    expect(clock()).toHaveAttribute('data-td-kind', 'clock')
+    expect(clock()).toHaveAttribute('data-td-style', 'panneau')
+    expect(clock()?.querySelector('.td-value')?.textContent).toMatch(/^\d{2}:\d{2}:\d{2}$/)
+    act(() => { h.timerStyle?.({ ...DEFAULT_TIMER_STYLE, clock: { preset: 'segments', format: 'hh:mm', hour12: true, size: 'large', colors: 'custom', accent: '#e8607a' } }) })
+    expect(clock()).toHaveAttribute('data-td-style', 'segments')
+    expect(clock()).toHaveAttribute('data-td-size', 'large')
+    expect(clock()).toHaveAttribute('data-td-colors', 'custom')
+    expect((clock() as HTMLElement).style.getPropertyValue('--td-custom-color')).toBe('#e8607a')
+    expect(clock()?.querySelector('.td-value')?.textContent).toMatch(/^\d{1,2}:\d{2}$/)
+    // AM/PM localisé, composé à part ; les « 8 » éteints de l'afficheur suivent le texte.
+    expect(clock()?.querySelector('.td-period')?.textContent).toMatch(/^(AM|PM)$/)
+    expect(clock()?.querySelector('.td-value')?.getAttribute('data-ghost')).toMatch(/^8{1,2}:88$/)
+
+    act(() => { h.timerStyle?.({ ...DEFAULT_TIMER_STYLE, timer: { preset: 'neon', label: 'above', size: 'small', progress: true, colors: 'theme' } }) })
+    act(() => { h.returnTimer?.({ text: '01:12', label: 'Prédication', alert: 'warn', progress: 0.88 }) })
+    const timer = container.querySelector('.rheader > .rclock-timer.td') as HTMLElement
+    expect(timer).toHaveAttribute('data-td-kind', 'timer')
+    expect(timer).toHaveAttribute('data-td-style', 'neon')
+    expect(timer).toHaveAttribute('data-td-label', 'above')
+    expect(timer).toHaveAttribute('data-td-state', 'warn')
+    expect(timer).toHaveClass('warn')
+    expect(timer.style.getPropertyValue('--td-progress')).toBe('0.88')
+    expect(timer.querySelector('.td-progress')).not.toBeNull()
+    // L'état est écrit, pas seulement coloré.
+    expect(timer.querySelector('.td-state')).toHaveTextContent('Seuil atteint')
+    expect(timer.querySelector('.rtimer-l')).toHaveTextContent('Prédication')
+    act(() => { h.returnTimer?.({ text: '-00:42', label: 'Prédication', alert: 'over', progress: 1 }) })
+    expect(container.querySelector('.td-state')).toHaveTextContent('Temps dépassé')
+    expect(container.querySelector('.rclock-timer')).toHaveAttribute('data-td-state', 'over')
   })
 
   it('garde l’accueil pasteur sans texte ni message d’attente', () => {

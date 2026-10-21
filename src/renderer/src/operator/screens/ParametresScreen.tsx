@@ -8,6 +8,7 @@ import { BACKGROUND_SETTING_KEYS, DEFAULT_SCRIM, backgroundSettingsPatch, type B
 import { returnAfterProjectionChange, returnScreenOptions } from '@/lib/outputScreens'
 import ThemeSection from './settings/ThemeSection'
 import { ReferenceStyleSettings } from '../settings/ReferenceStyleSettings'
+import { TimerStyleSettings } from '../settings/TimerStyleSettings'
 
 const BACKGROUND_ROWS: { target: BackgroundTarget; labelKey: string }[] = [
   { target: 'projection', labelKey: 'set.defaultProjectionBg' },
@@ -316,6 +317,7 @@ export default function ParametresScreen({ activeTheme, onSaved, onThemeChange, 
       </div>
       </section>
       <ReferenceStyleSettings initial={s.referenceStyle} />
+      <TimerStyleSettings initial={s.timerStyle} />
       <section className="card settings-section" aria-labelledby="settings-backgrounds-title">
       <div className="sectitle" id="settings-backgrounds-title"><i className="ti ti-photo" aria-hidden="true" /> {t('set.defaultBackgrounds')}</div>
       {BACKGROUND_ROWS.map((row) => (

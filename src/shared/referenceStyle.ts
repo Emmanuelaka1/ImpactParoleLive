@@ -7,15 +7,13 @@ import type {
   ReferenceTransform,
   ReferenceVersionDisplay
 } from './types'
+import { HEX_COLOR_PATTERN, enumValues as values, hexColorOrUndefined, isPlainRecord as isRecord, opacityOrUndefined, pickValue as pick } from './styleValues'
 
 /**
  * Style de la référence biblique : valeurs permises, valeur par défaut et normalisation,
  * partagées par le main (réglages SQLite, relais aux sorties) et le renderer (maquette,
  * sorties, régie). Les enregistrements reconnaissent ainsi exactement les mêmes valeurs.
  */
-
-// Un enregistrement par union : TypeScript signale toute valeur oubliée ou en trop.
-const values = <T extends string>(record: Record<T, true>): readonly T[] => Object.freeze(Object.keys(record) as T[])
 
 export const REFERENCE_PRESETS = values<ReferencePreset>({
   badge: true, capsule: true, minimal: true, bandeau: true, souligne: true, encadre: true, classique: true
@@ -31,7 +29,7 @@ export const REFERENCE_TRANSFORMS = values<ReferenceTransform>({ theme: true, up
 export const REFERENCE_COLORS = values<ReferenceColors>({ theme: true, custom: true })
 
 /** Couleur d'accent personnalisée : `#rrggbb`. */
-export const REFERENCE_ACCENT_PATTERN = /^#[0-9a-f]{6}$/i
+export const REFERENCE_ACCENT_PATTERN = HEX_COLOR_PATTERN
 
 /**
  * Rendu historique (badge en haut à gauche, version en pastille), mais aux couleurs et à la
@@ -78,12 +76,6 @@ export function referenceBackground(style: Pick<ReferenceStyle, 'preset' | 'back
   return style.background ?? REFERENCE_PRESET_BACKGROUND[style.preset]
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value)
-
-const pick = <T extends string>(allowed: readonly T[], value: unknown, fallback: T): T =>
-  allowed.find((candidate) => candidate === value) ?? fallback
-
 /**
  * Style lisible quelle que soit l'entrée (réglage relu, JSON endommagé, version ultérieure) :
  * chaque champ inconnu reprend la valeur par défaut, l'accent n'est gardé que s'il est
@@ -99,10 +91,10 @@ export function normalizeReferenceStyle(value: unknown): ReferenceStyle {
     transform: pick(REFERENCE_TRANSFORMS, input.transform, DEFAULT_REFERENCE_STYLE.transform),
     colors: pick(REFERENCE_COLORS, input.colors, DEFAULT_REFERENCE_STYLE.colors)
   }
-  if (typeof input.accent === 'string' && REFERENCE_ACCENT_PATTERN.test(input.accent)) style.accent = input.accent.toLowerCase()
-  if (typeof input.background === 'number' && Number.isFinite(input.background)) {
-    style.background = Math.round(Math.min(1, Math.max(0, input.background)) * 100) / 100
-  }
+  const accent = hexColorOrUndefined(input.accent)
+  if (accent) style.accent = accent
+  const background = opacityOrUndefined(input.background)
+  if (background !== undefined) style.background = background
   return style
 }
 

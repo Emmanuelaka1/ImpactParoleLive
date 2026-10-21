@@ -4,12 +4,15 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { DEFAULT_REFERENCE_STYLE } from '@shared/referenceStyle'
 import { publishReturnTimer } from '@/lib/returnbus'
 import { publishReferenceStyle } from '@/lib/referenceStyleBus'
+import { publishTimerStyle } from '@/lib/timerStyleBus'
+import { DEFAULT_TIMER_STYLE } from '@shared/timerStyle'
 import { ProjectionMonitorFrame, ReturnPreview, SlideBox, slideContent } from '@/operator/monitors'
 
 afterEach(() => {
   act(() => {
     publishReturnTimer(null)
     publishReferenceStyle(DEFAULT_REFERENCE_STYLE)
+    publishTimerStyle(DEFAULT_TIMER_STYLE)
   })
 })
 
@@ -24,6 +27,21 @@ describe('moniteurs de la régie', () => {
     act(() => publishReturnTimer(null))
     expect(container.querySelector('.rprev-clock-timer')).toBeNull()
     expect(container.querySelector('.rprev-text')).toHaveTextContent('Car Dieu a tant aimé')
+  })
+
+  it('montre en miniature l’horloge et le minuteur aux styles de l’écran pasteur, et les suit à chaud', () => {
+    const { container } = render(<ReturnPreview content={{ ref: 'Jean 3:16', text: 'Car Dieu a tant aimé' }} />)
+    const clock = (): Element | null => container.querySelector('.rprev > .rprev-clock.td')
+    expect(clock()).toHaveAttribute('data-td-style', 'panneau')
+    act(() => { publishTimerStyle({ ...DEFAULT_TIMER_STYLE, clock: { ...DEFAULT_TIMER_STYLE.clock, preset: 'capsule', size: 'large' }, timer: { ...DEFAULT_TIMER_STYLE.timer, preset: 'contour', progress: true } }) })
+    expect(clock()).toHaveAttribute('data-td-style', 'capsule')
+    expect(clock()).toHaveAttribute('data-td-size', 'large')
+    act(() => publishReturnTimer({ text: '-00:05', label: 'Prédication', alert: 'over', progress: 1 }))
+    const timer = container.querySelector('.rprev > .rprev-clock-timer.td') as HTMLElement
+    expect(timer).toHaveAttribute('data-td-style', 'contour')
+    expect(timer).toHaveAttribute('data-td-state', 'over')
+    expect(timer.querySelector('.td-progress')).not.toBeNull()
+    expect(timer.querySelector('.td-state')).toHaveTextContent('Temps dépassé')
   })
 
   it('rend fond, voile et versets avec emphase dans le cadre assemblée', () => {

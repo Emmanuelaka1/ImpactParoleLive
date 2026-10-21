@@ -53,7 +53,8 @@ describe('MinuteursScreen — écran de retour pasteur', () => {
     const { container } = renderScreen()
     fireEvent.click(pastorBtn(container))
     // Compte à rebours par défaut = 10 min → « 10:00 » ; libellé = intervention (« Prédication »), au-dessus du seuil → pas d'alerte.
-    expect(setTimer).toHaveBeenCalledWith({ text: '10:00', label: 'Prédication', alert: undefined })
+    // Part écoulée de la durée (barre de progression) : rien encore.
+    expect(setTimer).toHaveBeenCalledWith({ text: '10:00', label: 'Prédication', alert: undefined, progress: 0 })
   })
 
   it('masque le décompteur quand on le désactive', () => {
@@ -77,7 +78,7 @@ describe('MinuteursScreen — écran de retour pasteur', () => {
     const input = container.querySelector('input[type="number"]') as HTMLInputElement
     fireEvent.change(input, { target: { value: '1' } }) // 1 min, sous le seuil par défaut (2 min)
     fireEvent.click(pastorBtn(container))
-    expect(setTimer).toHaveBeenCalledWith({ text: '01:00', label: 'Prédication', alert: 'warn' })
+    expect(setTimer).toHaveBeenCalledWith({ text: '01:00', label: 'Prédication', alert: 'warn', progress: 0 })
   })
 
   it('continue en négatif (dépassement « over » = rouge) après 00:00', () => {
@@ -90,7 +91,8 @@ describe('MinuteursScreen — écran de retour pasteur', () => {
       fireEvent.click(pastorBtn(container)) // pousser vers l'écran pasteur
       act(() => { vi.advanceTimersByTime(65_000) }) // 65 s → -00:05
       expect(container.querySelector('.big-timer')?.textContent).toBe('-00:05')
-      expect(setTimer).toHaveBeenLastCalledWith({ text: '-00:05', label: 'Prédication', alert: 'over' })
+      // Dépassement : la barre reste pleine.
+      expect(setTimer).toHaveBeenLastCalledWith({ text: '-00:05', label: 'Prédication', alert: 'over', progress: 1 })
     } finally {
       vi.useRealTimers()
     }
@@ -164,7 +166,7 @@ describe('MinuteursScreen — écran de retour pasteur', () => {
     expect(screen.getByLabelText('Speaking slot')).toHaveValue('Prière personnelle')
     expect(screen.getByLabelText('Custom duration (minutes)')).toHaveValue(12)
     fireEvent.click(screen.getByRole('button', { name: 'Show (pastor)' }))
-    expect(setTimer).toHaveBeenLastCalledWith({ text: '12:00', label: 'Prière personnelle', alert: undefined })
+    expect(setTimer).toHaveBeenLastCalledWith({ text: '12:00', label: 'Prière personnelle', alert: undefined, progress: 0 })
     fireEvent.click(screen.getByRole('button', { name: 'Start' }))
     expect(screen.getByRole('button', { name: 'Pause' })).toBeInTheDocument()
   })
@@ -273,8 +275,9 @@ describe('MinuteursScreen — écran de retour pasteur', () => {
   it('pousse vers l’écran pasteur des libellés dans la langue de l’interface', () => {
     render(<LangContext.Provider value="en"><TimerProvider><MinuteursScreen /></TimerProvider></LangContext.Provider>)
     fireEvent.click(screen.getByRole('button', { name: 'Show (pastor)' }))
-    expect(setTimer).toHaveBeenLastCalledWith({ text: '10:00', label: 'Sermon', alert: undefined })
+    expect(setTimer).toHaveBeenLastCalledWith({ text: '10:00', label: 'Sermon', alert: undefined, progress: 0 })
     fireEvent.click(screen.getByRole('button', { name: 'Stopwatch' }))
+    // Chronomètre : pas de durée, donc pas de barre de progression.
     expect(setTimer).toHaveBeenLastCalledWith({ text: '00:00', label: 'Stopwatch', alert: undefined })
   })
 })

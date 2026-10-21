@@ -1,0 +1,297 @@
+/*
+ * Horloge et minuteur de l'écran pasteur, compte à rebours projeté — sorties, moniteurs de la régie
+ * et aperçus des Paramètres (Paramètres › Horloge et minuteurs).
+ *
+ * Horloge / minuteur (`.td`, TimerDisplay.tsx) : data-td-kind (clock, timer), data-td-style (modèle),
+ * data-td-size, data-td-colors, data-td-state (normal, warn, over), data-td-label (beside, above,
+ * hidden), data-td-progress ; variables locales --td-bg-alpha, --td-custom-color, --td-custom-ink,
+ * --td-progress. Chaque contexte ne fixe que --td-fs (taille « moyenne ») et la place de l'élément.
+ * Les couleurs viennent du thème (--p-accent, --p-warn, --p-danger, --p-color, --slide) ; une couleur
+ * choisie remplace la couleur d'accent ou de l'état, son encre étant éclaircie au besoin (lisibilité).
+ *
+ * Compte à rebours (`.cd`) : data-cd-style (grand, panneau, minimal, neon), data-cd-size ; le
+ * contexte fixe --cd-fs.
+ */
+
+/* ---------- socle commun ---------- */
+.td[data-td-style] {
+  --td-scale: 1;
+  /* Couleur d'accent (cadres, lueurs, barre) et encre des chiffres. */
+  --td-theme-color: var(--p-accent, #22e0ad);
+  --td-theme-ink: var(--p-color, #ffffff);
+  --td-color: var(--td-theme-color);
+  --td-ink: var(--td-theme-ink);
+  /* Libellé posé sur un fond : gris de l'interface (encre de projection en thème clair, plus bas). */
+  --td-panel-label-ink: var(--muted, #9aa4b8);
+  --td-label-ink: var(--td-panel-label-ink);
+  /* Surface sombre tirée du fond des sorties, à peine teintée par l'accent. */
+  --td-surface: color-mix(in srgb, color-mix(in srgb, var(--slide, #06070e) 88%, var(--td-color)) 72%, #000000);
+  --td-fill: color-mix(in srgb, var(--td-surface) calc(var(--td-bg-alpha, .5) * 100%), transparent);
+  /* Ombre des styles sans fond : un liseré serré détache les chiffres d'un fond clair peu voilé. */
+  --td-shade: 0 0 1px rgba(0, 0, 0, .9), 0 0 2px rgba(0, 0, 0, .7), 0 1px 3px rgba(0, 0, 0, .6), 0 2px 16px rgba(0, 0, 0, .55);
+  /* Libellé des styles sans fond : encre de projection pleine, détachée par la même ombre. */
+  --td-bare-label-ink: color-mix(in srgb, var(--p-color, #ffffff) 92%, transparent);
+  position: relative; z-index: 3;
+  box-sizing: border-box; width: fit-content; min-width: 0; max-width: 100%; margin: 0;
+  font-family: var(--mono); font-size: calc(var(--td-fs, 48px) * var(--td-scale));
+  font-weight: 560; font-style: normal; line-height: 1; letter-spacing: .025em;
+  font-variant-numeric: tabular-nums;
+  color: var(--td-ink); text-align: center; text-transform: none; white-space: nowrap;
+}
+.td[data-td-size="small"] { --td-scale: .8; }
+.td[data-td-size="large"] { --td-scale: 1.25; }
+/* Minuteur : la valeur prend la couleur de son état (normal, seuil atteint, temps dépassé). */
+.td[data-td-kind="timer"] { --td-theme-ink: var(--td-theme-color); }
+.td[data-td-kind="timer"][data-td-state="warn"] { --td-theme-color: var(--p-warn, #f5c84b); }
+.td[data-td-kind="timer"][data-td-state="over"] { --td-theme-color: var(--p-danger, #e24b4a); }
+.td[data-td-style][data-td-colors="custom"] {
+  --td-color: var(--td-custom-color, var(--td-theme-color));
+  --td-ink: var(--td-custom-ink, var(--td-theme-ink));
+}
+/* Thèmes clairs : le libellé posé sur --slide (toujours sombre) prend l'encre de projection. */
+:root[data-scheme="light"] .td[data-td-style] { --td-panel-label-ink: var(--p-ref-color, #cfd8ea); }
+
+/* Horloge : chiffres, puis AM/PM plus petit en 12 h. */
+.td[data-td-kind="clock"] { display: inline-flex; align-items: baseline; justify-content: center; }
+.td .td-value { position: relative; display: inline-block; }
+.td .td-period { margin-left: .26em; font-size: .4em; font-weight: 650; letter-spacing: .06em; opacity: .82; }
+
+/* Minuteur : rangée libellé + valeur (.td-main), puis état écrit et barre sous la valeur.
+   Libellé à côté (défaut) : la rangée se replie comme avant les styles — à l'étroit (en-tête partagé
+   avec la référence), le libellé passe au-dessus de la valeur ; sinon il partage sa ligne de base.
+   Le minuteur ne réclame ainsi que la largeur de sa valeur et laisse le reste à la référence. */
+.td[data-td-kind="timer"] {
+  display: grid; justify-items: center;
+  letter-spacing: .0125em; white-space: normal;
+}
+.td .td-main {
+  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center;
+  column-gap: .205em; max-width: 100%;
+}
+.td[data-td-label="above"] .td-main { flex-direction: column; align-items: center; }
+.td .td-label {
+  min-width: 0; max-width: 100%;
+  font-size: .3077em; line-height: 1.15; letter-spacing: .05em; text-transform: uppercase;
+  color: var(--td-label-ink); overflow-wrap: break-word; text-wrap: balance;
+}
+.td[data-td-label="above"] .td-label { margin-bottom: .32em; }
+.td[data-td-kind="timer"] .td-value { flex: none; font-weight: 600; white-space: nowrap; }
+/* État écrit (seuil atteint, temps dépassé) : jamais porté par la seule couleur. */
+.td .td-state {
+  justify-self: center; align-self: start;
+  display: inline-flex; align-items: center; gap: .45em; margin-top: .55em; padding: .32em .75em .3em;
+  border-radius: 999px; font-family: var(--font); font-size: max(8px, .17em); font-weight: 750; line-height: 1.1;
+  letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; text-shadow: none;
+  color: var(--td-ink);
+  background: color-mix(in srgb, var(--td-color) 18%, rgba(0, 0, 0, .55));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--td-color) 60%, transparent);
+}
+.td .td-state-icon { flex: none; width: 1.15em; height: 1.15em; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+/* Barre de progression : part écoulée de la durée, à la couleur de l'état. */
+.td .td-progress {
+  justify-self: stretch; align-self: end;
+  display: block; height: max(3px, .065em); margin-top: .2em; overflow: hidden; border-radius: 999px;
+  background: color-mix(in srgb, var(--td-color) 22%, rgba(255, 255, 255, .1));
+}
+.td .td-progress > i {
+  display: block; height: 100%; width: calc(var(--td-progress, 0) * 100%); border-radius: inherit;
+  background: var(--td-color); box-shadow: 0 0 .5em color-mix(in srgb, var(--td-color) 60%, transparent);
+}
+.td[data-td-state="over"] .td-progress > i { width: 100%; }
+
+/* ---------- 1. Panneau : le rendu historique, aux couleurs du thème ---------- */
+.td[data-td-style="panneau"] {
+  /* Bleu nuit historique du panneau, tiré du fond des sorties : neutre quel que soit l'état. */
+  --td-surface: color-mix(in srgb, var(--slide, #06070e) 55%, #0a2038);
+  padding: .18em .32em; border: 1px solid rgba(255, 255, 255, .14); border-radius: .24em;
+  background: var(--td-fill);
+  box-shadow: 0 .2em .5em rgba(0, 0, 0, .2), inset 0 1px 0 rgba(255, 255, 255, .08);
+}
+/* Horloge : fond rgba(3, 8, 18, .5) et léger retrait (opacité .96) de l'horloge historique. */
+.td[data-td-kind="clock"][data-td-style="panneau"] { --td-surface: #030812; opacity: .96; }
+.td[data-td-kind="timer"][data-td-style="panneau"] {
+  /* Mesures historiques (12 px au moins en hauteur, 3 % de la largeur de côté) exprimées en em. */
+  padding: max(.1em, min(12px, .15em)) .385em;
+  border-color: color-mix(in srgb, var(--td-color) 30%, transparent); border-radius: .175em;
+  background: linear-gradient(180deg, var(--td-fill), color-mix(in srgb, var(--td-surface) calc(var(--td-bg-alpha, .84) * 80%), transparent));
+  box-shadow: 0 .15em .4em rgba(0, 0, 0, .28), inset 0 1px 0 rgba(255, 255, 255, .1);
+}
+
+/* ---------- 2. Capsule : pilule translucide « verre » ---------- */
+.td[data-td-style="capsule"] {
+  /* Verre gris bleuté, à peine teinté : l'encre reste lisible même à pleine opacité. */
+  --td-glass: color-mix(in srgb, var(--td-color) 14%, #56627c);
+  padding: .2em .58em; border: 1px solid rgba(255, 255, 255, .26); border-radius: 999px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, .16), rgba(255, 255, 255, .02) 72%),
+    color-mix(in srgb, var(--td-glass) calc(var(--td-bg-alpha, .45) * 100%), transparent);
+  -webkit-backdrop-filter: blur(16px) saturate(1.35); backdrop-filter: blur(16px) saturate(1.35);
+  box-shadow: 0 .14em .4em rgba(0, 0, 0, .28), inset 0 1px 0 rgba(255, 255, 255, .28);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, .4);
+}
+.td[data-td-kind="clock"][data-td-style="capsule"]::before {
+  content: ''; flex: none; align-self: center; width: .17em; height: .17em; margin-right: .32em; border-radius: 50%;
+  background: var(--td-color); box-shadow: 0 0 .3em color-mix(in srgb, var(--td-color) 80%, transparent);
+}
+.td[data-td-style="capsule"] .td-label { color: var(--p-color, #ffffff); opacity: .86; }
+/* Plusieurs rangées (état, barre) : coins adoucis plutôt qu'une pilule étirée. */
+.td[data-td-kind="timer"][data-td-style="capsule"]:is([data-td-label="above"], :has(> .td-state, > .td-progress)) { border-radius: .42em; padding-block: .2em .24em; }
+
+/* ---------- 3. Minimal : chiffres seuls, lisibles par leur ombre ---------- */
+.td[data-td-style="minimal"] {
+  --td-label-ink: var(--td-bare-label-ink);
+  padding: .04em .1em; border-radius: .12em; background: var(--td-fill);
+  text-shadow: var(--td-shade);
+}
+
+/* ---------- 4. Contour : cadre fin à l'accent, fond transparent ---------- */
+.td[data-td-style="contour"] {
+  --td-label-ink: var(--td-bare-label-ink);
+  padding: .14em .3em; border: max(2px, .035em) solid var(--td-color); border-radius: .14em;
+  background: var(--td-fill);
+  /* Liseré sombre de part et d'autre du cadre : il reste net sur un fond clair. */
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, .28), inset 0 0 0 1px rgba(0, 0, 0, .28);
+  text-shadow: var(--td-shade);
+}
+
+/* ---------- 5. Segments : afficheur à LED, chiffres « éteints » suggérés ---------- */
+.td[data-td-style="segments"] {
+  /* Les chiffres de l'horloge s'allument aussi à l'accent du thème (comme ceux du minuteur). */
+  --td-theme-ink: var(--td-theme-color);
+  --td-led: var(--td-ink);
+  padding: .16em .3em .14em; border-radius: .1em;
+  border: 1px solid color-mix(in srgb, var(--td-color) 26%, #000000);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, .05), transparent 40%),
+    color-mix(in srgb, #050608 calc(var(--td-bg-alpha, .88) * 100%), transparent);
+  box-shadow: inset 0 .05em .14em rgba(0, 0, 0, .7), 0 .1em .3em rgba(0, 0, 0, .3);
+  font-weight: 700; letter-spacing: .06em;
+}
+.td[data-td-style="segments"] .td-value {
+  z-index: 0; font-weight: 700; color: var(--td-led); transform: skewX(-6deg);
+  text-shadow: 0 0 .05em var(--td-led), 0 0 .22em color-mix(in srgb, var(--td-led) 55%, transparent);
+}
+.td[data-td-style="segments"] .td-value::before {
+  content: attr(data-ghost); position: absolute; inset: 0; z-index: -1;
+  color: color-mix(in srgb, var(--td-led) 13%, transparent); text-shadow: none; pointer-events: none;
+}
+.td[data-td-style="segments"] .td-period { color: var(--td-led); }
+.td[data-td-style="segments"] .td-label { font-weight: 700; }
+
+/* ---------- 6. Néon : tube lumineux à la couleur de l'accent ou de l'état ---------- */
+.td[data-td-style="neon"] {
+  --td-glow: var(--td-color);
+  padding: .16em .36em; border-radius: .22em;
+  border: max(2px, .03em) solid color-mix(in srgb, var(--td-glow) 82%, #ffffff);
+  background: var(--td-fill);
+  box-shadow:
+    0 0 .06em var(--td-glow), 0 0 .3em color-mix(in srgb, var(--td-glow) 55%, transparent),
+    inset 0 0 .22em color-mix(in srgb, var(--td-glow) 38%, transparent);
+}
+/* Couleur choisie : la lueur suit son encre éclaircie (un bleu nuit brille encore). */
+.td[data-td-style="neon"][data-td-colors="custom"] { --td-glow: var(--td-ink); }
+.td[data-td-style="neon"] .td-value {
+  color: color-mix(in srgb, var(--td-glow) 30%, #ffffff);
+  text-shadow:
+    0 0 .03em #ffffff, 0 0 .1em var(--td-glow), 0 0 .26em var(--td-glow),
+    0 0 .55em color-mix(in srgb, var(--td-glow) 60%, transparent);
+}
+.td[data-td-style="neon"] .td-label { color: color-mix(in srgb, var(--td-glow) 45%, #ffffff); text-shadow: 0 0 .4em color-mix(in srgb, var(--td-glow) 70%, transparent); }
+
+/* ---------- 7. Classique : police de projection, entre deux filets ---------- */
+.td[data-td-style="classique"] {
+  --td-label-ink: var(--td-bare-label-ink);
+  padding: .1em .22em .12em; border-radius: 0;
+  border-block: max(1px, .022em) solid color-mix(in srgb, var(--td-color) 70%, transparent);
+  background: var(--td-fill);
+  font-family: var(--p-font, var(--font)); font-weight: 400; letter-spacing: .02em;
+  font-variant-numeric: lining-nums tabular-nums;
+  text-shadow: var(--td-shade);
+}
+.td[data-td-style="classique"] .td-label { font-size: .34em; font-style: italic; font-weight: 400; letter-spacing: .01em; text-transform: none; }
+.td[data-td-style="classique"] .td-period { font-style: italic; font-weight: 400; letter-spacing: .02em; text-transform: lowercase; }
+.td[data-td-kind="timer"][data-td-style="classique"] .td-value { font-weight: 500; }
+
+/* ---------- Écran pasteur : place et taille dans l'en-tête ---------- */
+.rscreen .rclock.td:not(.rclock-timer) { --td-fs: clamp(40px, 5vw, 78px); justify-self: end; }
+/* Minuteur au centre de l'en-tête ; à droite de la référence d'un verset (règle .rscreen.verse-mode
+   .rclock de studio.css, plus précise que celle-ci). */
+.rclock-timer.td { --td-fs: 7.8vw; justify-self: center; max-width: min(92vw, 980px); }
+.rscreen.verse-mode .rclock-timer.td { max-width: 100%; }
+
+/* ---------- Moniteurs de la régie : même style, en miniature ---------- */
+/* Haut de la miniature, sans s'étirer à la hauteur de la référence voisine. */
+.rprev .rprev-clock.td { align-self: start; }
+.rprev .rprev-clock.td:not(.rprev-clock-timer) { --td-fs: 13px; justify-self: end; }
+.rprev .rprev-clock-timer.td { --td-fs: 21px; justify-self: center; max-width: 92%; }
+/* Libellé de la miniature lisible (proportion d'avant les styles : 11,5 px pour 21 px). */
+.rprev .rprev-clock-timer.td .td-label { font-size: .55em; }
+.rprev .td .td-state { font-size: 8px; margin-top: 4px; }
+.rprev .td .td-progress { height: 3px; margin-top: 4px; }
+.content-preview-grid > .monitor-dock .rprev .rprev-clock.td:not(.rprev-clock-timer) { --td-fs: 11px; }
+/* Dock bas (≈ 85 px par cellule en 1024 × 768) : le minuteur tient sur une rangée (l'état n'y garde
+   que son icône, à droite de la valeur) pour laisser au texte la place d'être lu. */
+@media (max-height: 820px) {
+  .content-preview-grid > .monitor-dock .rprev .rprev-clock-timer.td {
+    --td-fs: 15px; padding-block: 2px 3px;
+    grid-template-columns: minmax(0, max-content) auto;
+  }
+  /* Libellé sur la même ligne (même « au-dessus »), rogné au besoin : le verset garde sa hauteur. */
+  .content-preview-grid > .monitor-dock .rprev .td .td-main { flex-flow: row nowrap; align-items: baseline; min-width: 0; }
+  .content-preview-grid > .monitor-dock .rprev .td .td-label {
+    margin-bottom: 0; font-size: .5em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .content-preview-grid > .monitor-dock .rprev .td .td-state {
+    grid-row: 1; grid-column: 2;
+    align-self: center; gap: 0; margin: 0 0 0 3px; padding: 2px; font-size: 0;
+  }
+  .content-preview-grid > .monitor-dock .rprev .td .td-state-icon { width: 9px; height: 9px; }
+  .content-preview-grid > .monitor-dock .rprev .td .td-progress { grid-column: 1 / -1; margin-top: 2px; height: 2px; }
+}
+
+/* ---------- Compte à rebours projeté (sortie assemblée) ---------- */
+.cd[data-cd-style] {
+  --cd-scale: 1;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+}
+.cd[data-cd-size="small"] { --cd-scale: .75; }
+.cd[data-cd-size="large"] { --cd-scale: 1.2; }
+.cd[data-cd-style] .cd-value {
+  max-width: 100%;
+  font-family: var(--mono); font-size: calc(var(--cd-fs, 160px) * var(--cd-scale));
+  font-weight: 500; line-height: 1.1; letter-spacing: .01em; white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  color: var(--p-color, #ffffff); text-shadow: 0 2px 18px rgba(0, 0, 0, .6);
+}
+.pscreen .pc.cd { --cd-fs: clamp(64px, 15vw, 200px); }
+
+/* Grand : le rendu historique, grands chiffres ombrés (hauteur de ligne et ombre d'avant les styles). */
+.cd[data-cd-style="grand"] .cd-value { line-height: normal; }
+.pscreen .pc.cd[data-cd-style="grand"] .cd-value { letter-spacing: 2px; }
+
+/* Panneau : chiffres dans un cartouche sombre arrondi. */
+.cd[data-cd-style="panneau"] .cd-value {
+  font-size: calc(var(--cd-fs, 160px) * var(--cd-scale) * .8); font-weight: 600;
+  padding: .08em .32em .1em; border: 1px solid rgba(255, 255, 255, .16); border-radius: .16em;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, .06), transparent 45%),
+    color-mix(in srgb, color-mix(in srgb, var(--slide, #06070e) 86%, var(--p-accent, #22e0ad)) 76%, transparent);
+  box-shadow: 0 .12em .4em rgba(0, 0, 0, .35), inset 0 1px 0 rgba(255, 255, 255, .1);
+  text-shadow: none;
+}
+.cd[data-cd-style="panneau"] .cd-label { color: var(--p-accent, #22e0ad); }
+
+/* Minimal : chiffres fins, sobres. */
+.cd[data-cd-style="minimal"] .cd-value {
+  font-weight: 250; letter-spacing: -.01em;
+  text-shadow: 0 0 1px rgba(0, 0, 0, .7), 0 2px 22px rgba(0, 0, 0, .55);
+}
+
+/* Néon : lueur à l'accent de projection du thème. */
+.cd[data-cd-style="neon"] .cd-value {
+  color: color-mix(in srgb, var(--p-accent, #22e0ad) 30%, #ffffff);
+  text-shadow:
+    0 0 .02em #ffffff, 0 0 .06em var(--p-accent, #22e0ad), 0 0 .16em var(--p-accent, #22e0ad),
+    0 0 .4em color-mix(in srgb, var(--p-accent, #22e0ad) 60%, transparent);
+}
+.cd[data-cd-style="neon"] .cd-label { color: color-mix(in srgb, var(--p-accent, #22e0ad) 55%, #ffffff); text-shadow: 0 0 .6em color-mix(in srgb, var(--p-accent, #22e0ad) 70%, transparent); }

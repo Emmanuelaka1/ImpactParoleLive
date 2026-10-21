@@ -1,6 +1,7 @@
-import type { AppSettingsView, CustomTheme, MediaItem, ReferenceStyle } from '@shared/types'
+import type { AppSettingsView, CustomTheme, MediaItem } from '@shared/types'
 import { themeAfterCustomThemes } from '@shared/customThemeSettings'
 import { normalizeReferenceStyle } from '@shared/referenceStyle'
+import { normalizeTimerStyle } from '@shared/timerStyle'
 
 type Storage = { getItem: (key: string) => string | null; setItem: (key: string, value: string) => void }
 
@@ -8,6 +9,8 @@ type Storage = { getItem: (key: string) => string | null; setItem: (key: string,
 export const MOCK_CUSTOM_THEMES_KEY = 'ipl.settings.customThemes.v1'
 /** Style de la référence biblique du mode navigateur : relu par les onglets de sortie au chargement. */
 export const MOCK_REFERENCE_STYLE_KEY = 'ipl.settings.referenceStyle.v1'
+/** Styles de l'horloge et des minuteurs du mode navigateur : relus de même par les onglets de sortie. */
+export const MOCK_TIMER_STYLE_KEY = 'ipl.settings.timerStyle.v1'
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -43,14 +46,23 @@ function readThemes(storage?: Storage): CustomTheme[] {
 }
 
 /** Style enregistré par un autre onglet, sinon celui des réglages initiaux ; toujours normalisé. */
-function readReferenceStyle(storage: Storage | undefined, fallback: unknown): ReferenceStyle {
+function readStoredStyle<T>(storage: Storage | undefined, key: string, fallback: unknown, normalize: (value: unknown) => T): T {
   try {
-    const saved = storage?.getItem(MOCK_REFERENCE_STYLE_KEY)
-    if (saved) return normalizeReferenceStyle(JSON.parse(saved) as unknown)
+    const saved = storage?.getItem(key)
+    if (saved) return normalize(JSON.parse(saved) as unknown)
   } catch {
     // Stockage indisponible ou JSON endommagé : style des réglages initiaux.
   }
-  return normalizeReferenceStyle(fallback)
+  return normalize(fallback)
+}
+
+/** Mémorise un style pour les onglets de sortie. */
+function storeStyle(storage: Storage | undefined, key: string, style: unknown): void {
+  try {
+    storage?.setItem(key, JSON.stringify(style))
+  } catch {
+    // Stockage bloqué : le style reste valable pour cette session.
+  }
 }
 
 export interface MockSettings {
@@ -61,27 +73,28 @@ export interface MockSettings {
 /**
  * Réglages du mode navigateur, même contrat que SQLite : `customThemes` remplace la liste
  * seulement s'il est fourni, et un thème de l'utilisateur absent de la liste (retiré, ou
- * demandé sans y figurer) revient au thème par défaut. `referenceStyle` est toujours renseigné,
- * normalisé, et mémorisé dans le navigateur pour les onglets de sortie.
+ * demandé sans y figurer) revient au thème par défaut. `referenceStyle` et `timerStyle` sont toujours
+ * renseignés, normalisés, et mémorisés dans le navigateur pour les onglets de sortie.
  * L'objet `settings` est modifié sur place (les lectures renvoient toujours le même objet).
  */
 export function createMockSettings(settings: AppSettingsView, storage?: Storage): MockSettings {
   let themes = readThemes(storage)
   settings.customThemes = themes
   settings.theme = themeAfterCustomThemes(settings.theme, themes)
-  settings.referenceStyle = readReferenceStyle(storage, settings.referenceStyle)
+  settings.referenceStyle = readStoredStyle(storage, MOCK_REFERENCE_STYLE_KEY, settings.referenceStyle, normalizeReferenceStyle)
+  settings.timerStyle = readStoredStyle(storage, MOCK_TIMER_STYLE_KEY, settings.timerStyle, normalizeTimerStyle)
   return {
     get: async () => settings,
     save: async (patch) => {
-      const { customThemes, referenceStyle, ...rest } = patch
+      const { customThemes, referenceStyle, timerStyle, ...rest } = patch
       Object.assign(settings, rest)
       if (referenceStyle !== undefined) {
         settings.referenceStyle = normalizeReferenceStyle(referenceStyle)
-        try {
-          storage?.setItem(MOCK_REFERENCE_STYLE_KEY, JSON.stringify(settings.referenceStyle))
-        } catch {
-          // Stockage bloqué : le style reste valable pour cette session.
-        }
+        storeStyle(storage, MOCK_REFERENCE_STYLE_KEY, settings.referenceStyle)
+      }
+      if (timerStyle !== undefined) {
+        settings.timerStyle = normalizeTimerStyle(timerStyle)
+        storeStyle(storage, MOCK_TIMER_STYLE_KEY, settings.timerStyle)
       }
       if (customThemes !== undefined) {
         themes = cleanThemes(customThemes)

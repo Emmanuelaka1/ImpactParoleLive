@@ -7,6 +7,7 @@ import { OutputBoundary } from './components/OutputBoundary'
 import { applyStoredTheme } from './lib/theme'
 import './styles/studio.css'
 import './styles/verseReference.css'
+import './styles/timerDisplay.css'
 
 // Thème de la régie dès le premier rendu (fond --slide, jetons --p-*), avant le rejeu du main.
 applyStoredTheme()

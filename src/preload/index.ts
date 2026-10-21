@@ -50,7 +50,8 @@ import type {
   TtsVoice,
   TtsVoiceSample,
   ThemePayload,
-  ReferenceStyle
+  ReferenceStyle,
+  TimerDisplayStyle
 } from '../shared/types'
 import { OUTPUT_WINDOW_ARGUMENT, type Api, type OutputApi } from '../shared/api'
 
@@ -74,6 +75,7 @@ const projectionUpdate = subscribeLatest<ProjectionPayload>(ipcRenderer, 'projec
 const projectionBackground = subscribeLatest<ProjectionBackground>(ipcRenderer, 'projection:background')
 const projectionTheme = subscribeLatest<ThemePayload>(ipcRenderer, 'projection:theme')
 const projectionReferenceStyle = subscribeLatest<ReferenceStyle>(ipcRenderer, 'projection:referenceStyle')
+const projectionTimerStyle = subscribeLatest<TimerDisplayStyle>(ipcRenderer, 'projection:timerStyle')
 const returnTimer = subscribeLatest<ReturnTimer>(ipcRenderer, 'return:timer')
 const returnBackground = subscribeLatest<ProjectionBackground>(ipcRenderer, 'return:background')
 
@@ -221,7 +223,10 @@ const api: Api = {
     onTheme: projectionTheme.subscribe,
     // Style de la référence biblique (opérateur → sorties), rejoué par le main au (re)chargement
     setReferenceStyle: send<ReferenceStyle>('projection:referenceStyle'),
-    onReferenceStyle: projectionReferenceStyle.subscribe
+    onReferenceStyle: projectionReferenceStyle.subscribe,
+    // Styles de l'horloge et des minuteurs (opérateur → sorties), rejoués par le main au (re)chargement
+    setTimerStyle: send<TimerDisplayStyle>('projection:timerStyle'),
+    onTimerStyle: projectionTimerStyle.subscribe
   },
   returnScreen: {
     setTimer: send<ReturnTimer>('return:timer'),
@@ -249,7 +254,8 @@ const outputApi: OutputApi = {
     onControl: api.projection.onControl,
     onBackground: api.projection.onBackground,
     onTheme: api.projection.onTheme,
-    onReferenceStyle: api.projection.onReferenceStyle
+    onReferenceStyle: api.projection.onReferenceStyle,
+    onTimerStyle: api.projection.onTimerStyle
   },
   returnScreen: {
     onTimer: api.returnScreen.onTimer,

@@ -161,6 +161,12 @@ const PASTOR = display(3, 3840)
 const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0))
 /** Style de référence complet, tel que la régie le relaie. */
 const REFERENCE = { preset: 'capsule', position: 'bottom-right', size: 'large', version: 'text', transform: 'none', colors: 'custom', accent: '#e8607a', background: 0.4 }
+/** Styles de l'horloge, du minuteur pasteur et du compte à rebours, complets, tels que la régie les relaie. */
+const TIMER_STYLE = {
+  clock: { preset: 'segments', format: 'hh:mm', hour12: true, size: 'large', colors: 'custom', accent: '#e8607a', background: 0.5 },
+  timer: { preset: 'neon', label: 'above', size: 'small', progress: true, colors: 'custom', normal: '#1d2a6b', warn: '#ff8800', over: '#a000c8' },
+  countdown: { preset: 'minimal', size: 'large', showLabel: false }
+}
 const invoke = (channel: string, ...args: unknown[]): unknown => {
   const handler = fake.handlers.get(channel)
   if (!handler) throw new Error(`Canal IPC absent : ${channel}`)
@@ -602,7 +608,7 @@ describe('processus principal : contrat IPC', () => {
     const listened = new Set(fake.ipcRenderer.on.mock.calls.map((args: unknown[]) => args[0] as string))
     expect([...listened].sort()).toEqual([
       'bible:importStatus', 'projection:background', 'projection:control', 'projection:referenceStyle', 'projection:theme',
-      'projection:update', 'return:background', 'return:content', 'return:timer'
+      'projection:timerStyle', 'projection:update', 'return:background', 'return:content', 'return:timer'
     ])
   })
 
@@ -640,6 +646,18 @@ describe('processus principal : validation des arguments IPC', () => {
     { channel: 'media:remove', args: [Number.NaN], message: 'Identifiant du média invalide : entier positif attendu.', untouched: (m) => m.db.removeMedia },
     { channel: 'settings:save', args: [{ defaultProjectionScrim: '0.5' }], message: 'Réglages, champ « defaultProjectionScrim » invalide : nombre attendu.', untouched: (m) => m.db.saveSettings },
     { channel: 'settings:save', args: [null], message: 'Réglages invalide : objet attendu.', untouched: (m) => m.db.saveSettings },
+    {
+      channel: 'settings:save',
+      args: [{ timerStyle: { ...TIMER_STYLE, timer: { ...TIMER_STYLE.timer, over: 'url(evil)' } } }],
+      message: 'Réglages, champ « timerStyle », champ « timer », champ « over » invalide : 7 caractères au plus.',
+      untouched: (m) => m.db.saveSettings
+    },
+    {
+      channel: 'settings:save',
+      args: [{ timerStyle: { clock: TIMER_STYLE.clock, timer: TIMER_STYLE.timer } }],
+      message: 'Réglages, champ « timerStyle », champ « countdown » invalide : objet attendu.',
+      untouched: (m) => m.db.saveSettings
+    },
     {
       channel: 'settings:save',
       args: [{ referenceStyle: { preset: 'capsule', position: 'top-left', size: 'medium', version: 'badge', transform: 'theme', colors: 'custom', accent: 'red' } }],
@@ -707,6 +725,9 @@ describe('processus principal : validation des arguments IPC', () => {
     expect(() => invoke('return:background', 'noir')).toThrow('Fond pasteur invalide : objet attendu.')
     expect(() => invoke('projection:referenceStyle', { preset: 'néon' })).toThrow('Style de référence, champ « preset » invalide')
     expect(() => invoke('projection:referenceStyle', { ...REFERENCE, background: 2 })).toThrow('Style de référence, champ « background » invalide')
+    expect(() => invoke('projection:timerStyle', { ...TIMER_STYLE, clock: { ...TIMER_STYLE.clock, format: 'hh' } })).toThrow('Style des minuteurs, champ « clock », champ « format » invalide')
+    expect(() => invoke('projection:timerStyle', { ...TIMER_STYLE, timer: { ...TIMER_STYLE.timer, progress: 'oui' } })).toThrow('Style des minuteurs, champ « timer », champ « progress » invalide : booléen attendu.')
+    expect(() => invoke('return:timer', { text: '09:58', progress: 1.5 })).toThrow('Décompteur pasteur, champ « progress » invalide : nombre attendu.')
     for (const win of outputs) expect(win.webContents.send).not.toHaveBeenCalled()
 
     expect(() => invoke('screens:setMirror', '1')).toThrow('Écrans miroirs invalide : liste attendue.')
@@ -909,6 +930,30 @@ describe('processus principal : usage des fonds', () => {
 })
 
 describe('processus principal : relais vers les sorties', () => {
+  it('relays the clock and timer styles like the reference style, and replays both to an output that (re)loads', async () => {
+    await boot({ projectionScreen: '2', returnScreen: '3' })
+    const projection = only('projection')
+    const pastor = only('return')
+    // Copie validée : un champ inconnu n'atteint pas les sorties.
+    invoke('projection:timerStyle', { ...TIMER_STYLE, inconnu: true, clock: { ...TIMER_STYLE.clock, futur: 1 } })
+    for (const win of [projection, pastor]) expect(win.webContents.send).toHaveBeenCalledWith('projection:timerStyle', TIMER_STYLE)
+    invoke('projection:referenceStyle', REFERENCE)
+    invoke('screens:setMirror', [PRIMARY.id])
+    const mirror = pageWindows('projection').find((win) => win !== projection)!
+    // Chaque style est rejoué, une fois, dans l'ordre de son premier relais.
+    for (const win of [projection, mirror, pastor]) {
+      win.webContents.send.mockClear()
+      win.webContents.emit('did-finish-load')
+      expect(win.webContents.send.mock.calls, win.webContents.url).toEqual([
+        ['projection:timerStyle', TIMER_STYLE],
+        ['projection:referenceStyle', REFERENCE]
+      ])
+    }
+    // Le minuteur pasteur transmet sa part écoulée.
+    invoke('return:timer', { text: '01:12', label: 'Prédication', alert: 'warn', progress: 0.88 })
+    expect(pastor.webContents.send).toHaveBeenLastCalledWith('return:timer', { text: '01:12', label: 'Prédication', alert: 'warn', progress: 0.88 })
+  })
+
   it('relays the reference style to every output, remembers it and replays it to an output that (re)loads', async () => {
     await boot({ projectionScreen: '2', returnScreen: '3' })
     const projection = only('projection')

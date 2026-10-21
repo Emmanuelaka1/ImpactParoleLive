@@ -54,6 +54,8 @@ import { setCustomThemes, THEMES } from '@/lib/theme'
 import App, { derouleTypeOf, isTextEntryEvent } from '@/operator/App'
 import { getReferenceStyle, publishReferenceStyle } from '@/lib/referenceStyleBus'
 import { DEFAULT_REFERENCE_STYLE } from '@shared/referenceStyle'
+import { getTimerStyle, publishTimerStyle } from '@/lib/timerStyleBus'
+import { DEFAULT_TIMER_STYLE } from '@shared/timerStyle'
 
 beforeEach(() => {
   vi.stubGlobal('localStorage', { getItem: vi.fn().mockReturnValue(null), setItem: vi.fn() })
@@ -311,6 +313,19 @@ describe('textes de la régie traduits', () => {
       expect(livePastor().querySelector('.mref')).toBeNull()
     } finally {
       act(() => { publishReferenceStyle(DEFAULT_REFERENCE_STYLE) })
+    }
+  })
+
+  it('relaie les styles de l’horloge et des minuteurs enregistrés et les montre dans la miniature pasteur', async () => {
+    const relay = vi.spyOn(api.projection, 'setTimerStyle').mockResolvedValue(undefined)
+    const saved = { ...DEFAULT_TIMER_STYLE, clock: { ...DEFAULT_TIMER_STYLE.clock, preset: 'neon', format: 'hh:mm' } } as const
+    try {
+      await start({ timerStyle: saved })
+      expect(relay).toHaveBeenCalledWith(saved)
+      expect(getTimerStyle()).toEqual(saved)
+      expect(document.querySelector('.monitor-pastor .rprev-clock.td')).toHaveAttribute('data-td-style', 'neon')
+    } finally {
+      act(() => { publishTimerStyle(DEFAULT_TIMER_STYLE) })
     }
   })
 

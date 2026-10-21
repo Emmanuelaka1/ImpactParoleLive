@@ -6,7 +6,7 @@ import type { AppSettingsView } from '@shared/types'
 const mocks = vi.hoisted(() => ({
   get: vi.fn(), save: vi.fn(), versions: vi.fn(), screens: vi.fn(), media: vi.fn(), mostUsed: vi.fn(),
   setProjection: vi.fn(), setReturn: vi.fn(), importBible: vi.fn(), backup: vi.fn(), restore: vi.fn(),
-  setReferenceStyle: vi.fn()
+  setReferenceStyle: vi.fn(), setTimerStyle: vi.fn()
 }))
 vi.mock('@/lib/api', () => ({
   api: {
@@ -15,10 +15,11 @@ vi.mock('@/lib/api', () => ({
     screens: { list: mocks.screens, setProjection: mocks.setProjection, setReturn: mocks.setReturn },
     media: { list: mocks.media, mostUsedBackground: mocks.mostUsed },
     backup: { create: mocks.backup, restore: mocks.restore },
-    projection: { setReferenceStyle: mocks.setReferenceStyle }
+    projection: { setReferenceStyle: mocks.setReferenceStyle, setTimerStyle: mocks.setTimerStyle }
   }
 }))
 import ParametresScreen from '@/operator/screens/ParametresScreen'
+import { DEFAULT_TIMER_STYLE } from '@shared/timerStyle'
 
 const settings: AppSettingsView = {
   appLanguage: 'fr', bibleLanguage: 'fr', defaultVersion: 'LSG', theme: 'Studio',
@@ -49,6 +50,7 @@ describe('ParametresScreen', () => {
     mocks.setProjection.mockResolvedValue(undefined)
     mocks.setReturn.mockResolvedValue(undefined)
     mocks.setReferenceStyle.mockResolvedValue(undefined)
+    mocks.setTimerStyle.mockResolvedValue(undefined)
   })
 
   it('affiche un échec de chargement et permet une nouvelle tentative', async () => {
@@ -335,6 +337,25 @@ describe('ParametresScreen', () => {
     await waitFor(() => expect(mocks.save).toHaveBeenLastCalledWith({}))
     // L'enregistrement global renvoie l'ancien style : la section garde le sien.
     expect(within(section).getByRole('radio', { name: /Capsule/ })).toHaveAttribute('aria-checked', 'true')
+  })
+
+  it('montre la section Horloge et minuteurs à côté de la référence, enregistrée seule elle aussi', async () => {
+    const saved = { ...DEFAULT_TIMER_STYLE, timer: { ...DEFAULT_TIMER_STYLE.timer, preset: 'contour' } } as const
+    mocks.get.mockResolvedValue({ ...settings, timerStyle: saved })
+    render(<ParametresScreen />)
+    const save = await screen.findByRole('button', { name: 'Enregistrer les paramètres' })
+    const section = screen.getByRole('region', { name: 'Horloge et minuteurs' })
+    // Juste après la section Référence biblique.
+    expect(screen.getByRole('region', { name: 'Référence biblique' }).nextElementSibling).toBe(section)
+    fireEvent.click(within(section).getByRole('tab', { name: /Minuteur pasteur/ }))
+    expect(within(section).getByRole('radio', { name: /Contour/ })).toHaveAttribute('aria-checked', 'true')
+    fireEvent.click(within(section).getByRole('radio', { name: /Segments/ }))
+    const expected = { ...saved, timer: { ...saved.timer, preset: 'segments' } }
+    await waitFor(() => expect(mocks.save).toHaveBeenCalledWith({ timerStyle: expected }))
+    expect(mocks.setTimerStyle).toHaveBeenCalledWith(expected)
+    fireEvent.click(save)
+    await waitFor(() => expect(mocks.save).toHaveBeenLastCalledWith({}))
+    expect(within(section).getByRole('radio', { name: /Segments/ })).toHaveAttribute('aria-checked', 'true')
   })
 
   it('nomme chaque contrôle et traduit le type des fonds par défaut', async () => {

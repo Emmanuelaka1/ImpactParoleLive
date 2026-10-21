@@ -4,6 +4,7 @@ import type { ProjectionBackground, ProjectionPayload, ReturnTimer, VideoControl
 import { anyNumber, boolean, finite, nullable, object, oneOf, optional, record, text, type Validator } from './validate'
 import { themePayload } from './themeValidation'
 import { referenceStyle } from './referenceStyleValidation'
+import { timerStyle } from './timerStyleValidation'
 
 const PAYLOAD_KINDS = ['verse', 'song', 'image', 'timer', 'poll', 'text', 'liveCapture', 'home', 'black', 'blank', 'clear'] as const
 
@@ -34,12 +35,14 @@ export const videoControl = object<VideoControl>({
 export const returnTimer = object<ReturnTimer>({
   text: text(1_000),
   label: optional(text(1_000)),
-  alert: optional(oneOf(['warn', 'over'] as const))
+  alert: optional(oneOf(['warn', 'over'] as const)),
+  // Part écoulée de la durée, pour la barre de progression (le moteur la borne entre 0 et 1).
+  progress: optional(finite(0, 1))
 })
 
 /**
  * Relais opérateur → sorties : projection assemblée, écran de retour pasteur, commandes vidéo,
- * thème et style de la référence biblique.
+ * thème, style de la référence biblique et styles de l'horloge et des minuteurs.
  */
 export function registerProjectionIpc(windows: WindowManager): void {
   ipcMain.handle('projection:show', (_e, payload: unknown, options: unknown) =>
@@ -52,6 +55,9 @@ export function registerProjectionIpc(windows: WindowManager): void {
   // Style de la référence biblique : mémorisé par le main et rejoué aux sorties qui (re)chargent.
   ipcMain.handle('projection:referenceStyle', (_e, style: unknown) =>
     windows.setReferenceStyle(referenceStyle(style, 'Style de référence')))
+  // Styles de l'horloge, du minuteur pasteur et du compte à rebours : même mémorisation et rejeu.
+  ipcMain.handle('projection:timerStyle', (_e, style: unknown) =>
+    windows.setTimerStyle(timerStyle(style, 'Style des minuteurs')))
   ipcMain.handle('projection:background', (_e, background: unknown) =>
     windows.setProjectionBackground(projectionBackground(background, 'Fond de projection')))
   ipcMain.handle('return:timer', (_e, timer: unknown) => windows.setReturnTimer(returnTimer(timer, 'Décompteur pasteur')))

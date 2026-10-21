@@ -467,6 +467,68 @@ export interface AppSettingsView {
    * normalisé) ; facultatif ici pour les correctifs partiels et les jeux d'essai antérieurs.
    */
   referenceStyle?: ReferenceStyle
+  /**
+   * Styles de l'horloge et du minuteur de l'écran pasteur, et du compte à rebours projeté.
+   * Toujours renseigné à la lecture (main et maquette, normalisé) ; facultatif comme referenceStyle.
+   */
+  timerStyle?: TimerDisplayStyle
+}
+
+/** Modèle visuel de l'horloge et du minuteur pasteur (panneau actuel, capsule « verre », afficheur à segments…). */
+export type TimerDisplayPreset = 'panneau' | 'capsule' | 'minimal' | 'contour' | 'segments' | 'neon' | 'classique'
+/** Horloge : heures, minutes et secondes, ou heures et minutes. */
+export type ClockFormat = 'hh:mm:ss' | 'hh:mm'
+export type TimerDisplaySize = 'small' | 'medium' | 'large'
+/** Couleurs tirées du thème (--p-accent, --p-warn, --p-danger), ou choisies par l'utilisateur. */
+export type TimerDisplayColors = 'theme' | 'custom'
+/** Libellé du minuteur (« Prédication ») : à côté de la valeur, au-dessus, ou masqué. */
+export type TimerLabelPlacement = 'beside' | 'above' | 'hidden'
+/** Modèle du compte à rebours projeté plein écran sur la sortie assemblée. */
+export type CountdownDisplayPreset = 'grand' | 'panneau' | 'minimal' | 'neon'
+
+/** Horloge de l'écran pasteur (en-tête, quand aucun minuteur n'est affiché). */
+export interface ClockDisplayStyle {
+  preset: TimerDisplayPreset
+  format: ClockFormat
+  /** 12 h avec AM/PM localisé ; sinon 24 h. */
+  hour12: boolean
+  size: TimerDisplaySize
+  colors: TimerDisplayColors
+  /** Couleur personnalisée (#rrggbb), appliquée quand `colors` vaut `custom` ; conservée sinon. */
+  accent?: string
+  /** Opacité du fond du style (0–1) ; absente : opacité propre au style. */
+  background?: number
+}
+
+/** Minuteur affiché à la place de l'horloge sur l'écran pasteur (décompte de parole, heure cible…). */
+export interface PastorTimerDisplayStyle {
+  preset: TimerDisplayPreset
+  label: TimerLabelPlacement
+  size: TimerDisplaySize
+  /** Barre de progression du temps écoulé sous la valeur (décomptes seulement). */
+  progress: boolean
+  colors: TimerDisplayColors
+  /** Couleurs personnalisées (#rrggbb) des trois états, appliquées quand `colors` vaut `custom`. */
+  normal?: string
+  warn?: string
+  over?: string
+  /** Opacité du fond du style (0–1) ; absente : opacité propre au style. */
+  background?: number
+}
+
+/** Compte à rebours projeté plein écran sur la sortie assemblée (contenu `kind: 'timer'`). */
+export interface CountdownDisplayStyle {
+  preset: CountdownDisplayPreset
+  size: TimerDisplaySize
+  /** Libellé sous la valeur (« Le culte commence dans »…), quand le contenu en porte un. */
+  showLabel: boolean
+}
+
+/** Styles de l'horloge, du minuteur pasteur et du compte à rebours projeté : un seul réglage. */
+export interface TimerDisplayStyle {
+  clock: ClockDisplayStyle
+  timer: PastorTimerDisplayStyle
+  countdown: CountdownDisplayStyle
 }
 
 /** Modèle visuel de la référence biblique (badge actuel, capsule « verre », bandeau bas…). */
@@ -527,6 +589,11 @@ export interface ReturnTimer {
   label?: string
   /** Niveau d'alerte : 'warn' = seuil atteint (jaune), 'over' = temps écoulé/dépassement (rouge). */
   alert?: 'warn' | 'over'
+  /**
+   * Part écoulée de la durée (0–1, 1 en dépassement) : barre de progression du minuteur. Absente
+   * quand elle n'a pas de sens (horloge, chronomètre, heure cible).
+   */
+  progress?: number
 }
 
 /** Fond d'image/vidéo + voile de lisibilité appliqués derrière le texte projeté (§15.1, REQ-DISP-001/002). */

@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, render, renderHook, waitFor } from '@testing-library/react'
-import type { AppSettingsView, MediaItem, ProjectionBackground, ReferenceStyle, ThemePayload } from '@shared/types'
+import type { AppSettingsView, MediaItem, ProjectionBackground, ReferenceStyle, ThemePayload, TimerDisplayStyle } from '@shared/types'
 import Projection from '@/projection/Projection'
 import ReturnView from '@/return/ReturnView'
 import { setCustomThemes, THEMES } from '@/lib/theme'
 import { useOutputSettings } from '@/lib/useOutputSettings'
 import { DEFAULT_REFERENCE_STYLE } from '@shared/referenceStyle'
+import { DEFAULT_TIMER_STYLE } from '@shared/timerStyle'
 
 const h = vi.hoisted(() => ({
   settings: vi.fn<() => Promise<AppSettingsView>>(),
@@ -17,9 +18,12 @@ const h = vi.hoisted(() => ({
   replayTheme: null as ThemePayload | null,
   referenceStyle: null as ((style: ReferenceStyle) => void) | null,
   replayReferenceStyle: null as ReferenceStyle | null,
+  timerStyle: null as ((style: TimerDisplayStyle) => void) | null,
+  replayTimerStyle: null as TimerDisplayStyle | null,
   unsubscribeBackground: vi.fn(),
   unsubscribeTheme: vi.fn(),
-  unsubscribeReferenceStyle: vi.fn()
+  unsubscribeReferenceStyle: vi.fn(),
+  unsubscribeTimerStyle: vi.fn()
 }))
 vi.mock('@/lib/api', () => {
   const onBackground = (cb: (bg: ProjectionBackground) => void): (() => void) => {
@@ -40,6 +44,11 @@ vi.mock('@/lib/api', () => {
         h.referenceStyle = cb
         if (h.replayReferenceStyle) cb(h.replayReferenceStyle)
         return h.unsubscribeReferenceStyle
+      },
+      onTimerStyle: (cb: (style: TimerDisplayStyle) => void) => {
+        h.timerStyle = cb
+        if (h.replayTimerStyle) cb(h.replayTimerStyle)
+        return h.unsubscribeTimerStyle
       }
     },
     returnScreen: { onContent: () => () => {}, onTimer: () => () => {}, onBackground }
@@ -71,6 +80,7 @@ describe.each([
     h.replay = null
     h.replayTheme = null
     h.replayReferenceStyle = null
+    h.replayTimerStyle = null
     h.settings.mockResolvedValue(settings)
     h.media.mockResolvedValue(media)
     document.documentElement.removeAttribute('data-theme')
@@ -175,6 +185,7 @@ describe.each([
     expect(h.unsubscribeBackground).toHaveBeenCalledTimes(1)
     expect(h.unsubscribeTheme).toHaveBeenCalledTimes(1)
     expect(h.unsubscribeReferenceStyle).toHaveBeenCalledTimes(1)
+    expect(h.unsubscribeTimerStyle).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -187,6 +198,7 @@ describe('style de la référence des sorties', () => {
     h.replay = null
     h.replayTheme = null
     h.replayReferenceStyle = null
+    h.replayTimerStyle = null
     h.media.mockResolvedValue([])
   })
 
@@ -219,5 +231,54 @@ describe('style de la référence des sorties', () => {
     const replayed = renderHook(() => useOutputSettings('return'))
     await act(async () => {})
     expect(replayed.result.current.referenceStyle).toEqual(live)
+  })
+})
+
+describe('styles de l’horloge et des minuteurs des sorties', () => {
+  const saved: TimerDisplayStyle = {
+    clock: { preset: 'contour', format: 'hh:mm', hour12: true, size: 'large', colors: 'theme' },
+    timer: { preset: 'capsule', label: 'above', size: 'small', progress: true, colors: 'custom', warn: '#ff8800' },
+    countdown: { preset: 'minimal', size: 'small', showLabel: false }
+  }
+  const live: TimerDisplayStyle = { ...DEFAULT_TIMER_STYLE, clock: { ...DEFAULT_TIMER_STYLE.clock, preset: 'neon' } }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    h.replay = null
+    h.replayTheme = null
+    h.replayReferenceStyle = null
+    h.replayTimerStyle = null
+    h.media.mockResolvedValue([])
+  })
+
+  it('starts from the default styles, then reads the saved ones (normalized)', async () => {
+    h.settings.mockResolvedValue({ ...settings, timerStyle: { ...saved, timer: { ...saved.timer, warn: '#FF8800', over: 'rouge' } } as TimerDisplayStyle })
+    const { result } = renderHook(() => useOutputSettings('return'))
+    expect(result.current.timerStyle).toEqual(DEFAULT_TIMER_STYLE)
+    await waitFor(() => expect(result.current.timerStyle).toEqual(saved))
+  })
+
+  it('falls back to the default styles for older settings without them', async () => {
+    h.settings.mockResolvedValue(settings)
+    const { result } = renderHook(() => useOutputSettings('projection'))
+    await waitFor(() => expect(h.settings).toHaveBeenCalled())
+    await act(async () => {})
+    expect(result.current.timerStyle).toEqual(DEFAULT_TIMER_STYLE)
+  })
+
+  it('keeps the styles relayed live (or replayed by the main) over the saved ones read later', async () => {
+    const pending = deferred<AppSettingsView>()
+    h.settings.mockReturnValueOnce(pending.promise)
+    const { result } = renderHook(() => useOutputSettings('return'))
+    act(() => { h.timerStyle?.(live) })
+    expect(result.current.timerStyle).toEqual(live)
+    await act(async () => { pending.resolve({ ...settings, timerStyle: saved }) })
+    expect(result.current.timerStyle).toEqual(live)
+
+    h.replayTimerStyle = live
+    h.settings.mockResolvedValueOnce({ ...settings, timerStyle: saved })
+    const replayed = renderHook(() => useOutputSettings('projection'))
+    await act(async () => {})
+    expect(replayed.result.current.timerStyle).toEqual(live)
   })
 })

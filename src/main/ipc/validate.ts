@@ -6,6 +6,7 @@
  * Les validateurs sont des fonctions `(valeur, libellé) => valeur typée` composables :
  * `object<SongDetail>({ id: positiveId, title: text(1_000), … })`.
  */
+import { HEX_COLOR_PATTERN } from '../../shared/styleValues'
 
 /** Vérifie une valeur reçue du renderer et la renvoie typée ; lève une Error en français sinon. */
 export type Validator<T> = (value: unknown, label: string) => T
@@ -58,6 +59,18 @@ export function text(max: number, min = 0): Validator<string> {
     if (value.trim().length < min) invalid(label, 'texte non vide attendu')
     return value
   }
+}
+
+const shortText = text(7)
+
+/**
+ * Couleur CSS `#rrggbb` seulement (posée telle quelle dans une variable CSS des sorties) : même
+ * motif que la normalisation partagée des styles.
+ */
+export function hexColor(value: unknown, label: string): string {
+  const color = shortText(value, label)
+  if (!HEX_COLOR_PATTERN.test(color)) invalid(label, 'couleur #rrggbb attendue')
+  return color
 }
 
 export function boolean(value: unknown, label: string): boolean {
