@@ -13,5 +13,8 @@ export default defineConfig({
     }
   },
   server: { port: 5180, strictPort: true },
+  // Dépendance chargée par un écran à la demande (Sondages) : pré-optimisée au démarrage, sinon Vite
+  // la découvre à l'ouverture de l'écran et recharge la page.
+  optimizeDeps: { include: ['qrcode/lib/browser'] },
   plugins: [react()]
 })

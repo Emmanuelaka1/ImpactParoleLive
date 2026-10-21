@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import QRCode from 'qrcode'
+// Point d'entrée navigateur : évite @types/qrcode et ses types Node (voir types/qrcode.d.ts).
+import { toDataURL } from 'qrcode/lib/browser'
 import type { PollProjectionMode, PollServerState, ProjectionPayload } from '@shared/types'
 import { api } from '@/lib/api'
 import { useT, type Translator } from '@/lib/i18n'
@@ -176,7 +177,7 @@ export default function SondagesScreen({ stage, livePayload }: { stage: Stage; l
       setQrDataUrl('')
       return
     }
-    void QRCode.toDataURL(serverState.url, {
+    void toDataURL(serverState.url, {
       errorCorrectionLevel: 'M',
       margin: 1,
       width: 420,

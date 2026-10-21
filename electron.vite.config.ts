@@ -74,6 +74,8 @@ export default defineConfig({
         }
       }
     },
+    // Dépendance d'un écran chargé à la demande (Sondages) : pré-optimisée en dev pour éviter un rechargement.
+    optimizeDeps: { include: ['qrcode/lib/browser'] },
     plugins: [react(), contentSecurityPolicy()]
   }
 })

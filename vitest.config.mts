@@ -82,6 +82,7 @@ export default defineConfig({
         'src/main/httpClient.ts',
         'src/main/pollServer.ts',
         'src/main/liveBroadcast.ts',
+        'src/renderer/src/lib/bibleRecent.ts',
         'src/main/ipc/validate.ts',
         'src/main/windows.ts'
       ],

@@ -34,6 +34,9 @@ async function openStablePage(page: Page, path = '/'): Promise<void> {
 /** Attend les images montées par l'onglet et fige les vidéos avant la double capture Playwright. */
 async function expectGolden(page: Page, name: string, fullPage = true): Promise<void> {
   await page.waitForLoadState('networkidle')
+  // Vignettes en chargement différé (loading="lazy") : réévalué jusqu'à ce que chaque image montée,
+  // y compris celles rendues après le premier passage, soit chargée ou en échec.
+  await page.waitForFunction(() => Array.from(document.images).every((image) => image.complete))
   await page.locator('img').evaluateAll(async (images: HTMLImageElement[]) => {
     await Promise.all(images.map(async (image) => {
       if (!image.complete) {

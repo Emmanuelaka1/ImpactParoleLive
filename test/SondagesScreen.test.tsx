@@ -20,8 +20,8 @@ const mocks = vi.hoisted(() => ({
   toDataURL: vi.fn()
 }))
 
-vi.mock('qrcode', () => ({
-  default: { toDataURL: mocks.toDataURL }
+vi.mock('qrcode/lib/browser', () => ({
+  toDataURL: mocks.toDataURL
 }))
 
 vi.mock('@/lib/api', () => ({
