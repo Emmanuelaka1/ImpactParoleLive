@@ -30,10 +30,59 @@ async function openStablePage(page: Page, path = '/'): Promise<void> {
     content: '* { animation: none !important; transition: none !important; caret-color: transparent !important; }'
   })
   await page.evaluate(() => document.fonts.ready)
+  await expectFontsServed(page)
+}
+
+/**
+ * `document.fonts.ready` se résout même quand une police n'a pas pu être chargée (réponse 403 de Vite
+ * hors de sa liste autorisée, par exemple) : l'échec n'apparaîtrait qu'en écart de pixels, icônes en
+ * carrés et police de repli. On échoue tôt et clairement sur toute face en erreur. (`fonts.check()` ne
+ * convient pas : faux pour une face déclarée mais inutilisée, vrai pour une famille inconnue.)
+ */
+async function expectFontsServed(page: Page): Promise<void> {
+  await page.evaluate(() => document.fonts.ready)
+  const failed = await page.evaluate(() => [...new Set([...document.fonts].filter((face) => face.status === 'error').map((face) => face.family))])
+  expect(failed, `polices non servies : ${failed.join(', ')} (voir golden/README.md)`).toEqual([])
+}
+
+/** Couleur calculée (rgb(), rgba() ou color(srgb …)) en composantes 0-255 et opacité 0-1. */
+function parseColor(value: string): { r: number, g: number, b: number, a: number } {
+  const srgb = /^color\(srgb ([\d.e-]+) ([\d.e-]+) ([\d.e-]+)(?: \/ ([\d.e-]+))?\)$/.exec(value)
+  if (srgb) return { r: Number(srgb[1]) * 255, g: Number(srgb[2]) * 255, b: Number(srgb[3]) * 255, a: srgb[4] === undefined ? 1 : Number(srgb[4]) }
+  const rgb = /^rgba?\((\d+), (\d+), (\d+)(?:, ([\d.]+))?\)$/.exec(value)
+  if (rgb) return { r: Number(rgb[1]), g: Number(rgb[2]), b: Number(rgb[3]), a: rgb[4] === undefined ? 1 : Number(rgb[4]) }
+  throw new Error(`Couleur non reconnue : ${value}`)
+}
+
+/** Ratio de contraste WCAG entre deux couleurs opaques. */
+function contrastRatio(a: string, b: string): number {
+  const lum = (value: string): number => {
+    const { r, g, b: blue } = parseColor(value)
+    const [x, y, z] = [r, g, blue].map((c) => c / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+    return 0.2126 * x + 0.7152 * y + 0.0722 * z
+  }
+  const [hi, lo] = [lum(a), lum(b)].sort((m, n) => n - m)
+  return (hi + 0.05) / (lo + 0.05)
+}
+
+/** Applique un thème intégré par le sélecteur de l'entête. */
+async function selectTheme(page: Page, theme: string): Promise<void> {
+  await page.getByRole('combobox', { name: 'Thème', exact: true }).selectOption(theme)
+  await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
+}
+
+/** La racine du document ne défile pas : seules les zones prévues (listes, réglages) défilent. */
+async function expectRootUnscrolled(page: Page): Promise<void> {
+  expect(await page.evaluate(() => {
+    const root = document.scrollingElement!
+    return { scrollTop: root.scrollTop, overflow: root.scrollHeight - root.clientHeight }
+  })).toEqual({ scrollTop: 0, overflow: 0 })
 }
 
 /** Attend les images montées par l'onglet et fige les vidéos avant la double capture Playwright. */
 async function expectGolden(page: Page, name: string, fullPage = true): Promise<void> {
+  // Écran chargé à la demande : sous charge, son état d'attente (une .card) pouvait être capturé.
+  await expect(page.getByText(/Chargement de l’écran…|Loading screen…/)).toHaveCount(0)
   await page.waitForLoadState('networkidle')
   // Vignettes en chargement différé (loading="lazy") : réévalué jusqu'à ce que chaque image montée,
   // y compris celles rendues après le premier passage, soit chargée ou en échec. Une vignette différée
@@ -64,6 +113,8 @@ async function expectGolden(page: Page, name: string, fullPage = true): Promise<
     })
   })
   await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+  // Après l'envoi du contenu (projection, retour) : une police propre à ce contenu est vérifiée aussi.
+  await expectFontsServed(page)
   const operator = page.locator('.op')
   if (await operator.count()) {
     await expect(page.locator('.logo-copy')).toBeVisible()
@@ -140,6 +191,30 @@ test('golden - régie Bible avec projection active', async ({ page }) => {
   await expect(page.locator('.nav-status')).toHaveClass(/on/)
   await expect(page.locator('.monitor-assembly .monitor-live')).toHaveClass(/has-signal/)
   await page.getByRole('button', { name: 'Mettre en valeur', exact: true }).click()
+
+  // Pastilles de couleur du surlignage : la pastille visible garde 18 px et la rangée garde son pas de
+  // 23 px (la barre ne déborde pas, « Écran pasteur » reste entier). La zone cliquable fait 24 × 24 px
+  // (WCAG 2.5.8) ; l'unique pixel de chevauchement entre deux voisines revient à la suivante, d'où le
+  // bord droit testé à 10 px du centre (11 px moins l'arrondi sous-pixel ; 11,5 px pour la dernière).
+  const swatches = page.locator('.monitor-toolbar .sw')
+  await expect(swatches.first()).toBeVisible()
+  const swatchLayout = await swatches.evaluateAll((buttons) => buttons.map((button, index) => {
+    const box = button.getBoundingClientRect()
+    const cx = box.left + box.width / 2
+    const cy = box.top + box.height / 2
+    const right = index === buttons.length - 1 ? 11.5 : 10
+    const corners = [[-11.5, -11.5], [right, -11.5], [-11.5, 11.5], [right, 11.5], [-11.5, 0], [right, 0], [0, -11.5], [0, 11.5]]
+    return {
+      size: `${box.width}x${box.height}`,
+      hit: corners.every(([dx, dy]) => document.elementFromPoint(cx + dx, cy + dy) === button),
+      cx
+    }
+  }))
+  expect(swatchLayout.map(({ size, hit }) => ({ size, hit })))
+    .toEqual(swatchLayout.map(() => ({ size: '18x18', hit: true })))
+  expect(swatchLayout.slice(1).map(({ cx }, index) => Math.round((cx - swatchLayout[index].cx) * 100) / 100))
+    .toEqual(swatchLayout.slice(1).map(() => 23))
+  expect(await page.locator('.monitor-toolbar').evaluate((toolbar) => toolbar.scrollWidth - toolbar.clientWidth)).toBe(0)
 
   await expectGolden(page, 'operator-bible-live.png')
 })
@@ -349,7 +424,7 @@ test('golden - design navigation réduite', async ({ page }) => {
   await expect(page.locator('.song-display-section').first()).toBeVisible()
   await expect(page.locator('.op')).toHaveClass(/nav-collapsed/)
   await expect(page.locator('[data-tab="chants"]')).toHaveAttribute('aria-current', 'page')
-  await page.evaluate(() => document.fonts.ready)
+  await expectFontsServed(page)
   await expect(page.locator('.op')).toHaveScreenshot('operator-navigation-collapsed.png')
 })
 
@@ -530,8 +605,132 @@ test('golden - paramètres — éditeur de thème', async ({ page }) => {
   await expect(page.getByRole('region', { name: 'Contrastes', exact: true })).toContainText('Tous les textes sont lisibles')
   // Rien n'est appliqué tant que le brouillon n'est pas enregistré.
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'Studio')
+  // Seule la liste des réglages a défilé : la barre du haut reste en place (la capture de .op ne le voit pas).
+  await expectRootUnscrolled(page)
 
   await expectGolden(page, 'operator-parametres-theme-editor.png', false)
+})
+
+for (const size of [{ width: 1440, height: 1000 }, { width: 1024, height: 768 }]) {
+  test(`golden - la racine ne défile pas (éditeur de thème, synthèse vocale) en ${size.width}`, async ({ page }) => {
+    test.slow()
+    await page.setViewportSize(size)
+    await openStablePage(page)
+    // Abandon du brouillon : la confirmation est acceptée.
+    page.on('dialog', (dialog) => void dialog.accept())
+
+    await page.locator('[data-tab="parametres"]').click()
+    await expect(page.locator('.content-parametres .settings-sections')).toBeVisible()
+    await expectRootUnscrolled(page)
+    await page.getByRole('button', { name: 'Créer depuis mon fond le plus utilisé', exact: true }).click()
+    await expect(page.getByRole('heading', { name: 'Nouveau thème', exact: true })).toBeVisible()
+    await expectRootUnscrolled(page)
+    // L'éditeur est amené en haut de la liste des réglages, qui seule a défilé.
+    expect(await page.locator('.settings-sections').evaluate((list) => {
+      const editor = list.querySelector('.theme-editor') ?? list.querySelector('section[aria-labelledby]')
+      return Math.abs((editor?.getBoundingClientRect().top ?? -1) - list.getBoundingClientRect().top) < 2 && list.scrollTop > 0
+    })).toBe(true)
+    await page.getByRole('button', { name: 'Retour aux thèmes', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Créer depuis mon fond le plus utilisé', exact: true })).toBeVisible()
+    await expectRootUnscrolled(page)
+
+    await page.locator('[data-tab="tts"]').click()
+    await expect(page.locator('.content-tts .tts-speed-control')).toBeVisible()
+    await expectRootUnscrolled(page)
+  })
+}
+
+// États sélectionné et survol des listes (Sondages, Synthèse vocale, versions de Paramètres) : la
+// surcouche des menus ne doit plus écraser la teinte de sélection ni le retour au survol.
+test('golden - états sélectionné et survol des listes', async ({ page }) => {
+  // Deux thèmes × trois écrans, avec survols réels : plus long qu'une capture.
+  test.slow()
+  await openStablePage(page)
+  const background = (locator: ReturnType<Page['locator']>): Promise<string> => locator.evaluate((node) => getComputedStyle(node).backgroundColor)
+  const states = async (on: ReturnType<Page['locator']>, off: ReturnType<Page['locator']>): Promise<Record<string, string>> => {
+    await page.mouse.move(0, 0)
+    const rest = { on: await background(on), off: await background(off) }
+    await off.hover()
+    const offHover = await background(off)
+    await on.hover()
+    return { ...rest, offHover, onHover: await background(on) }
+  }
+  const distinct = (values: Record<string, string>): void => {
+    expect(values.on, 'sélection teintée').not.toBe(values.off)
+    expect(values.offHover, 'survol').not.toBe(values.off)
+    expect(values.onHover, 'survol de la sélection').not.toBe(values.on)
+  }
+
+  for (const theme of ['Studio', 'Daylight']) {
+    if (theme !== 'Studio') await selectTheme(page, theme)
+    await page.locator('[data-tab="sondages"]').click()
+    const rows = page.locator('.content-sondages .poll-list-row')
+    await expect(rows.first()).toBeVisible()
+    if (await rows.count() < 2) await page.locator('.content-sondages').getByRole('button', { name: 'Nouveau sondage', exact: true }).click()
+    await expect(rows.nth(1)).toBeVisible()
+    distinct(await states(page.locator('.content-sondages .poll-list-row.on'), page.locator('.content-sondages .poll-list-row:not(.on)').first()))
+
+    await page.locator('[data-tab="tts"]').click()
+    const voices = page.locator('.content-tts .tts-voice-card')
+    await expect(voices.nth(1)).toBeVisible()
+    const voice = await states(page.locator('.content-tts .tts-voice-card.on'), page.locator('.content-tts .tts-voice-card:not(.on)').first())
+    expect(voice.on, 'voix sélectionnée teintée').not.toBe(voice.off)
+    // Modèles : un seul en synthèse locale, trois chez ElevenLabs.
+    const models = page.locator('.content-tts .tts-models button')
+    if (await models.count() < 2) await page.locator('.content-tts').getByRole('button', { name: 'ElevenLabs' }).click()
+    await expect(models.nth(1)).toBeVisible()
+    const model = await states(page.locator('.content-tts .tts-models button.on'), page.locator('.content-tts .tts-models button:not(.on)').first())
+    expect(model.on, 'modèle sélectionné teinté').not.toBe(model.off)
+
+    await page.locator('[data-tab="parametres"]').click()
+    const versions = page.locator('.content-parametres .version-choice')
+    await expect(versions.nth(1)).toBeVisible()
+    // Toutes les versions sont visibles par défaut : on en masque une pour comparer les deux états.
+    if (!await page.locator('.content-parametres .version-choice:not(.on)').count()) await page.locator('.content-parametres .version-choice.on:not(.def)').last().click()
+    // Une version non visible ne change que de bordure au survol ; la visible s'éclaircit.
+    const version = await states(page.locator('.content-parametres .version-choice.on').first(), page.locator('.content-parametres .version-choice:not(.on)').first())
+    expect(version.on, 'version visible teintée').not.toBe(version.off)
+    expect(version.onHover, 'survol de la version visible').not.toBe(version.on)
+  }
+})
+
+// Couleurs dérivées du thème : sélection du sélecteur de sorties et miniature pasteur.
+test('golden - sélecteur de sorties et miniature pasteur suivent le thème', async ({ page }) => {
+  await openStablePage(page)
+  await selectTheme(page, 'Bordeaux')
+  await page.locator('.btn-out').click()
+  const selected = page.locator('.scrpop .popr.on')
+  await expect(selected).toBeVisible()
+  // Teinte à 13 % de l'accent Bordeaux #e8607a, et non du bleu Studio.
+  const tint = parseColor(await selected.evaluate((node) => getComputedStyle(node).backgroundColor))
+  expect([Math.round(tint.r), Math.round(tint.g), Math.round(tint.b), Number(tint.a.toFixed(2))]).toEqual([232, 96, 122, 0.13])
+  await page.keyboard.press('Escape')
+
+  await selectTheme(page, 'Océan')
+  const pastorTab = page.getByRole('tab', { name: /Pasteur/ })
+  await pastorTab.click()
+  const thumbnail = page.locator('#monitor-panel-pastor .rprev').first()
+  await expect(thumbnail).toBeVisible()
+  // Fond de la vraie fenêtre pasteur (.rscreen) : --slide d'Océan, #03181c.
+  expect(await thumbnail.evaluate((node) => getComputedStyle(node).backgroundColor)).toBe('rgb(3, 24, 28)')
+})
+
+// Durée d'une prise en cours : lisible sur un thème clair (≥ 3:1 pour un texte de grande taille).
+test('golden - Captation compacte en cours de prise, thème Daylight', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await openStablePage(page)
+  await selectTheme(page, 'Daylight')
+  await page.locator('[data-tab="captation"]').click()
+  const capture = page.locator('.capture-console')
+  await expect(capture.getByRole('button', { name: 'Démarrer', exact: true })).toBeVisible()
+  // État « enregistrement » posé à la main : le mock navigateur n'a pas de micro.
+  await capture.evaluate((node) => node.classList.add('recording'))
+  const colors = await capture.evaluate((node) => ({
+    text: getComputedStyle(node.querySelector('.big-timer')!).color,
+    background: getComputedStyle(node).backgroundColor
+  }))
+  expect(contrastRatio(colors.text, colors.background)).toBeGreaterThanOrEqual(4.5)
+  await expectGolden(page, 'operator-captation-recording-daylight.png', false)
 })
 
 test('golden - sortie de projection verset', async ({ page }) => {

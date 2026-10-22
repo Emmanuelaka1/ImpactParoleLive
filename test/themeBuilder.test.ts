@@ -225,18 +225,19 @@ describe('buildThemeFromPalette', () => {
 
 describe('repairThemeContrast et auditThemeContrast', () => {
   it('laisse inchangés les thèmes intégrés déjà lisibles', () => {
-    for (const name of ['Studio', 'Daylight', 'Brume', 'Sanctuary', 'Bordeaux', 'Océan', 'Ambre', 'Émeraude', 'Nuit Royale', 'Lumière']) {
+    for (const name of ['Studio', 'Aurora', 'Daylight', 'Brume', 'Sanctuary', 'Bordeaux', 'Océan', 'Ambre', 'Émeraude', 'Nuit Royale', 'Lumière']) {
       expect(auditThemeContrast(THEMES[name]), name).toEqual([])
       expect(repairThemeContrast(THEMES[name]), name).toEqual(THEMES[name])
     }
   })
 
-  it('signale puis corrige un accent trop sombre (Aurora sur --bg2)', () => {
-    expect(auditThemeContrast(THEMES.Aurora)).toEqual([{ token: '--accent', against: '--bg2', ratio: 4.38, min: 4.5 }])
-    const repaired = repairThemeContrast(THEMES.Aurora)
+  it('signale puis corrige un accent trop sombre (ancien violet d’Aurora sur --bg2)', () => {
+    const darkAccent: ThemeVars = { ...THEMES.Aurora, '--accent': '#8b5cf6' }
+    expect(auditThemeContrast(darkAccent)).toEqual([{ token: '--accent', against: '--bg2', ratio: 4.38, min: 4.5 }])
+    const repaired = repairThemeContrast(darkAccent)
     expect(auditThemeContrast(repaired)).toEqual([])
-    expect(hueDistance(rgbToOklch(repaired['--accent']).h, rgbToOklch(THEMES.Aurora['--accent']).h)).toBeLessThan(5)
-    expect({ ...repaired, '--accent': THEMES.Aurora['--accent'], '--accent-ink': THEMES.Aurora['--accent-ink'] }).toEqual(THEMES.Aurora)
+    expect(hueDistance(rgbToOklch(repaired['--accent']).h, rgbToOklch(darkAccent['--accent']).h)).toBeLessThan(5)
+    expect({ ...repaired, '--accent': darkAccent['--accent'], '--accent-ink': darkAccent['--accent-ink'] }).toEqual(darkAccent)
   })
 
   it('rend lisible n’importe quel thème édité à la main (couleurs tirées au hasard)', () => {

@@ -9,6 +9,7 @@ import {
   shadowFromIntensity, shadowIntensity, themeBase, themePreviewVars, themeTokenLabelKey, uniqueThemeName, upsertTheme
 } from '@/lib/themeEditor'
 import { translate } from '@/lib/i18n'
+import { scrollToSettingsTop } from '@/operator/screens/settings/ThemeEditor'
 
 const theme = (id: string, name: string, extra: Partial<CustomTheme> = {}): CustomTheme => ({ id, name, base: 'Studio', vars: {}, ...extra })
 
@@ -204,5 +205,25 @@ describe('libellés de l’audit de contraste', () => {
   it('pose le thème et l’encre du badge des sorties sur un aperçu', () => {
     expect(themePreviewVars(THEMES['Océan'])).toEqual({ ...THEMES['Océan'], '--theme-badge-ink': VERSION_BADGE_INK })
     expect(themeOverrides(themePreviewVars(THEMES.Studio), 'Studio')).toEqual({})
+  })
+})
+
+describe('ouverture de l’éditeur dans la liste des réglages', () => {
+  /** Élément factice : position verticale à l'écran et liste des réglages qui défile (ou aucune). */
+  const fake = (top: number, scroller: { scrollTop: number, getBoundingClientRect: () => { top: number } } | null) => ({
+    getBoundingClientRect: () => ({ top }) as DOMRect,
+    closest: (selector: string) => (selector === '.settings-sections' ? scroller : null)
+  }) as unknown as HTMLElement
+
+  it('fait défiler la seule liste des réglages pour amener l’éditeur en haut', () => {
+    // Liste à 140 px du haut de la fenêtre, déjà défilée de 50 px ; éditeur 400 px plus bas qu'elle.
+    const list = { scrollTop: 50, getBoundingClientRect: () => ({ top: 140 }) }
+    scrollToSettingsTop(fake(540, list))
+    expect(list.scrollTop).toBe(450)
+  })
+
+  it('ne fait rien hors de la liste des réglages, ni sans élément (pas de scrollIntoView sur la racine)', () => {
+    expect(() => scrollToSettingsTop(fake(540, null))).not.toThrow()
+    expect(() => scrollToSettingsTop(null)).not.toThrow()
   })
 })

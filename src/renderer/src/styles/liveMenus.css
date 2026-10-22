@@ -169,7 +169,7 @@
 /* Polls: align answer controls and make the collection state easy to scan. */
 .op .content-sondages .poll-screen { grid-template-columns: minmax(230px, .65fr) minmax(0, 1.7fr); }
 .op .content-sondages .poll-list { gap: 8px; }
-.op .content-sondages .poll-list-row { min-height: 70px; padding: 12px; background: var(--bg); }
+.op .content-sondages .poll-list-row { min-height: 70px; padding: 12px; }
 .op .content-sondages .poll-list-row strong { font-size: 13px; line-height: 1.45; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .op .content-sondages .poll-list-row small { font-size: 12px; }
 .op .content-sondages .poll-editor-card { gap: 15px; }
@@ -189,7 +189,8 @@
 
 /* Settings: separate domains and keep the save action within reach. */
 .op .content-parametres .settings-workspace { display: flex; flex-direction: column; gap: 12px; height: 100%; min-width: 0; min-height: 0; overflow: hidden; }
-.op .content-parametres .settings-sections { display: flex; flex-direction: column; gap: 16px; flex: 1; min-height: 0; overflow-y: auto; padding: 0 3px 2px 0; }
+/* Positionné : les .sr-only des réglages s'y rattachent au lieu d'étirer la racine du document. */
+.op .content-parametres .settings-sections { position: relative; display: flex; flex-direction: column; gap: 16px; flex: 1; min-height: 0; overflow-y: auto; padding: 0 3px 2px 0; }
 .op .content-parametres .settings-section { flex-shrink: 0; padding: 0 20px 6px; overflow: visible; }
 .op .content-parametres .settings-section .sectitle { display: flex; align-items: center; gap: 9px; margin: 0 -20px 0; padding: 16px 20px; background: color-mix(in srgb, var(--bg3) 55%, var(--bg2)); border-bottom: 1px solid var(--line); border-radius: 14px 14px 0 0; }
 .op .content-parametres .settings-section .sectitle > i { color: var(--accent); font-size: 18px; }
@@ -201,8 +202,7 @@
 .op .content-parametres .settings-section .frange { min-width: 220px; }
 .op .content-parametres .version-picker { min-width: 0; }
 .op .content-parametres .version-chip-grid { gap: 7px; max-width: 730px; }
-.op .content-parametres .version-choice { min-width: 51px; height: 32px; border-radius: 7px; font-size: 12px; background: var(--bg); }
-.op .content-parametres .version-choice.on { background: color-mix(in srgb, var(--accent) 10%, var(--bg)); }
+.op .content-parametres .version-choice { min-width: 51px; height: 32px; border-radius: 7px; font-size: 12px; }
 .op .content-parametres .settings-section .setting-state { min-height: 34px; border: 0; background: transparent; padding: 5px 0; }
 .op .content-parametres .settings-section .sel { overflow-wrap: anywhere; min-width: 0; }
 .op .content-parametres .settings-savebar {
@@ -275,7 +275,13 @@
 .op .content-minuteurs .timer-duration-field { display: flex; gap: 8px; align-items: center; }
 .op .content-minuteurs .timer-console-card .timer-duration-select { flex: 0 0 auto; min-width: 104px; }
 .op .content-minuteurs .timer-console-card .timer-duration-input { max-width: 78px; }
-.op .content-minuteurs .timer-console-card .timer-speaker-input { max-width: 220px; font-family: var(--font); }
+/* Durée, intervention et seuil : une même largeur de champ ; l'unité « min » à la taille des petites métadonnées. */
+.op .content-minuteurs .timer-console-card { --timer-field-w: 224px; }
+.op .content-minuteurs .timer-console-card .timer-duration-field { width: min(var(--timer-field-w), 100%); }
+.op .content-minuteurs .timer-console-card .timer-duration-input { flex: 1 1 auto; }
+.op .content-minuteurs .timer-console-card .timer-speaker-input { flex: 0 0 auto; width: min(var(--timer-field-w), 100%); max-width: none; font-family: var(--font); }
+.op .content-minuteurs .timer-console-card .frow > .fselect { flex: 0 0 auto; width: min(var(--timer-field-w), 100%); }
+.op .content-minuteurs .timer-duration-field > .meta { flex: none; font: 12px var(--mono); color: var(--muted); }
 /* Paramètres : retours d'enregistrement/sauvegarde annoncés (role=status), mêmes styles qu'avant. */
 .op .content-parametres .settings-feedback { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
 .op .content-parametres .settings-feedback.success { color: var(--accent2); }

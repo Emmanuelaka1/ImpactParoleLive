@@ -90,3 +90,86 @@ describe('feuilles de style des finitions', () => {
     expect(rule(operator, '.op .top .chip')).toMatch(/font-size: var\(--fs-2xs\)/)
   })
 })
+
+describe('états, thèmes et cascade de la surcouche des menus', () => {
+  const studio = stylesheet('studio.css')
+  const creation = stylesheet('creationMenus.css')
+  const live = stylesheet('liveMenus.css')
+  /** Toutes les déclarations des règles dont le sélecteur (seul) vaut exactement `selector`. */
+  const rules = (css: string, selector: string): string =>
+    [...css.matchAll(new RegExp(`(?:^|\\n)\\s*${escape(selector)} \\{([^}]*)\\}`, 'g'))].map((match) => match[1]).join(';')
+
+  it('dérive la durée d’une prise en cours des jetons du thème (lisible en thème clair)', () => {
+    expect(rule(studio, '.capture-console.recording .big-timer')).toMatch(/color: color-mix\(in srgb, var\(--danger\) 72%, var\(--txt\)\)/)
+    expect(studio).not.toMatch(/#ff8d89/i)
+  })
+
+  it('pose la miniature pasteur sur le fond --slide du thème, comme la vraie fenêtre', () => {
+    expect(rule(studio, '.rprev')).toMatch(/background: var\(--slide\)/)
+    expect(rule(studio, '.rscreen')).toMatch(/background: var\(--slide/)
+    // Les habillages Contraste et Studio Vert ne corrigent plus le fond à la main : ils gardent la bordure.
+    for (const skin of ['Contraste', 'Studio Vert']) {
+      const block = new RegExp(`:root\\[data-theme-skin="${skin}"\\] \\.slidebox,\\n:root\\[data-theme-skin="${skin}"\\] \\.rprev \\{([^}]*)\\}`).exec(studio)?.[1] ?? ''
+      expect(block, skin).toMatch(/border-color:/)
+      expect(block, skin).not.toMatch(/background/)
+    }
+  })
+
+  it('laisse les états sélectionné et survol de la base reprendre la main sur la surcouche', () => {
+    // Le fond de repos vit dans la règle de base ; la surcouche (plus spécifique ou chargée après) n'en pose plus.
+    expect(rule(studio, '.poll-list-row')).toMatch(/background: var\(--bg\)/)
+    expect(rules(live, '.op .content-sondages .poll-list-row')).not.toMatch(/background/)
+    expect(rule(studio, '.tts-voice-card')).toMatch(/background: var\(--bg3\)/)
+    expect(rules(creation, '.content-tts .tts-voice-card')).not.toMatch(/background/)
+    expect(rule(studio, '.tts-models button')).toMatch(/background: var\(--bg3\)/)
+    expect(rules(creation, '.content-tts .tts-models button')).not.toMatch(/background/)
+    expect(rule(studio, '.version-choice')).toMatch(/background: var\(--bg\)/)
+    expect(live).not.toMatch(/\.version-choice(?:\.on)? \{[^}]*background/)
+    // Teinte de sélection et survol dérivés des jetons, visibles en thème clair (plus de blanc translucide).
+    expect(rule(studio, '.poll-list-row:hover')).toMatch(/color-mix\(in srgb, var\(--txt\) \d+%, var\(--bg\)\)/)
+    expect(rule(studio, '.poll-list-row.on')).toMatch(/color-mix\(in srgb, var\(--accent\) 10%, var\(--bg\)\)/)
+    expect(rule(studio, '.poll-list-row.on:hover')).toMatch(/var\(--accent\)/)
+    expect(rule(studio, '.tts-voice-card.on')).toMatch(/background: color-mix\(in srgb, var\(--accent\) 10%, var\(--bg3\)\)/)
+    expect(rule(studio, '.tts-models button.on')).toMatch(/background: color-mix\(in srgb, var\(--accent\) 9%, var\(--bg3\)\)/)
+    expect(rule(studio, '.version-choice.on:hover')).toMatch(/var\(--accent\) 16%/)
+  })
+
+  it('teinte la sortie choisie et le survol d’emphase des couleurs du thème et de l’opérateur', () => {
+    expect(rule(studio, '.popr.on')).toBe(' background: color-mix(in srgb, var(--accent) 13%, transparent); ')
+    expect(rule(studio, '.slidebox.emph .word:hover')).toBe(' background: color-mix(in srgb, var(--emph, #f1c875) 22%, transparent); ')
+  })
+
+  it('ne garde plus de règles mortes pour la miniature pasteur et les livres de la Bible', () => {
+    expect(studio).not.toMatch(/rprev-ref|rprev-idle|\.g-[a-z]/)
+    expect(rule(studio, '.bk')).toBe(' text-align: left; cursor: pointer; transition: var(--t-colors); ')
+    expect(studio).not.toMatch(/\n\.bk:hover|\n\.bk\.on/)
+  })
+
+  it('n’étire plus la racine du document avec les éléments masqués des réglages', () => {
+    expect(rule(studio, '.sr-only')).toMatch(/position: absolute; top: 0; left: 0;/)
+    expect(rule(live, '.op .content-parametres .settings-sections')).toMatch(/position: relative;/)
+  })
+
+  it('empile libellé et puces de Style dans IA Visuels, comme Format et Variantes', () => {
+    expect(rule(creation, '.content-visuels .visual-fields .frow')).toMatch(/flex-direction: column; gap: 6px; border-bottom: 0;/)
+    expect(rule(creation, '.content-visuels .visual-fields .frow > .chips')).toMatch(/margin: 0;/)
+  })
+
+  it('aligne les champs des minuteurs et met l’unité « min » à la taille des métadonnées', () => {
+    expect(rule(live, '.op .content-minuteurs .timer-duration-field > .meta')).toMatch(/font: 12px var\(--mono\); color: var\(--muted\);/)
+    for (const field of ['.timer-duration-field', '.timer-speaker-input', '.frow > .fselect']) {
+      expect(rule(live, `.op .content-minuteurs .timer-console-card ${field}`), field).toMatch(/width: min\(var\(--timer-field-w\), 100%\)/)
+    }
+  })
+
+  it('donne aux pastilles de surlignage une cible de 24 px sans changer la pastille visible ni la barre', () => {
+    expect(rule(studio, '.sw')).toMatch(/position: relative; width: 18px; height: 18px;/)
+    expect(rule(studio, '.sw')).not.toMatch(/margin/)
+    // 14 px intérieurs (18 px moins la bordure de 2 px) + 2 × 5 px = 24 px.
+    expect(rule(studio, '.sw::before')).toBe(" content: ''; position: absolute; inset: -5px; ")
+    // Le pas reste de 23 px (18 px + gap de 5 px) : aucune marge entre pastilles, qui élargirait la rangée
+    // de 10 px et ferait déborder la barre du moniteur (« Écran pasteur » rogné, golden Bible décalé).
+    expect(rule(studio, '.swatches')).toMatch(/gap: 5px;/)
+    expect(studio).not.toMatch(/\.sw\s*\+\s*\.sw|\.sw\s*~\s*\.sw/)
+  })
+})

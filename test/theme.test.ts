@@ -17,7 +17,7 @@ const COLORED_SLIDE = ['Contraste', 'Studio Vert']
 
 describe('resolveTheme', () => {
   it('renvoie les variables du thème demandé', () => {
-    expect(resolveTheme('Aurora')['--accent']).toBe('#8b5cf6')
+    expect(resolveTheme('Aurora')['--accent']).toBe('#a07af8')
     expect(resolveTheme('Daylight')['--bg']).toBe('#f4f6fb')
     expect(resolveTheme('Studio Vert')['--accent']).toBe('#2ed6ad')
     expect(resolveTheme('Contraste')['--danger']).toBe('#ff5b52')
@@ -62,12 +62,12 @@ describe('THEMES', () => {
 describe('jetons de contraste', () => {
   it('chaque thème intégré respecte les contrastes exigés (textes, alertes, encres, projection)', () => {
     for (const [name, vars] of Object.entries(THEMES)) {
-      expect(themeConformanceFailures(name, vars, { skipSlide: COLORED_SLIDE.includes(name) })).toEqual([])
+      expect(themeConformanceFailures(name, vars, { skipSlide: COLORED_SLIDE.includes(name), builtIn: true })).toEqual([])
     }
   })
 
   it('les modèles accordés aux fonds passent aussi les exigences complètes des thèmes générés', () => {
-    for (const name of BACKGROUND_MODELS) expect(themeConformanceFailures(name, THEMES[name], { strict: true })).toEqual([])
+    for (const name of BACKGROUND_MODELS) expect(themeConformanceFailures(name, THEMES[name], { strict: true, builtIn: true })).toEqual([])
   })
 
   it('signale un jeton illisible (garde-fou des exigences elles-mêmes)', () => {
@@ -75,6 +75,23 @@ describe('jetons de contraste', () => {
     expect(themeConformanceFailures('Daylight cassé', broken).join('\n')).toContain('--hint sur --bg')
     expect(themeConformanceFailures('Studio', { ...THEMES.Studio, '--danger-ink': '#e24b4a' }).join('\n')).toContain('--danger-ink')
     expect(themeConformanceFailures('Studio', { ...THEMES.Studio, '--txt': 'white' }, { strict: true }).join('\n')).toContain('#rrggbb')
+  })
+
+  it('exige l’accent lisible en texte sur --bg2 et --bg3 dans les thèmes intégrés (ancien violet d’Aurora)', () => {
+    const failures = themeConformanceFailures('Aurora', { ...THEMES.Aurora, '--accent': '#8b5cf6' }, { builtIn: true }).join('\n')
+    expect(failures).toContain('--accent sur --bg2 : 4.38')
+    expect(failures).toContain('--accent sur --bg3 : 4.05')
+    // Même teinte, plus claire : lisible sur les deux fonds, avec l'encre sombre posée sur l'accent.
+    expect(themeConformanceFailures('Aurora', THEMES.Aurora, { strict: true, builtIn: true })).toEqual([])
+  })
+
+  it('garde lisible la durée d’une prise en cours dans les thèmes intégrés, clairs compris', () => {
+    // Un rouge trop pâle pour un fond clair ne passe pas, même rapproché du texte.
+    const pale = themeConformanceFailures('Daylight', { ...THEMES.Daylight, '--danger': '#ffd0d0' }, { builtIn: true }).join('\n')
+    expect(pale).toContain('durée de captation')
+    for (const name of ['Daylight', 'Brume', 'Lumière']) {
+      expect(themeConformanceFailures(name, THEMES[name], { builtIn: true }).filter((line) => line.includes('captation')), name).toEqual([])
+    }
   })
 })
 
