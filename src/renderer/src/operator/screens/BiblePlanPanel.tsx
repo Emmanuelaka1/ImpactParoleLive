@@ -3,9 +3,10 @@ import type { DerouleItem, MediaItem } from '@shared/types'
 import { api } from '@/lib/api'
 import { setProjectionBackground } from '@/lib/outputBackgrounds'
 import { duplicateDerouleItem, moveDerouleItem, removeDerouleItem, subscribeDeroule, updateDerouleItem } from '@/lib/deroule'
-import { PER_PAGE_OPTIONS, derouleIcon, mediaBackground, perPageLabel, type PerPage } from '@/lib/derouleUi'
+import { derouleIcon, mediaBackground, type PerPage } from '@/lib/derouleUi'
 import { useT } from '@/lib/i18n'
 import { previewDerouleItem, projectDerouleItem, type Stage } from '../stage'
+import { PerPageSelect } from '../PerPageSelect'
 import { isContextMenuKey, useContextMenuA11y } from '../useContextMenuA11y'
 
 type PlanError = '' | 'bible.planLoadError' | 'bible.planSaveError' | 'deroule.backgroundApplyError'
@@ -236,16 +237,7 @@ export default function BiblePlanPanel({
           <button role="menuitem" className="primary" onClick={() => runMenuAction(() => projectItem(menuItem))}><i className="ti ti-device-tv" /> {t('core.project')}</button>
           <div className="ctx-select-row">
             <label htmlFor={`bible-deroule-per-page-${menuItem.id}`}><i className="ti ti-layout-rows" /> {t('core.versesPerPageShort')}</label>
-            <select
-              id={`bible-deroule-per-page-${menuItem.id}`}
-              value={String(perPage)}
-              onChange={(event) => onPerPageChange(event.target.value === 'auto' ? 'auto' : Number(event.target.value))}
-              aria-label={t('core.versesPerPage')}
-            >
-              {PER_PAGE_OPTIONS.map((value) => (
-                <option key={String(value)} value={value}>{perPageLabel(value, t)}</option>
-              ))}
-            </select>
+            <PerPageSelect id={`bible-deroule-per-page-${menuItem.id}`} value={perPage} onChange={onPerPageChange} />
           </div>
           <button role="menuitem" disabled={!menuCanEdit} onClick={() => runMenuAction(() => editItem(menuItem))}><i className="ti ti-highlight" /> {t('core.editEmphasis')}</button>
           <button role="menuitem" onClick={() => runMenuAction(() => setBgPickFor(bgPickFor === menuItem.id ? null : menuItem.id))}><i className="ti ti-photo" /> {t('core.ownBackground')}</button>

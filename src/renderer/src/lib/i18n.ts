@@ -313,8 +313,6 @@ export const DICT: Record<string, { fr: string; en: string }> = {
   'app.nextSection': { fr: "Section suivante", en: "Next section" },
   'app.nextPage': { fr: "Page suivante", en: "Next page" },
   'app.projectedPerPage': { fr: "Versets par page à la projection", en: "Verses per projected page" },
-  'app.perPageAuto': { fr: "Auto", en: "Auto" },
-  'app.perPageCount': { fr: "{count}/page", en: "{count}/page" },
   'app.expandMenu': { fr: "Déplier le menu latéral", en: "Expand sidebar" },
   'app.collapseMenu': { fr: "Réduire le menu latéral", en: "Collapse sidebar" },
   'app.resizeMenuHint': { fr: "Tirer pour redimensionner le menu · double-clic pour réinitialiser", en: "Drag to resize the sidebar · double-click to reset" },

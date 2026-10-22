@@ -18,11 +18,13 @@ import { applyTimerStyle } from '@/lib/timerStyleBus'
 import { applyChurchBrand } from '@/lib/churchBrandBus'
 import { tabListKeyDown } from '@/lib/ariaTabs'
 import { verseLayoutClass, type VerseLayoutSource } from '@/lib/verseLayout'
+import type { PerPage } from '@/lib/derouleUi'
 import type { AppSettingsView, DerouleItem, MediaItem, ProjectionBackground, VerseLine, ProjectionPayload } from '@shared/types'
 import { slideFromPayload, type Slide, type Stage, type SongNavigator } from './stage'
 import BibleScreenComponent from './screens/BibleScreen'
 import { deferredScreen, ScreenBoundary } from './DeferredScreen'
 import OutputSelector from './OutputSelector'
+import { PerPageSelect } from './PerPageSelect'
 import { MonitorChurchBrand, ProjectionMonitorFrame, ReturnPreview, SlideBox, slideContent } from './monitors'
 import { NAV_WIDTH_EXPANDED_MIN, NAV_WIDTH_MAX, navGridColumns, useNavLayout } from './useNavLayout'
 import { useFlash } from './useFlash'
@@ -82,7 +84,6 @@ const EMPH_SWATCHES = [
 const EMPH_COLORS: string[] = EMPH_SWATCHES.map((swatch) => swatch.color)
 /** Onglets du dock des sorties, dans l'ordre de la barre (navigation aux flèches). */
 const MONITOR_TARGETS = ['assembly', 'pastor'] as const
-type PerPage = number | 'auto'
 type VersePager = { verses: VerseLine[]; pages: VerseLine[][]; reference: string; emphasis?: string[]; emphasisColor?: string; idx: number }
 type SongPager = { items: SongPage[]; idx: number; sections: SongNavigator['items'] }
 
@@ -755,10 +756,7 @@ export default function App(): JSX.Element {
       {(paged || hasSongPager) && <span className="pageind">{pagerLabel}</span>}
       <span className="perpage" title={t('app.projectedPerPage')}>
         <i className="ti ti-layout-rows" />
-        <select className="fselect mini" value={String(perPage)} onChange={(e) => changePerPage(e.target.value === 'auto' ? 'auto' : Number(e.target.value))} aria-label={t('core.versesPerPage')}>
-          <option value="auto">{t('app.perPageAuto')}</option>
-          {[1, 2, 3, 4, 5, 6].map((n) => <option key={n} value={n}>{t('app.perPageCount', { count: n })}</option>)}
-        </select>
+        <PerPageSelect className="fselect mini" value={perPage} onChange={changePerPage} />
       </span>
     </div>
   )

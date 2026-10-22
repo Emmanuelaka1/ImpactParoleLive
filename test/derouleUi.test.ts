@@ -7,7 +7,9 @@ describe('derouleUi', () => {
     expect(derouleIcon('verse')).toBe('ti-book')
     expect(derouleIcon('black')).toBe('ti-square-x')
     expect(derouleIcon('text')).toBe('ti-file-text')
+    expect(derouleIcon('passage')).toBe('ti-file-text')
     expect(derouleIcon('constructor')).toBe('ti-file-text')
+    expect(derouleIcon('toString')).toBe('ti-file-text')
   })
 
   it('convertit un média en fond propre avec le voile par défaut', () => {

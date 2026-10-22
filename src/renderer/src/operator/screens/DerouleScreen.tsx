@@ -2,12 +2,12 @@ import { Fragment, useEffect, useRef, useState, type FormEvent } from 'react'
 import type { DerouleDocument, DerouleItem, DerouleLibrary, DerouleTemplateSummary, MediaItem } from '@shared/types'
 import { api } from '@/lib/api'
 import { setProjectionBackground } from '@/lib/outputBackgrounds'
-import { derouleIcon } from '@/lib/deroule'
+import { derouleIcon, mediaBackground, type PerPage } from '@/lib/derouleUi'
 import { useT } from '@/lib/i18n'
 import { previewDerouleItem, projectDerouleItem, type Stage } from '../stage'
+import { PerPageSelect } from '../PerPageSelect'
 
 type DType = DerouleItem['type']
-type PerPage = number | 'auto'
 const ADD: { type: DType; labelKey: string }[] = [
   { type: 'verse', labelKey: 'deroule.newVerse' },
   { type: 'song', labelKey: 'songs.newTitle' },
@@ -17,7 +17,6 @@ const ADD: { type: DType; labelKey: string }[] = [
   { type: 'timer', labelKey: 'deroule.countdown' },
   { type: 'black', labelKey: 'deroule.black' }
 ]
-const PER_PAGE_OPTIONS: PerPage[] = ['auto', 1, 2, 3, 4, 5, 6]
 /** Durée d'affichage du bandeau « Annuler », suspendue tant qu'il a le focus ou le survol. */
 export const UNDO_DELAY_MS = 6000
 
@@ -218,7 +217,7 @@ export default function DerouleScreen({
 
   /** Affecte (ou retire) un fond propre à un élément du déroulé. */
   const setItemBg = async (d: DerouleItem, m: MediaItem | null): Promise<void> => {
-    const background = m ? { src: m.src, mediaType: m.type === 'video' ? ('video' as const) : ('image' as const), scrim: 0.45 } : undefined
+    const background = m ? mediaBackground(m) : undefined
     if (!await commit(items.map((it) => (it.id === d.id ? { ...it, background } : it)))) return
     if (projectedRef.current === d.id && background) {
       try { await setProjectionBackground(background) }
@@ -705,16 +704,7 @@ export default function DerouleScreen({
           <button role="menuitem" className="primary" onClick={() => runContextAction(() => projectItem(menuItem))}><i aria-hidden="true" className="ti ti-device-tv" /> {t('core.project')}</button>
           <div className="ctx-select-row">
             <label htmlFor={`deroule-per-page-${menuItem.id}`}><i aria-hidden="true" className="ti ti-layout-rows" /> {t('core.versesPerPageShort')}</label>
-            <select
-              id={`deroule-per-page-${menuItem.id}`}
-              value={String(perPage)}
-              onChange={(e) => onPerPageChange(e.target.value === 'auto' ? 'auto' : Number(e.target.value))}
-              aria-label={t('core.versesPerPage')}
-            >
-              {PER_PAGE_OPTIONS.map((value) => (
-                <option key={String(value)} value={value}>{value === 'auto' ? t('core.perPageAuto') : t('core.perPage', { count: value })}</option>
-              ))}
-            </select>
+            <PerPageSelect id={`deroule-per-page-${menuItem.id}`} value={perPage} onChange={onPerPageChange} />
           </div>
           <button role="menuitem" disabled={!menuCanEdit} onClick={() => runContextAction(() => editEmphasis(menuItem))}><i aria-hidden="true" className="ti ti-highlight" /> {t('core.editEmphasis')}</button>
           <button role="menuitem" onClick={() => runContextAction(() => setBgPickFor(bgPickFor === menuItem.id ? null : menuItem.id))}><i aria-hidden="true" className="ti ti-photo" /> {t('core.ownBackground')}</button>

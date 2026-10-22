@@ -7,7 +7,7 @@ vi.mock('@/lib/api', () => ({
 }))
 
 import { api } from '@/lib/api'
-import { addToDeroule, derouleErrorKey, derouleIcon, updateDerouleItem } from '@/lib/deroule'
+import { addToDeroule, derouleErrorKey, updateDerouleItem } from '@/lib/deroule'
 
 const document = api.deroule.document as ReturnType<typeof vi.fn>
 const save = api.deroule.save as ReturnType<typeof vi.fn>
@@ -74,16 +74,6 @@ describe('updateDerouleItem', () => {
     save.mockRejectedValueOnce(new Error('Le déroulé courant a changé.'))
     await expect(updateDerouleItem(1, { label: 'B' })).rejects.toThrow('Le déroulé courant a changé.')
     expect(save).toHaveBeenCalledWith([expect.objectContaining({ label: 'B' })], 7)
-  })
-})
-
-describe('derouleIcon', () => {
-  it('donne l’icône des types déclarés et un repli pour les types hérités ou inconnus', () => {
-    expect(derouleIcon('verse')).toBe('ti-book')
-    expect(derouleIcon('black')).toBe('ti-square-x')
-    expect(derouleIcon('text')).toBe('ti-file-text')
-    expect(derouleIcon('passage')).toBe('ti-file-text')
-    expect(derouleIcon('toString')).toBe('ti-file-text')
   })
 })
 
