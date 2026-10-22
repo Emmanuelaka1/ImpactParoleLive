@@ -36,6 +36,7 @@ import BibleScreen, { RECENT_REFERENCE_DELAY_MS } from '@/operator/screens/Bible
 import { readRecentReferences, writeRecentReferences } from '@/lib/bibleRecent'
 import { addToDeroule } from '@/lib/deroule'
 import type { Stage } from '@/operator/stage'
+import { activeStatuses, getActiveStatus } from './liveRegion'
 
 const versions = [
   { id: 2, code: 'DRB', name: 'Darby', language: 'fr' },
@@ -725,15 +726,15 @@ describe('BibleScreen — panneau Déroulé', () => {
     fireEvent.click(add)
     await settle()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-    expect(screen.getByRole('status')).toHaveTextContent('Ajouté au déroulé : Jean 3:16 (LSG)')
+    expect(getActiveStatus()).toHaveTextContent('Ajouté au déroulé : Jean 3:16 (LSG)')
     act(() => vi.advanceTimersByTime(1000))
     fireEvent.click(add)
     await settle()
     act(() => vi.advanceTimersByTime(1000))
     // La minuterie du premier succès ne coupe pas le second message.
-    expect(screen.getByRole('status')).toHaveTextContent('Ajouté au déroulé')
+    expect(getActiveStatus()).toHaveTextContent('Ajouté au déroulé')
     act(() => vi.advanceTimersByTime(800))
-    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    expect(activeStatuses()).toEqual([])
   })
 
   it('signale un fond propre enregistré mais non appliqué à la projection', async () => {

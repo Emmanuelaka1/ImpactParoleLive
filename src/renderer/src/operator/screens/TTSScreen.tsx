@@ -11,6 +11,7 @@ import VoicePicker from './tts/VoicePicker'
 import { canGenerateSpeech, hasBracketDirections, supportsAudioTags } from './tts/helpers'
 import { useTextEnhancer } from './tts/useTextEnhancer'
 import { useTtsEngine } from './tts/useTtsEngine'
+import { LiveStatus } from '../LiveStatus'
 
 /**
  * Synthèse vocale : moteur local (clonage d'un aperçu importé, avec droits confirmés)
@@ -88,7 +89,7 @@ export default function TTSScreen(): JSX.Element {
           onRefreshEngine={() => void engine.refreshEngine()}
         />
         {error && <div className="flashline danger" role="alert"><i aria-hidden="true" className="ti ti-alert-triangle" /> {error}</div>}
-        {notice && <div className="flashline success" role="status"><i aria-hidden="true" className="ti ti-check" /> {notice}</div>}
+        <LiveStatus className="flashline success">{notice && <><i aria-hidden="true" className="ti ti-check" /> {notice}</>}</LiveStatus>
 
         <TextEnhancer
           enhancer={enhancer}

@@ -1,4 +1,5 @@
 import { useT } from '@/lib/i18n'
+import { LiveStatus } from '../../LiveStatus'
 
 /**
  * Messages du studio (clés de traduction) : erreur annoncée, avec son détail technique
@@ -27,7 +28,7 @@ export default function StudioMessages({
           {errorDetails && <details><summary>{t('visual.errorDetails')}</summary><p>{errorDetails}</p></details>}
         </div>
       )}
-      {notice && <div className="flashline success" role="status"><i aria-hidden="true" className="ti ti-check" /> {t(notice)}</div>}
+      <LiveStatus className="flashline success">{notice && <><i aria-hidden="true" className="ti ti-check" /> {t(notice)}</>}</LiveStatus>
     </>
   )
 }

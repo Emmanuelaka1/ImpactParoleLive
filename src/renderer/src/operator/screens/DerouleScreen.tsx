@@ -6,6 +6,7 @@ import { derouleIcon, mediaBackground, type PerPage } from '@/lib/derouleUi'
 import { useT } from '@/lib/i18n'
 import { previewDerouleItem, projectDerouleItem, type Stage } from '../stage'
 import { PerPageSelect } from '../PerPageSelect'
+import { LiveStatus } from '../LiveStatus'
 
 type DType = DerouleItem['type']
 const ADD: { type: DType; labelKey: string }[] = [
@@ -568,13 +569,13 @@ export default function DerouleScreen({
           <i aria-hidden="true" className="ti ti-template" /> {t('deroule.templates')} <span className="deroule-template-count">{library?.templates.length ?? 0}</span>
         </button>
       </div>
-      {loading && <div className="hintline" role="status">{t('deroule.loading')}</div>}
-      {saving && <div className="hintline" role="status">{t('deroule.saving')}</div>}
+      <LiveStatus className="hintline">{loading && t('deroule.loading')}</LiveStatus>
+      <LiveStatus className="hintline">{saving && t('deroule.saving')}</LiveStatus>
       {loadError && <div className="hintline danger" role="alert">{t('deroule.loadError')} <button className="btn" onClick={() => setReload((value) => value + 1)}>{t('deroule.retry')}</button></div>}
       {saveError && <div className="hintline danger" role="alert">{t('deroule.saveError')}</div>}
       {operationError && <div className="hintline danger" role="alert">{t(operationError)} {needsReload && <button className="btn" onClick={() => setReload((value) => value + 1)}>{t('deroule.reload')}</button>}</div>}
       {backgroundApplyError && <div className="hintline danger" role="alert">{t('deroule.backgroundApplyError')}</div>}
-      {notice && !loading && !saving && <div className="flashline" role="status"><i aria-hidden="true" className="ti ti-check" /> {notice}</div>}
+      <LiveStatus className="flashline">{notice && !loading && !saving && <><i aria-hidden="true" className="ti ti-check" /> {notice}</>}</LiveStatus>
       {/* Région d'annonce montée en permanence et masquée visuellement : un texte inséré dans une
           région déjà présente est annoncé de façon fiable. Elle ne dépend que de l'armement de
           l'annulation, pas des enregistrements qui masquent temporairement le bandeau ci-dessous. */}

@@ -21,6 +21,7 @@ vi.mock('@/lib/api', () => ({
 import ParametresScreen from '@/operator/screens/ParametresScreen'
 import { DEFAULT_TIMER_STYLE } from '@shared/timerStyle'
 import { DEFAULT_MONTH_THEME } from '@shared/churchBrand'
+import { findActiveStatus, recordAnnouncements } from './liveRegion'
 
 const settings: AppSettingsView = {
   appLanguage: 'fr', bibleLanguage: 'fr', defaultVersion: 'LSG', theme: 'Studio',
@@ -126,6 +127,26 @@ describe('ParametresScreen', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Archive invalide')
   })
 
+  it('annonce « Enregistré » dans une région déjà montée, sans la recréer', async () => {
+    render(<ParametresScreen />)
+    const save = await screen.findByRole('button', { name: 'Enregistrer les paramètres' })
+    const savebar = save.closest('.settings-savebar') as HTMLElement
+    // Régions présentes et vides avant tout enregistrement : leur contenu seul sera annoncé.
+    const [savedRegion, messageRegion] = within(savebar).getAllByRole('status')
+    expect(savedRegion).toBeEmptyDOMElement()
+    expect(messageRegion).toBeEmptyDOMElement()
+    const { announcements, stop } = recordAnnouncements(savedRegion)
+    try {
+      fireEvent.change(screen.getByRole('combobox', { name: "Langue de l'application" }), { target: { value: 'en' } })
+      fireEvent.click(save)
+      await waitFor(() => expect(announcements).toEqual(['Enregistré']))
+      expect(within(savebar).getAllByRole('status')[0]).toBe(savedRegion)
+      expect(savedRegion).toHaveClass('settings-feedback', 'success')
+    } finally {
+      stop()
+    }
+  })
+
   it('n’enregistre que les champs modifiés sans réécrire le thème ni les écrans choisis depuis le bandeau', async () => {
     const onSaved = vi.fn()
     // Pendant que l'écran est ouvert, le bandeau a enregistré un autre thème et un retour pasteur.
@@ -134,7 +155,7 @@ describe('ParametresScreen', () => {
     const save = await screen.findByRole('button', { name: 'Enregistrer les paramètres' })
     fireEvent.change(screen.getByRole('combobox', { name: "Langue de l'application" }), { target: { value: 'en' } })
     fireEvent.click(save)
-    expect(await screen.findByRole('status')).toHaveTextContent('Enregistré')
+    expect(await findActiveStatus()).toHaveTextContent('Enregistré')
     expect(mocks.save).toHaveBeenCalledWith({ appLanguage: 'en' })
     expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ appLanguage: 'en', theme: 'Daylight', returnScreen: '3' }))
     expect(mocks.setProjection).not.toHaveBeenCalled()
@@ -261,7 +282,7 @@ describe('ParametresScreen', () => {
       fireEvent.change(screen.getByRole('combobox', { name: 'Écran de retour pasteur' }), { target: { value: '3' } })
       onReturnScreenChange.mockClear()
       fireEvent.click(save)
-      expect(await screen.findByRole('status')).toHaveTextContent('Enregistré')
+      expect(await findActiveStatus()).toHaveTextContent('Enregistré')
       expect(mocks.save).toHaveBeenCalledWith({ returnScreen: '3' })
       expect(onReturnScreenChange).toHaveBeenCalledTimes(1)
       expect(onReturnScreenChange).toHaveBeenCalledWith(3)
@@ -275,7 +296,7 @@ describe('ParametresScreen', () => {
       fireEvent.change(screen.getByRole('combobox', { name: 'Fenêtre de projection' }), { target: { value: '3' } })
       onReturnScreenChange.mockClear()
       fireEvent.click(save)
-      expect(await screen.findByRole('status')).toHaveTextContent('Enregistré')
+      expect(await findActiveStatus()).toHaveTextContent('Enregistré')
       expect(mocks.save).toHaveBeenCalledWith({ projectionScreen: '3', returnScreen: null })
       expect(onReturnScreenChange).toHaveBeenCalledTimes(1)
       expect(onReturnScreenChange).toHaveBeenCalledWith(null)
@@ -289,7 +310,7 @@ describe('ParametresScreen', () => {
       const save = await screen.findByRole('button', { name: 'Enregistrer les paramètres' })
       fireEvent.change(screen.getByRole('combobox', { name: "Langue de l'application" }), { target: { value: 'en' } })
       fireEvent.click(save)
-      expect(await screen.findByRole('status')).toHaveTextContent('Enregistré')
+      expect(await findActiveStatus()).toHaveTextContent('Enregistré')
       expect(mocks.save).toHaveBeenCalledWith({ appLanguage: 'en' })
       expect(onReturnScreenChange).not.toHaveBeenCalled()
     })
@@ -306,7 +327,7 @@ describe('ParametresScreen', () => {
       const save = await screen.findByRole('button', { name: 'Enregistrer les paramètres' })
       fireEvent.change(screen.getByRole('combobox', { name: "Langue de l'application" }), { target: { value: 'en' } })
       fireEvent.click(save)
-      expect(await screen.findByRole('status')).toHaveTextContent('Enregistré')
+      expect(await findActiveStatus()).toHaveTextContent('Enregistré')
       expect(mocks.get).toHaveBeenCalledTimes(2)
       expect(mocks.save).toHaveBeenCalledTimes(1)
       expect(mocks.save.mock.calls[0][0]).toEqual({ appLanguage: 'en' })
@@ -318,7 +339,7 @@ describe('ParametresScreen', () => {
       render(<ParametresScreen />)
       const save = await screen.findByRole('button', { name: 'Enregistrer les paramètres' })
       fireEvent.click(save)
-      expect(await screen.findByRole('status')).toHaveTextContent('Enregistré')
+      expect(await findActiveStatus()).toHaveTextContent('Enregistré')
       expect(mocks.get).toHaveBeenCalledTimes(1)
       expect(mocks.save).toHaveBeenCalledWith({})
       expect(mocks.setProjection).not.toHaveBeenCalled()

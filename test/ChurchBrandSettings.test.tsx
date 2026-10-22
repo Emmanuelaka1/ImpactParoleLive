@@ -17,7 +17,7 @@ import { CHURCH_BRAND_COMMIT_DELAY, ChurchBrandSettings } from '@/operator/setti
 import { getChurchBrand, publishChurchBrand } from '@/lib/churchBrandBus'
 import { publishReferenceStyle } from '@/lib/referenceStyleBus'
 import { DEFAULT_REFERENCE_STYLE } from '@shared/referenceStyle'
-import { recordAnnouncements, spokenText } from './liveRegion'
+import { getActiveStatus, recordAnnouncements, spokenText } from './liveRegion'
 
 const media: MediaItem[] = [
   { id: 2, type: 'video', title: 'Boucle louange', category: 'Fonds', color: '#000', src: 'media://m/2' },
@@ -130,7 +130,7 @@ describe('Paramètres › Identité de l’église', () => {
 
   it('signale un logo introuvable, sans erreur, et garde « Aucun logo » accessible au clavier', () => {
     render(<ChurchBrandSettings initial={{ ...grace, logoMediaId: 8 }} media={media} />)
-    expect(screen.getByRole('status')).toHaveTextContent('Le logo choisi est introuvable')
+    expect(getActiveStatus()).toHaveTextContent('Le logo choisi est introuvable')
     // Rien n'est coché (le logo enregistré n'est pas proposé) ; « Aucun logo » garde l'arrêt de tabulation.
     const tiles = within(logos()).getAllByRole('radio')
     expect(tiles.filter((tile) => tile.getAttribute('aria-checked') === 'true')).toHaveLength(0)
@@ -334,7 +334,7 @@ describe('Paramètres › Identité de l’église › Thème du mois', () => {
 
   it('signale une image de thème introuvable, et retire le thème sans toucher à l’identité, et inversement', async () => {
     render(<ChurchBrandSettings initial={{ ...withTheme, monthTheme: { ...withTheme.monthTheme, mediaId: 40, size: 'large' } }} media={library} />)
-    expect(screen.getByRole('status')).toHaveTextContent('L’image du thème est introuvable')
+    expect(getActiveStatus()).toHaveTextContent('L’image du thème est introuvable')
     expect(within(themes()).getAllByRole('radio').filter((tile) => tile.getAttribute('aria-checked') === 'true')).toHaveLength(0)
     expect(within(themes()).getByRole('radio', { name: 'Aucune image' }).tabIndex).toBe(0)
     expect(previewTheme()).toBeNull()

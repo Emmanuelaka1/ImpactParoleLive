@@ -247,7 +247,8 @@ for (const compact of [false, true]) {
     await expect(page.locator('.monitor-assembly .monitor-preview')).toHaveClass(/has-signal/)
     await header.getByRole('button', { name: 'Ajouter au déroulé', exact: true }).click()
     await expect(header.getByRole('status')).toContainText('1 Samuel 1:2')
-    await expect(header.getByRole('status')).toHaveCount(0)
+    // La région live reste montée : seul son message s'efface.
+    await expect(header.getByRole('status')).toBeEmpty()
     await header.getByRole('button', { name: 'Projeter', exact: true }).click()
     await expect(page.locator('.nav-status')).toContainText('1 Samuel 1:2')
     await expect(page.locator('.monitor-assembly .monitor-live')).toHaveClass(/has-signal/)

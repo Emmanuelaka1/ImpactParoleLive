@@ -3,6 +3,7 @@ import type { CountdownPreset } from '@shared/types'
 import { api } from '@/lib/api'
 import { useT } from '@/lib/i18n'
 import { useTimer, type TimerType } from '@/lib/timer'
+import { LiveStatus } from '../LiveStatus'
 
 const TYPES: { id: TimerType; icon: string }[] = [
   { id: 'clock', icon: 'ti-clock' },
@@ -256,7 +257,7 @@ export default function MinuteursScreen(): JSX.Element {
         )}
 
         {presetError && <div className="hintline danger" role="alert"><i aria-hidden="true" className="ti ti-alert-triangle" /> {presetError}</div>}
-        {presetNotice && !presetError && <div className="flashline" role="status"><i aria-hidden="true" className="ti ti-check" /> {presetNotice}</div>}
+        <LiveStatus className="flashline">{presetNotice && !presetError && <><i aria-hidden="true" className="ti ti-check" /> {presetNotice}</>}</LiveStatus>
 
         {presetsLoading ? (
           <div className="timer-library-state"><i aria-hidden="true" className="ti ti-loader-2 spin" /> {tr('timer.loadingPresets')}</div>

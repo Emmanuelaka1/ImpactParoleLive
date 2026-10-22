@@ -25,6 +25,7 @@ vi.mock('@/lib/themeBuilder', async (importOriginal) => ({
 
 import { getCustomThemes, setCustomThemes, THEMES, themeOverrides } from '@/lib/theme'
 import ParametresScreen from '@/operator/screens/ParametresScreen'
+import { getActiveStatus } from './liveRegion'
 
 const baseSettings: AppSettingsView = {
   appLanguage: 'fr', bibleLanguage: 'fr', defaultVersion: 'LSG', theme: 'Studio',
@@ -337,7 +338,7 @@ describe('Paramètres › Thèmes : éditeur', () => {
     expect(within(audit).getByText('Tous les textes sont lisibles (WCAG AA).')).toBeInTheDocument()
     // Le bouton a disparu avec les écarts : le focus clavier passe au titre du bilan, pas au document.
     expect(within(audit).getByRole('heading', { name: 'Contrastes' })).toHaveFocus()
-    expect(screen.getByRole('status')).toHaveTextContent('Contrastes corrigés')
+    expect(getActiveStatus()).toHaveTextContent('Contrastes corrigés')
     expect(screen.getByRole('textbox', { name: 'Texte secondaire — code hexadécimal' })).not.toHaveValue('#3a4a50')
   })
 
@@ -472,7 +473,7 @@ describe('Paramètres › Thèmes : éditeur', () => {
     expect(save).toHaveAttribute('aria-disabled', 'true')
     expect(save).toBeEnabled()
     expect(save).toHaveFocus()
-    expect(screen.getByRole('status')).toHaveTextContent('Enregistrement du thème…')
+    expect(getActiveStatus()).toHaveTextContent('Enregistrement du thème…')
     // Pendant l'enregistrement, un nouveau clic et le retour à la galerie sont sans effet.
     fireEvent.click(save)
     fireEvent.click(screen.getByRole('button', { name: 'Retour aux thèmes' }))
@@ -549,7 +550,7 @@ describe('Paramètres › Thèmes : courses', () => {
     mocks.themeFromBackground.mockImplementationOnce(() => new Promise((done) => { finish = done }))
     renderScreen()
     fireEvent.click(await screen.findByRole('button', { name: 'Créer depuis mon fond le plus utilisé' }))
-    expect(screen.getByRole('status')).toHaveTextContent('Analyse des couleurs du fond…')
+    expect(getActiveStatus()).toHaveTextContent('Analyse des couleurs du fond…')
     // Pendant l'analyse, l'opérateur duplique un modèle et commence à le modifier.
     fireEvent.click(screen.getByRole('button', { name: 'Dupliquer Océan' }))
     const name = await screen.findByRole('textbox', { name: 'Nom' })

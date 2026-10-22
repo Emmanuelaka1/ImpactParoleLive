@@ -4,6 +4,7 @@ import { findChurchLogo, isChurchLogoCandidate } from '@shared/churchBrand'
 import { api } from '@/lib/api'
 import { useT } from '@/lib/i18n'
 import { RadioChoices } from './RadioChoices'
+import { LiveStatus } from '../LiveStatus'
 
 /** Choix « Aucune image » parmi les vignettes (les autres choix : `media-<id>`). */
 const NO_IMAGE = 'none'
@@ -103,15 +104,15 @@ export function BrandImagePicker({
         }}
       />
       {!candidates.length && <p className="brandset-note">{emptyNote}</p>}
-      {missing && <p className="brandset-note brandset-warn" role="status"><i className="ti ti-alert-triangle" aria-hidden="true" /> {missingNote}</p>}
+      <LiveStatus as="p" className="brandset-note brandset-warn">{missing && <><i className="ti ti-alert-triangle" aria-hidden="true" /> {missingNote}</>}</LiveStatus>
       <div className="brandset-import">
         <button type="button" className="btn" disabled={importState.busy} onClick={() => { void importImage() }}>
           <i className="ti ti-upload" aria-hidden="true" /> {importState.busy ? t('brand.importing') : importLabel}
         </button>
-        {importState.message && (
-          <span className={`brandset-import-message${importState.tone === 'danger' ? ' brandset-warn' : ''}`} role={importState.tone === 'danger' ? 'alert' : 'status'}>
-            {importState.message}
-          </span>
+        {/* Succès : région toujours montée. Erreur : role=alert, annoncé dès son insertion. */}
+        <LiveStatus as="span" className="brandset-import-message">{importState.tone !== 'danger' && importState.message}</LiveStatus>
+        {importState.message && importState.tone === 'danger' && (
+          <span className="brandset-import-message brandset-warn" role="alert">{importState.message}</span>
         )}
       </div>
     </div>

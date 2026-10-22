@@ -15,6 +15,7 @@ import TemplatePicker from './images/TemplatePicker'
 import VisualActions from './images/VisualActions'
 import VisualHistory from './images/VisualHistory'
 import { errorDetail, PROMPT_TEMPLATES, RATIOS, styleKey, type PromptDraft } from './images/helpers'
+import { LiveStatus } from '../LiveStatus'
 import './imageStudio.css'
 
 type Operation = 'generate' | 'import' | 'save' | 'archive'
@@ -332,7 +333,7 @@ export default function IAImagesScreen({ stage }: { stage: Stage }): JSX.Element
             {selected.missing
               ? <div className="empty">{t('visual.missingHint')}</div>
               : <img src={editing && composed ? composed : selected.src} alt={selected.prompt} />}
-            {composing && <span className="visual-preview-status" role="status">{t('visual.composing')}</span>}
+            <LiveStatus as="span" className="visual-preview-status">{composing && t('visual.composing')}</LiveStatus>
           </div>
           <p className="pcap visual-caption">{selected.prompt}</p>
           {!editing && (

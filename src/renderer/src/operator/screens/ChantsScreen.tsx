@@ -8,6 +8,7 @@ import { sameSongContent, updateSongDraftSession, useSongDraftSession } from '@/
 import { paginateSongItem } from '@/lib/songPagination'
 import type { Stage, SongNavigator } from '../stage'
 import { errorDetail } from './images/helpers'
+import { LiveStatus, useSettled } from '../LiveStatus'
 
 const clone = (s: SongDetail): SongDetail => ({ ...s, sections: s.sections.map((x) => ({ ...x })) })
 const withOrders = (sections: SongSection[]): SongSection[] => sections.map((section, i) => ({ ...section, order: i + 1 }))
@@ -391,6 +392,9 @@ export default function ChantsScreen({ stage }: { stage: Stage }): JSX.Element {
     collectionsRef.current?.querySelector<HTMLButtonElement>(`[data-row="${refocusRow}"]`)?.focus()
     setRefocusRow(null)
   }, [refocusRow, busy])
+  const songCount = t(query.trim() ? (songs.length > 1 ? 'songs.matches' : 'songs.match') : (songs.length > 1 ? 'songs.countMany' : 'songs.countOne'), { count: songs.length })
+  // Le compteur suit la frappe : il n'est annoncé qu'une fois la recherche stable.
+  const settledSongCount = useSettled(songCount)
 
   return (
     <div className="grid2 songs-screen">
@@ -415,13 +419,14 @@ export default function ChantsScreen({ stage }: { stage: Stage }): JSX.Element {
               <button className="btn" disabled={busy || loadingSong} onClick={() => void importFile()}><i className="ti ti-file-import" /> {t('songs.importOL')}</button>
               <button className="btn primary" disabled={busy || loadingSong} onClick={() => void create()}><i className="ti ti-plus" /> {t('songs.newSong')}</button>
             </div>
+            <LiveStatus className="sr-only">{!loading && !listError && songs.length > 0 && settledSongCount}</LiveStatus>
             <div className="song-library-list" aria-busy={loading}>
               {loading ? <div className="empty" role="status">{t('songs.loading')}</div> : listError ? (
                 <div className="empty"><p role="alert">{listError}</p><button className="btn" onClick={() => void refresh()}>{t('core.retry')}</button></div>
               ) : songs.length === 0 ? (
                 <div className="empty">{query.trim() ? t('songs.noMatches', { query: query.trim() }) : t('songs.emptyLibrary')}</div>
               ) : <>
-                <div className="hintline" role="status">{t(query.trim() ? (songs.length > 1 ? 'songs.matches' : 'songs.match') : (songs.length > 1 ? 'songs.countMany' : 'songs.countOne'), { count: songs.length })}</div>
+                <div className="hintline">{songCount}</div>
                 {songs.map((s) => (
                   <button key={s.id} className={`row clk${song?.id === s.id ? ' on' : ''}`} aria-label={s.title} aria-pressed={song?.id === s.id} disabled={busy} onClick={() => void select(s.id)}>
                     <i aria-hidden="true" className="ti ti-music" /> <span className="song-row-title">{s.title}</span> <span className="meta">{s.language?.toUpperCase()}</span>
@@ -495,7 +500,7 @@ export default function ChantsScreen({ stage }: { stage: Stage }): JSX.Element {
         {saveIssue && <div className="flashline danger" role="alert"><i className="ti ti-alert-triangle" /> {t(saveIssue === 'conflict' ? 'songs.draftConflict' : 'songs.saveError')}
           {saveIssue === 'conflict' && <button className="btn" disabled={busy || !draft?.title.trim()} onClick={() => void saveEdit(true)}>{t('songs.saveCopy')}</button>}
         </div>}
-        {flash && <div className="flashline" role="status"><i className="ti ti-check" /> {flash}</div>}
+        <LiveStatus className="flashline">{flash && <><i className="ti ti-check" /> {flash}</>}</LiveStatus>
         {loadingSong ? <div className="empty" role="status">{t('songs.songLoading')}</div> : !song ? (
           <div className="empty">{t('songs.empty')}</div>
         ) : draft ? (

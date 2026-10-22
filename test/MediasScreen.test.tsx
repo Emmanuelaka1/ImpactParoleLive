@@ -44,6 +44,36 @@ beforeEach(() => {
   vi.mocked(api.media.generatePoster).mockResolvedValue({ ...VIDEO, poster: 'media://poster/1', posterStatus: 'ready' })
 })
 
+describe('MediasScreen — régions live', () => {
+  it('affiche le compteur à chaque frappe mais ne l’annonce qu’une fois la recherche stable', async () => {
+    const IMAGE: MediaItem = { id: 2, type: 'image', title: 'Aube', category: 'Fonds', color: '#000', src: 'media://m/2' }
+    mediaList.mockResolvedValue([VIDEO, IMAGE])
+    render(<MediasScreen stage={fakeStage()} />)
+    await screen.findByText('2 / 2 médias')
+    // Le compteur visible n'est pas une région live : seule sa copie retenue l'est.
+    expect(screen.getByText('2 / 2 médias')).not.toHaveAttribute('role')
+    // Annoncé une fois stable après le chargement (copie hors écran du compteur).
+    const counter = await waitFor(() => {
+      const region = screen.getAllByRole('status').find((el) => el.textContent === '2 / 2 médias')
+      expect(region).toBeDefined()
+      return region as HTMLElement
+    })
+    expect(counter).toHaveClass('sr-only')
+
+    vi.useFakeTimers()
+    try {
+      fireEvent.change(screen.getByRole('searchbox', { name: 'Rechercher un titre ou un tag…' }), { target: { value: 'a' } })
+      fireEvent.change(screen.getByRole('searchbox', { name: 'Rechercher un titre ou un tag…' }), { target: { value: 'au' } })
+      expect(screen.getByText('1 / 2 médias')).toBeInTheDocument()
+      expect(counter).toHaveTextContent('2 / 2 médias')
+      act(() => { vi.advanceTimersByTime(600) })
+      expect(counter).toHaveTextContent('1 / 2 médias')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
 describe('MediasScreen — vignettes vidéo', () => {
   it('rattrape une ancienne vidéo avec une image persistante sans monter de lecteur dans la grille', async () => {
     const { container } = render(<MediasScreen stage={fakeStage()} />)

@@ -10,6 +10,7 @@ import {
 import { defaultBackgroundId, defaultBackgroundScrim } from '@/lib/backgrounds'
 import ThemeEditor from './ThemeEditor'
 import { ThemeSwatch } from './ThemePreviews'
+import { LiveStatus } from '../../LiveStatus'
 import './themes.css'
 
 interface GalleryEntry { ref: string; name: string; vars: ThemeVars; custom?: CustomTheme }
@@ -214,10 +215,12 @@ export default function ThemeSection({ settings, activeTheme, backgrounds, onApp
 
   return (
     <div className="theme-settings" ref={sectionRef}>
-      {notice && (
-        <p className={`theme-notice${notice.kind === 'alert' ? ' danger' : ''}`} role={notice.kind}>
-          <i className={`ti ${notice.kind === 'alert' ? 'ti-alert-triangle' : 'ti-check'}`} aria-hidden="true" /> {notice.text}
-        </p>
+      {/* Succès : région toujours montée. Erreur : role=alert, annoncé dès son insertion. */}
+      <LiveStatus as="p" className="theme-notice">
+        {notice?.kind === 'status' && <><i className="ti ti-check" aria-hidden="true" /> {notice.text}</>}
+      </LiveStatus>
+      {notice?.kind === 'alert' && (
+        <p className="theme-notice danger" role="alert"><i className="ti ti-alert-triangle" aria-hidden="true" /> {notice.text}</p>
       )}
       {editor ? (
         <ThemeEditor
@@ -286,7 +289,7 @@ export default function ThemeSection({ settings, activeTheme, backgrounds, onApp
                 )}
               </div>
             </div>
-            {generating && <p className="theme-notice" role="status"><i className="ti ti-loader-2" aria-hidden="true" /> {t('themes.generating')}</p>}
+            <LiveStatus as="p" className="theme-notice">{generating && <><i className="ti ti-loader-2" aria-hidden="true" /> {t('themes.generating')}</>}</LiveStatus>
             {pickerOpen && (
               <div className="theme-bg-picker" id={`${ids}-picker`} role="group" aria-labelledby={`${ids}-picker-title`}>
                 <div className="theme-bg-picker-head">

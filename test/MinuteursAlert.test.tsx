@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, fireEvent, act, screen } from '@testing-library/react'
+import { render, fireEvent, act } from '@testing-library/react'
 
 const { setTimer, listTimers } = vi.hoisted(() => ({ setTimer: vi.fn(), listTimers: vi.fn() }))
 vi.mock('@/lib/api', () => ({
@@ -19,12 +19,14 @@ beforeEach(() => {
 })
 
 const renderScreen = (): ReturnType<typeof render> => render(<TimerProvider><MinuteursScreen /></TimerProvider>)
+/** Badge d'alerte du minuteur : région live propre, distincte des notices de l'écran. */
+const timerAlert = (): HTMLElement => document.querySelector<HTMLElement>('.timer-alert[role="status"]')!
 
 describe('MinuteursScreen — alerte du grand minuteur', () => {
   it('ne signale rien au-dessus du seuil', () => {
     const { container } = renderScreen()
     expect(container.querySelector('.big-timer')?.className).toBe('big-timer')
-    expect(screen.getByRole('status').textContent).toBe('')
+    expect(timerAlert().textContent).toBe('')
   })
 
   it('porte le seuil atteint par une classe et un libellé, pas seulement par la couleur', () => {
@@ -35,7 +37,7 @@ describe('MinuteursScreen — alerte du grand minuteur', () => {
     // Le style inline n'est plus utilisé : la couleur suit le thème via la feuille.
     expect(timer.getAttribute('style')).toBeNull()
     expect(timer.textContent).toBe('01:00')
-    expect(screen.getByRole('status').textContent).toContain('Seuil atteint')
+    expect(timerAlert().textContent).toContain('Seuil atteint')
   })
 
   it('annonce le dépassement une fois le temps écoulé', () => {
@@ -48,7 +50,7 @@ describe('MinuteursScreen — alerte du grand minuteur', () => {
       const timer = container.querySelector('.big-timer') as HTMLElement
       expect(timer.classList.contains('over')).toBe(true)
       expect(timer.textContent).toBe('-00:05')
-      expect(screen.getByRole('status').textContent).toContain('Temps dépassé')
+      expect(timerAlert().textContent).toContain('Temps dépassé')
     } finally {
       vi.useRealTimers()
     }

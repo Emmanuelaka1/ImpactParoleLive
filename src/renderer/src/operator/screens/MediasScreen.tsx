@@ -6,6 +6,7 @@ import { parseTags, formatTags } from '@/lib/tags'
 import { useT } from '@/lib/i18n'
 import type { Stage, Slide } from '../stage'
 import EmptyState from '../EmptyState'
+import { LiveStatus, useSettled } from '../LiveStatus'
 
 const CATEGORIES = ['Tous', 'Fonds', 'Annonces', 'Événements', 'Prédication', 'Logos', 'Vidéos']
 const RIGHTS = ['Domaine public', 'Libre de droits', 'Sous licence', 'Usage interne', 'Achat / abonnement', 'Inconnu']
@@ -193,6 +194,9 @@ export default function MediasScreen({ stage, live, playing, onPlayingChange, re
       return terms.every((term) => text.includes(term))
     })
   }, [items, category, query])
+  const mediaCount = `${visibleItems.length} / ${items.length} ${t('media.count')}`
+  // Le compteur suit la frappe : il n'est annoncé qu'une fois la recherche stable.
+  const settledMediaCount = useSettled(mediaCount)
   const requestPoster = useCallback(async (media: MediaItem, retry = false): Promise<void> => {
     if (posterPending.current || !media.src) return
     posterPending.current = true
@@ -315,8 +319,9 @@ export default function MediasScreen({ stage, live, playing, onPlayingChange, re
         </div>
         {error && <div className="flashline danger" role="alert"><i aria-hidden="true" className="ti ti-alert-triangle" /> {t(error)}</div>}
         {loadError && <div className="flashline danger" role="alert"><i aria-hidden="true" className="ti ti-alert-triangle" /> {t('media.loadError')} <button className="btn" onClick={() => void reload()}>{t('media.retry')}</button></div>}
-        {loading && <div className="hintline" role="status">{t('media.loading')}</div>}
-        {!loading && !loadError && <div className="hintline" role="status">{visibleItems.length} / {items.length} {t('media.count')}</div>}
+        <LiveStatus className="hintline">{loading && t('media.loading')}</LiveStatus>
+        {!loading && !loadError && <div className="hintline">{mediaCount}</div>}
+        <LiveStatus className="sr-only">{!loading && !loadError && settledMediaCount}</LiveStatus>
         {!loading && !loadError && visibleItems.length === 0 ? (
           <div className="empty">
             {query.trim() || category !== 'Tous' ? <>{t('media.noResults')} <button className="btn" onClick={() => { setQuery(''); setCategory('Tous') }}>{t('media.resetFilters')}</button></> : t('media.emptyLibrary')}
@@ -380,7 +385,7 @@ export default function MediasScreen({ stage, live, playing, onPlayingChange, re
             </div>
             {sel.type === 'video' && (
               <>
-                {posterBusyId === sel.id && <div className="hintline" role="status">{t('media.posterGenerating')}</div>}
+                <LiveStatus className="hintline">{posterBusyId === sel.id && t('media.posterGenerating')}</LiveStatus>
                 {sel.posterStatus === 'unavailable' && sel.src && posterBusyId !== sel.id && (
                   <div className="hintline">{t('media.posterUnavailable')} <button className="btn" disabled={posterBusyId != null} onClick={() => void requestPoster(sel, true)}>{t('media.retryPoster')}</button></div>
                 )}

@@ -5,6 +5,7 @@ import { preferredMicConstraints } from '@/lib/micPreferences'
 import { createLevelMeter, type LevelMeter } from '@/lib/levelMeter'
 import { tabListKeyDown } from '@/lib/ariaTabs'
 import EmptyState from '../EmptyState'
+import { LiveStatus } from '../LiveStatus'
 import { api } from '@/lib/api'
 import type { BrowserBroadcastOffer, DesktopCaptureSource } from '@shared/types'
 
@@ -428,7 +429,7 @@ export default function CaptationScreen({ onBusyChange }: { onBusyChange?: (leav
               </button>
             )}
             {broadcastUrl && <button type="button" className="btn capture-stop broadcast-stop" onClick={() => void stopBroadcast()}><i aria-hidden="true" className="ti ti-player-stop" /> {t('capture.stop')}</button>}
-            {broadcastUrl && <div className="flashline warn" role="status"><i aria-hidden="true" className="ti ti-alert-circle" /> {t('capture.leaveWarning')}</div>}
+            <LiveStatus className="flashline warn">{broadcastUrl && <><i aria-hidden="true" className="ti ti-alert-circle" /> {t('capture.leaveWarning')}</>}</LiveStatus>
             {broadcastError && <div className="flashline danger" role="alert"><i aria-hidden="true" className="ti ti-alert-triangle" /> {broadcastError}</div>}
           </div>
           <div className="broadcast-preview">
@@ -461,7 +462,7 @@ export default function CaptationScreen({ onBusyChange }: { onBusyChange?: (leav
               : <button className="btn primary" disabled={starting} aria-busy={starting} onClick={() => void start()}><i aria-hidden="true" className="ti ti-player-record" /> {t('rec.start')}</button>}
           </div>
         </div>
-        {recording && <div className="flashline warn" role="status"><i aria-hidden="true" className="ti ti-alert-circle" /> {t('capture.leaveWarning')}</div>}
+        <LiveStatus className="flashline warn">{recording && <><i aria-hidden="true" className="ti ti-alert-circle" /> {t('capture.leaveWarning')}</>}</LiveStatus>
         {error && <div className="flashline danger" role="alert"><i aria-hidden="true" className="ti ti-alert-triangle" /> {error}</div>}
         <p className="pcap"><i aria-hidden="true" className="ti ti-device-mobile" /> {t('rec.cameraNote')}</p>
       </div>

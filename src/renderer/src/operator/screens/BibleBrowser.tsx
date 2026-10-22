@@ -7,6 +7,7 @@ import { buildVerseSelection, refRange, singleVerseSelection, type VerseSelectio
 import { addToDeroule, derouleErrorKey } from '@/lib/deroule'
 import type { Stage } from '../stage'
 import BibleSelectionHeader from '../BibleSelectionHeader'
+import { LiveStatus } from '../LiveStatus'
 
 export interface BibleBrowseTarget {
   book: string
@@ -250,7 +251,7 @@ export default function BibleBrowser({
       <div className="bcol books">
         <div className="bch"><i className="ti ti-books" /> {t('bible.books')}</div>
         <div className="blist" aria-busy={booksLoading}>
-          {booksLoading && <div className="empty" role="status">{t('bible.loadingBooks')}</div>}
+          <LiveStatus className="empty">{booksLoading && t('bible.loadingBooks')}</LiveStatus>
           {booksError && <div className="empty" role="alert">{t('bible.loadError')} <button className="btn" onClick={() => setBooksRetry((value) => value + 1)}>{t('core.retry')}</button></div>}
           {books.map((b) => (
             <button
@@ -323,12 +324,17 @@ export default function BibleBrowser({
 
       <div className="bcol read">
         <BibleSelectionHeader title={book ? `${book.name}${chapter ? ` ${chapter}` : ''}` : t('bible.reading')}>
-          {!chapterLoading && !chapterError && chapter != null && (
-            flash ? (
-              <span className={`flash${flash.error ? ' danger' : ''}`} role={flash.error ? 'alert' : 'status'} title={flash.message}>
-                <i className={`ti ${flash.error ? 'ti-alert-triangle' : 'ti-check'}`} aria-hidden="true" /> {flash.message}
+          {!chapterLoading && !chapterError && chapter != null && (<>
+            {/* Succès : région toujours montée. Erreur : role=alert, annoncé dès son insertion. */}
+            <LiveStatus as="span" className="flash" title={flash?.message}>
+              {flash && !flash.error && <><i className="ti ti-check" aria-hidden="true" /> {flash.message}</>}
+            </LiveStatus>
+            {flash?.error && (
+              <span className="flash danger" role="alert" title={flash.message}>
+                <i className="ti ti-alert-triangle" aria-hidden="true" /> {flash.message}
               </span>
-            ) : selList.length > 0 ? (
+            )}
+            {flash ? null : selList.length > 0 ? (
               <>
                 <span className="selcount" title={`${selList.length} ${t(selList.length > 1 ? 'bible.verses' : 'bible.verse')} · ${refRange(selList.map((v) => v.verse))}`}><b>{selList.length}</b> {t(selList.length > 1 ? 'bible.verses' : 'bible.verse')} · {refRange(selList.map((v) => v.verse))}</span>
                 <span className="selacts">
@@ -337,8 +343,8 @@ export default function BibleBrowser({
                   <button className="btn primary icon-only" title={t('core.project')} aria-label={t('core.project')} onClick={() => project(selList)}><i className="ti ti-device-tv" /></button>
                 </span>
               </>
-            ) : null
-          )}
+            ) : null}
+          </>)}
         </BibleSelectionHeader>
         {chapterLoading ? (
           <div className="empty" role="status">{t('bible.loadingChapter')}</div>

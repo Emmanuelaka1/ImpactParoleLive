@@ -44,6 +44,8 @@ beforeEach(() => {
 
 // Le moteur du minuteur vit dans <TimerProvider> (toujours monté) → on l'enveloppe pour le test.
 const renderScreen = (): ReturnType<typeof render> => render(<TimerProvider><MinuteursScreen /></TimerProvider>)
+/** Badge d'alerte du minuteur : région live propre, distincte des notices de l'écran. */
+const timerAlert = (): HTMLElement => document.querySelector<HTMLElement>('.timer-alert[role="status"]')!
 
 const pastorBtn = (c: HTMLElement): HTMLElement =>
   [...c.querySelectorAll('button')].find((b) => /pasteur|pastor/i.test(b.textContent || '')) as HTMLElement
@@ -243,19 +245,19 @@ describe('MinuteursScreen — écran de retour pasteur', () => {
     try {
       const { container } = renderScreen()
       const bigTimer = (): Element => container.querySelector('.big-timer')!
-      expect(screen.getByRole('status')).toBeEmptyDOMElement()
+      expect(timerAlert()).toBeEmptyDOMElement()
       fireEvent.change(screen.getByLabelText('Durée personnalisée (minutes)'), { target: { value: '1' } })
       expect(bigTimer()).toHaveClass('warn')
       expect(bigTimer()).not.toHaveAttribute('style')
-      expect(screen.getByRole('status')).toHaveTextContent('Seuil atteint')
+      expect(timerAlert()).toHaveTextContent('Seuil atteint')
       // Badge dans l'en-tête de la console : son apparition ne décale pas les commandes sous le minuteur.
-      expect(screen.getByRole('status').closest('.ch')).not.toBeNull()
+      expect(timerAlert().closest('.ch')).not.toBeNull()
 
       fireEvent.click(screen.getByRole('button', { name: 'Démarrer' }))
       act(() => { vi.advanceTimersByTime(61_000) })
       expect(bigTimer()).toHaveClass('over')
       expect(bigTimer().textContent).toBe('-00:01')
-      expect(screen.getByRole('status')).toHaveTextContent('Temps dépassé')
+      expect(timerAlert()).toHaveTextContent('Temps dépassé')
     } finally {
       vi.useRealTimers()
     }

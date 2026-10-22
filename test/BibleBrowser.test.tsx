@@ -13,6 +13,7 @@ import { api } from '@/lib/api'
 import { addToDeroule } from '@/lib/deroule'
 import { translate } from '@/lib/i18n'
 import BibleBrowser from '@/operator/screens/BibleBrowser'
+import { findActiveStatus, getActiveStatus } from './liveRegion'
 
 const books: BibleBook[] = [{ id: 43, name: 'Jean', osis: 'John', chapters: 3, group: 'evangiles' }]
 const verse = (chapter: number, n = 1): VerseResult => ({
@@ -52,7 +53,7 @@ describe('BibleBrowser — navigation asynchrone', () => {
     chooseChapter(container, 2)
     expect(screen.queryByText(verse(1).text)).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Projeter' })).not.toBeInTheDocument()
-    expect(screen.getByRole('status')).toHaveTextContent('Chargement du chapitre')
+    expect(getActiveStatus()).toHaveTextContent('Chargement du chapitre')
     chooseChapter(container, 3)
     await act(async () => newer.resolve([verse(3), verse(3, 2)]))
     await act(async () => older.resolve([verse(2)]))
@@ -308,6 +309,6 @@ describe('BibleBrowser — accessibilité et retours', () => {
       reference: 'Jean 1:1-2 · LSG',
       text: `1 ${verse(1).text} 2 ${verse(1, 2).text}`
     }))
-    expect(await screen.findByRole('status')).toHaveTextContent('Ajouté au déroulé : Jean 1:1-2 (LSG)')
+    expect(await findActiveStatus()).toHaveTextContent('Ajouté au déroulé : Jean 1:1-2 (LSG)')
   })
 })

@@ -10,6 +10,7 @@ import ThemeSection from './settings/ThemeSection'
 import { ReferenceStyleSettings } from '../settings/ReferenceStyleSettings'
 import { TimerStyleSettings } from '../settings/TimerStyleSettings'
 import { ChurchBrandSettings } from '../settings/ChurchBrandSettings'
+import { LiveStatus } from '../LiveStatus'
 
 const BACKGROUND_ROWS: { target: BackgroundTarget; labelKey: string }[] = [
   { target: 'projection', labelKey: 'set.defaultProjectionBg' },
@@ -359,8 +360,8 @@ export default function ParametresScreen({ activeTheme, onSaved, onThemeChange, 
       </div>
       <div className="settings-savebar">
         <button className="btn primary" disabled={saving} aria-busy={saving} onClick={() => void save()}><i className="ti ti-device-floppy" aria-hidden="true" /> {t('set.saveSettings')}</button>
-        {saved && <span className="settings-feedback success" role="status" aria-live="polite"><i className="ti ti-check" aria-hidden="true" /> {t('set.saved')}</span>}
-        {msg && <span className="settings-feedback" role="status" aria-live="polite">{msg}</span>}
+        <LiveStatus as="span" className="settings-feedback success">{saved && <><i className="ti ti-check" aria-hidden="true" /> {t('set.saved')}</>}</LiveStatus>
+        <LiveStatus as="span" className="settings-feedback">{msg}</LiveStatus>
       </div>
     </div>
   )

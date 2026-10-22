@@ -17,6 +17,7 @@ import BibleImportBanner from '../BibleImportBanner'
 import { useBibleImportStatus } from '@/lib/bibleImport'
 import { isContextMenuKey, menuFocusTarget, useContextMenuA11y } from '../useContextMenuA11y'
 import { RadioChoices } from '../settings/RadioChoices'
+import { LiveStatus } from '../LiveStatus'
 
 const MIN_SEARCH_CHARS = 2
 const MIN_KEYWORD_SCORE = 20
@@ -556,7 +557,7 @@ export default function BibleScreen({
             <input autoFocus value={query} placeholder={t('bible.comparePlaceholder')} onChange={(e) => setQuery(e.target.value)} />
           </div>
           {addErrorLine}
-          {flash && <div className="flashline" role="status"><i className="ti ti-check" /> {flash}</div>}
+          <LiveStatus className="flashline">{flash && <><i className="ti ti-check" /> {flash}</>}</LiveStatus>
           {comparing ? (
             <div className="empty" role="status">{t('bible.searching')}</div>
           ) : comparisonError ? (
@@ -608,9 +609,8 @@ export default function BibleScreen({
               </div>
             )}
             {addErrorLine}
-            {flash ? (
-              <div className="flashline" role="status"><i className="ti ti-check" /> {flash}</div>
-            ) : searchError ? (
+            <LiveStatus className="flashline">{flash && <><i className="ti ti-check" /> {flash}</>}</LiveStatus>
+            {flash ? null : searchError ? (
               <div className="hintline danger"><i className="ti ti-alert-triangle" /> {searchError}</div>
             ) : searching ? (
               <div className="hintline"><i className="ti ti-loader-2 spin" /> {t('bible.searching')}</div>

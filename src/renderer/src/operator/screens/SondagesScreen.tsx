@@ -8,6 +8,7 @@ import { tallyPoll } from '@/lib/polls'
 import { updatePollProjectionVotes } from '@/lib/useLivePollProjection'
 import type { Stage } from '../stage'
 import EmptyState from '../EmptyState'
+import { LiveStatus } from '../LiveStatus'
 
 interface POption { id: number; label: string; votes: number }
 interface Poll {
@@ -471,7 +472,7 @@ export default function SondagesScreen({ stage, livePayload }: { stage: Stage; l
             </div>
 
             {serverError && <div className="flashline danger" role="alert"><i className="ti ti-alert-triangle" aria-hidden="true" /> {serverError}</div>}
-            {notice && <div className="flashline success" role="status"><i className="ti ti-circle-check" aria-hidden="true" /> {notice}</div>}
+            <LiveStatus className="flashline success">{notice && <><i className="ti ti-circle-check" aria-hidden="true" /> {notice}</>}</LiveStatus>
 
             <input
               className="ftitle poll-question-input"
