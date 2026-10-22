@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
-import { useT } from '@/lib/i18n'
+import { useT, type Translator } from '@/lib/i18n'
 import { formatDuration as fmt } from '@/lib/format'
 import { preferredMicConstraints } from '@/lib/micPreferences'
 import { createLevelMeter, type LevelMeter } from '@/lib/levelMeter'
@@ -8,7 +8,8 @@ import EmptyState from '../EmptyState'
 import { api } from '@/lib/api'
 import type { BrowserBroadcastOffer, DesktopCaptureSource } from '@shared/types'
 
-interface Recording { id: number; url: string; seconds: number; label: string }
+/** Prise terminée, gardée en mémoire seulement (URL blob) : `downloaded` une fois son lien activé. */
+interface Recording { id: number; url: string; seconds: number; label: string; downloaded: boolean }
 
 const SHARE_KINDS = ['screen', 'window'] as const
 type ShareKind = typeof SHARE_KINDS[number]
@@ -26,13 +27,26 @@ export function waveAmplitude(level: number): number {
 }
 
 /**
+ * Message de confirmation avant de quitter l'onglet, ou chaîne vide quand rien ne serait perdu :
+ * prise ou diffusion en cours (`active`) et prises terminées non téléchargées (`pendingTakes`).
+ */
+export function captationLeaveMessage(t: Translator, active: boolean, pendingTakes: number): string {
+  const losses = [
+    active ? t('capture.leaveActive') : '',
+    pendingTakes > 0 ? t(pendingTakes > 1 ? 'capture.leavePendingMany' : 'capture.leavePendingOne', { count: pendingTakes }) : ''
+  ].filter(Boolean)
+  return losses.length ? [...losses, t('capture.leaveContinue')].join(' ') : ''
+}
+
+/**
  * Module Captation & enregistrement (§36, V2/V3) — volet audio fonctionnel via MediaRecorder
  * (enregistre le micro choisi dans IA Audio, sinon l'entrée par défaut). La captation vidéo
  * multi-caméra via clients mobiles nécessite le serveur de session (V3) et est ici signalée comme telle.
- * L'écran est démonté à chaque changement d'onglet : `onBusyChange` permet à la coque de
- * demander confirmation tant qu'un enregistrement ou une diffusion est en cours.
+ * L'écran est démonté à chaque changement d'onglet, ce qui coupe la prise et la diffusion et perd les
+ * prises gardées en mémoire : `onBusyChange` transmet à la coque le message de confirmation à
+ * afficher avant de quitter (chaîne vide quand rien ne serait perdu).
  */
-export default function CaptationScreen({ onBusyChange }: { onBusyChange?: (busy: boolean) => void }): JSX.Element {
+export default function CaptationScreen({ onBusyChange }: { onBusyChange?: (leaveMessage: string) => void }): JSX.Element {
   const t = useT()
   const [recording, setRecording] = useState(false)
   const [starting, setStarting] = useState(false)
@@ -64,11 +78,15 @@ export default function CaptationScreen({ onBusyChange }: { onBusyChange?: (busy
   const pollError = useRef('')
   const onBusyChangeRef = useRef(onBusyChange)
   onBusyChangeRef.current = onBusyChange
-  // Ce qui serait perdu en quittant l'onglet : la prise en cours et la diffusion.
-  const busy = recording || !!broadcastUrl
+  // Numéro de la prise suivante : jamais réattribué après une suppression (noms et fichiers distincts).
+  const nextRecordingNumber = useRef(1)
+  // Ce qui serait perdu en quittant l'onglet : la prise en cours, la diffusion et les prises
+  // terminées qui n'ont pas été téléchargées.
+  const pendingTakes = recordings.filter((r) => !r.downloaded).length
+  const leaveMessage = captationLeaveMessage(t, recording || !!broadcastUrl, pendingTakes)
 
-  useEffect(() => { onBusyChangeRef.current?.(busy) }, [busy])
-  useEffect(() => () => onBusyChangeRef.current?.(false), [])
+  useEffect(() => { onBusyChangeRef.current?.(leaveMessage) }, [leaveMessage])
+  useEffect(() => () => onBusyChangeRef.current?.(''), [])
 
   useEffect(() => {
     if (!recording) return
@@ -292,7 +310,10 @@ export default function CaptationScreen({ onBusyChange }: { onBusyChange?: (busy
         const url = URL.createObjectURL(new Blob(chunks, { type: mr.mimeType || 'audio/webm' }))
         recordingUrls.current.add(url)
         const seconds = Math.round((performance.now() - started) / 1000)
-        setRecordings((r) => [{ id: Date.now(), url, seconds, label: t('capture.recordingName', { count: r.length + 1 }) }, ...r])
+        // Le numéro sert aussi d'identifiant : deux prises arrêtées dans la même milliseconde restent distinctes.
+        const id = nextRecordingNumber.current++
+        const label = t('capture.recordingName', { count: id })
+        setRecordings((r) => [{ id, url, seconds, label, downloaded: false }, ...r])
         setRecording(false)
       }
       startedAt.current = started
@@ -315,14 +336,20 @@ export default function CaptationScreen({ onBusyChange }: { onBusyChange?: (busy
     const current = recorder.current
     if (current && current.state !== 'inactive') current.stop()
   }
-  const remove = (id: number): void => setRecordings((r) => {
-    const rec = r.find((x) => x.id === id)
-    if (rec) {
-      URL.revokeObjectURL(rec.url)
-      recordingUrls.current.delete(rec.url)
-    }
-    return r.filter((x) => x.id !== id)
-  })
+  /** Supprime une prise après confirmation : elle n'existe qu'en mémoire, rien ne permet de la retrouver. */
+  const remove = (rec: Recording): void => {
+    if (!window.confirm(t('rec.deleteConfirm', { name: rec.label }))) return
+    URL.revokeObjectURL(rec.url)
+    recordingUrls.current.delete(rec.url)
+    setRecordings((r) => r.filter((x) => x.id !== rec.id))
+  }
+  /**
+   * Lien de téléchargement activé : la prise ne compte plus parmi celles que quitter l'onglet perdrait
+   * (approximation : la boîte d'enregistrement peut encore être annulée).
+   */
+  const markDownloaded = (id: number): void => {
+    setRecordings((r) => r.map((x) => (x.id === id && !x.downloaded ? { ...x, downloaded: true } : x)))
+  }
 
   return (
     <div className="capture-page">
@@ -449,8 +476,8 @@ export default function CaptationScreen({ onBusyChange }: { onBusyChange?: (busy
               <div className="r">{r.label} <span className="meta">{fmt(r.seconds)}</span></div>
               <audio controls src={r.url} />
               <div className="acts">
-                <a className="btn" href={r.url} download={`${r.label}.webm`}><i aria-hidden="true" className="ti ti-download" /> {t('rec.download')}</a>
-                <button className="btn danger" onClick={() => remove(r.id)}><i aria-hidden="true" className="ti ti-trash" /> {t('poll.delete')}</button>
+                <a className="btn" href={r.url} download={`${r.label}.webm`} aria-label={t('rec.downloadNamed', { name: r.label })} onClick={() => markDownloaded(r.id)}><i aria-hidden="true" className="ti ti-download" /> {t('rec.download')}</a>
+                <button type="button" className="btn danger" aria-label={t('rec.deleteNamed', { name: r.label })} onClick={() => remove(r)}><i aria-hidden="true" className="ti ti-trash" /> {t('rec.delete')}</button>
               </div>
             </div>
           ))

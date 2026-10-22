@@ -19,6 +19,14 @@ function readStoredNavCollapsed(): boolean {
   return readStored('ipl.nav.collapsed') === '1'
 }
 
+/**
+ * Colonnes de la grille `.op` pour un menu de `width` px, posées en style en ligne : une propriété
+ * personnalisée héritée (ancienne `--nav-w`) recalculait le style de toute la régie à chaque pas.
+ */
+export function navGridColumns(width: number): string {
+  return `${width}px minmax(0, 1fr)`
+}
+
 /** Menu latéral : largeur redimensionnable (pointeur, clavier, double-clic) et repli, mémorisés localement. */
 export function useNavLayout(): {
   navCollapsed: boolean
@@ -62,25 +70,33 @@ export function useNavLayout(): {
     writeStored('ipl.nav.width', String(next))
   }
 
+  /**
+   * Glisser du bord : la largeur est écrite directement sur la grille `.op` (et la valeur du
+   * séparateur) à chaque mouvement, sans rendu React ; l'état et le stockage ne sont mis à jour
+   * qu'au relâchement, ou au passage du seuil de repli (la classe `nav-collapsed` change alors).
+   */
   const startNavResize = (e: ReactPointerEvent<HTMLButtonElement>): void => {
     e.preventDefault()
-    e.currentTarget.setPointerCapture?.(e.pointerId)
-    let lastWidth = displayedNavWidth
+    const handle = e.currentTarget
+    handle.setPointerCapture?.(e.pointerId)
+    const grid = handle.closest<HTMLElement>('.op')
     let lastCollapsed = navCollapsed
+    // Largeur dépliée courante : celle que le menu reprend s'il est replié au relâchement.
+    let expandedWidth = navWidth
     document.body.classList.add('resizing-nav')
 
     const onMove = (ev: PointerEvent): void => {
       const next = Math.min(NAV_WIDTH_MAX, Math.max(NAV_WIDTH_COLLAPSED, ev.clientX))
-      lastWidth = next
-      if (next <= NAV_COLLAPSE_AT) {
-        lastCollapsed = true
-        setNavCollapsed(true)
-        return
+      const collapsed = next <= NAV_COLLAPSE_AT
+      if (!collapsed) expandedWidth = Math.max(NAV_WIDTH_EXPANDED_MIN, next)
+      if (collapsed !== lastCollapsed) {
+        lastCollapsed = collapsed
+        // La largeur suit dans le même rendu : sinon l'ancienne réapparaîtrait le temps d'une image.
+        setNavCollapsed(collapsed)
+        setNavWidth(expandedWidth)
       }
-      lastCollapsed = false
-      const expandedWidth = Math.max(NAV_WIDTH_EXPANDED_MIN, next)
-      setNavCollapsed(false)
-      setNavWidth(expandedWidth)
+      if (grid) grid.style.gridTemplateColumns = navGridColumns(collapsed ? NAV_WIDTH_COLLAPSED : expandedWidth)
+      handle.setAttribute('aria-valuenow', String(expandedWidth))
     }
 
     const onUp = (): void => {
@@ -88,11 +104,10 @@ export function useNavLayout(): {
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onUp)
       window.removeEventListener('pointercancel', onUp)
+      setNavCollapsed(lastCollapsed)
+      setNavWidth(expandedWidth)
       writeStored('ipl.nav.collapsed', lastCollapsed ? '1' : '0')
-      if (!lastCollapsed) {
-        const expandedWidth = Math.max(NAV_WIDTH_EXPANDED_MIN, Math.min(NAV_WIDTH_MAX, lastWidth))
-        writeStored('ipl.nav.width', String(expandedWidth))
-      }
+      if (!lastCollapsed) writeStored('ipl.nav.width', String(expandedWidth))
     }
 
     window.addEventListener('pointermove', onMove)

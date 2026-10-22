@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { api } from '@/lib/api'
 import { paginate, pageReference } from '@/lib/pagination'
 import { paginateSongItem, paginateSongNavigator, type SongPage } from '@/lib/songPagination'
@@ -16,14 +16,21 @@ import { projectionBackgroundBus, returnBackgroundBus, setProjectionBackground, 
 import { applyReferenceStyle } from '@/lib/referenceStyleBus'
 import { applyTimerStyle } from '@/lib/timerStyleBus'
 import { applyChurchBrand } from '@/lib/churchBrandBus'
+import { tabListKeyDown } from '@/lib/ariaTabs'
+import { verseLayoutClass, type VerseLayoutSource } from '@/lib/verseLayout'
 import type { AppSettingsView, DerouleItem, MediaItem, ProjectionBackground, VerseLine, ProjectionPayload } from '@shared/types'
 import { slideFromPayload, type Slide, type Stage, type SongNavigator } from './stage'
-import BibleScreen from './screens/BibleScreen'
+import BibleScreenComponent from './screens/BibleScreen'
 import { deferredScreen, ScreenBoundary } from './DeferredScreen'
 import OutputSelector from './OutputSelector'
 import { MonitorChurchBrand, ProjectionMonitorFrame, ReturnPreview, SlideBox, slideContent } from './monitors'
-import { NAV_WIDTH_EXPANDED_MIN, NAV_WIDTH_MAX, useNavLayout } from './useNavLayout'
+import { NAV_WIDTH_EXPANDED_MIN, NAV_WIDTH_MAX, navGridColumns, useNavLayout } from './useNavLayout'
 import { useFlash } from './useFlash'
+
+// Écrans mémoïsés (les écrans différés le sont dans deferredScreen) : un changement d'état de la
+// coquille (mot mis en valeur, onglet du dock, page en direct…) ne re-rend pas l'écran actif.
+// Leurs props doivent donc rester stables : `stage` et les rappels ci-dessous (useCallback / refs).
+const BibleScreen = memo(BibleScreenComponent)
 
 const ChantsScreen = deferredScreen(() => import('./screens/ChantsScreen'))
 const MediasScreen = deferredScreen(() => import('./screens/MediasScreen'))
@@ -63,7 +70,18 @@ const NAV_SECTIONS = [
   ] }
 ] as const
 
-const EMPH_COLORS = [DEFAULT_EMPHASIS_COLOR, '#5aa6ff', '#22e0ad', '#ff7a6b', '#7ee081', '#ffffff']
+/** Couleurs du surlignage, chacune avec son nom traduit (clé `app.emphColor.<nom>`) pour les lecteurs d'écran. */
+const EMPH_SWATCHES = [
+  { color: DEFAULT_EMPHASIS_COLOR, name: 'gold' },
+  { color: '#5aa6ff', name: 'blue' },
+  { color: '#22e0ad', name: 'turquoise' },
+  { color: '#ff7a6b', name: 'coral' },
+  { color: '#7ee081', name: 'green' },
+  { color: '#ffffff', name: 'white' }
+] as const
+const EMPH_COLORS: string[] = EMPH_SWATCHES.map((swatch) => swatch.color)
+/** Onglets du dock des sorties, dans l'ordre de la barre (navigation aux flèches). */
+const MONITOR_TARGETS = ['assembly', 'pastor'] as const
 type PerPage = number | 'auto'
 type VersePager = { verses: VerseLine[]; pages: VerseLine[][]; reference: string; emphasis?: string[]; emphasisColor?: string; idx: number }
 type SongPager = { items: SongPage[]; idx: number; sections: SongNavigator['items'] }
@@ -97,6 +115,21 @@ export function isTextEntryEvent(event: KeyboardEvent, { letterShortcut = false 
   })
 }
 
+/**
+ * Contrôles qui gardent leur action native pour Entrée (activer, ouvrir un volet, lire un média) :
+ * le raccourci global « Entrée = Projeter » ne s'y applique pas.
+ */
+const NATIVE_ENTER_CONTROLS = [
+  'button', 'a', 'summary', 'audio', 'video',
+  '[role="button"]', '[role="link"]', '[role="tab"]', '[role="radio"]', '[role="checkbox"]',
+  '[role="switch"]', '[role="menuitem"]', '[role="menuitemradio"]', '[role="menuitemcheckbox"]'
+].join(', ')
+
+/** Indique si Entrée sur `target` revient au contrôle lui-même (et non au raccourci Projeter). */
+export function isNativeEnterTarget(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest(NATIVE_ENTER_CONTROLS) != null
+}
+
 /** Type d'élément de déroulé d'un contenu projetable (icône et libellé corrects dans le déroulé). */
 export function derouleTypeOf(payload: ProjectionPayload): DerouleItem['type'] {
   switch (payload.kind) {
@@ -122,12 +155,15 @@ function liveAssemblyBackground(payload: ProjectionPayload | null, slide: Slide 
 
 export default function App(): JSX.Element {
   const [tab, setTabState] = useState<string>('bible')
-  // Quitter Captation démonte l'écran et coupe la prise/diffusion en cours : confirmation préalable.
+  // Quitter Captation démonte l'écran et coupe la prise/diffusion en cours, et perd les prises non
+  // téléchargées : confirmation préalable, au message fourni par l'écran (vide = rien à perdre).
   const captationLeaveMessage = useRef('')
   const setTab = useCallback((next: string): void => {
     if (next !== 'captation' && captationLeaveMessage.current && !window.confirm(captationLeaveMessage.current)) return
     setTabState(next)
   }, [])
+  const onCaptationBusyChange = useCallback((message: string): void => { captationLeaveMessage.current = message }, [])
+  const openTimers = useCallback((): void => setTab('minuteurs'), [setTab])
   const [preview, setPreview] = useState<Slide | null>(null)
   const [live, setLive] = useState<Slide | null>(null)
   const [livePayload, setLivePayload] = useState<ProjectionPayload | null>(null)
@@ -247,6 +283,17 @@ export default function App(): JSX.Element {
   // Fonds réellement envoyés aux sorties (déroulé, réglages…) : le main ne les renvoie pas à la régie.
   useEffect(() => projectionBackgroundBus.subscribe((bg) => { if (bg) setProjectionBg(bg) }), [])
   useEffect(() => returnBackgroundBus.subscribe((bg) => { if (bg) setReturnBg(bg) }), [])
+
+  /** Réglages enregistrés depuis Paramètres : la coquille reprend langue, thèmes, versets et fonds. */
+  const onSettingsSaved = useCallback((st: AppSettingsView): void => {
+    setUiLang(toLang(st.appLanguage))
+    setCustomThemes(st.customThemes ?? [])
+    setTheme(st.theme)
+    setVerseLineBreak(st.verseLineBreak)
+    void applyDefaultBackgrounds(st).catch(reportOutputError)
+    // L'écran de retour n'est pas relu ici : Paramètres le signale dès qu'il l'applique
+    // (onReturnScreenChange), y compris sans enregistrer, et la base peut citer un écran débranché.
+  }, [applyDefaultBackgrounds, reportOutputError])
 
   /** Projette la page `idx` d'un passage paginé (et reflète dans le moniteur live). */
   const withVerseLayout = useCallback((payload: ProjectionPayload): ProjectionPayload => (
@@ -431,7 +478,7 @@ export default function App(): JSX.Element {
   }
 
   /** Change le nombre de versets par page et re-pagine le passage en direct (position conservée). */
-  const changePerPage = (val: PerPage): void => {
+  const changePerPageNow = (val: PerPage): void => {
     setPerPage(val)
     setPreviewPageIdx((idx) => {
       if (previewPayload?.kind === 'song') return idx
@@ -446,6 +493,11 @@ export default function App(): JSX.Element {
     setPaged(p)
     showPage(p, idx)
   }
+  // Rappel stable transmis aux écrans mémoïsés (Bible, Déroulé), qui lit l'état du dernier rendu
+  // (même motif que `stage`) : un useCallback à dépendances changerait à chaque aperçu.
+  const changePerPageRef = useRef(changePerPageNow)
+  changePerPageRef.current = changePerPageNow
+  const changePerPage = useCallback((val: PerPage): void => changePerPageRef.current(val), [])
 
   /** Active/désactive l'emphase d'UN mot par position ; Maj+clic sélectionne une plage (phrase). */
   const toggleToken = (vid: number, t: number, shift: boolean): void => {
@@ -611,7 +663,6 @@ export default function App(): JSX.Element {
   actionsRef.current = { projectPreview, showHome, moveProjection, canPage: !!paged || !!songPager }
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      const el = e.target as HTMLElement | null
       if (e.defaultPrevented || e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return
       const a = actionsRef.current
       if (e.key === 'PageDown' || e.key === 'PageUp') {
@@ -622,7 +673,7 @@ export default function App(): JSX.Element {
         return
       }
       if (e.key === 'Enter') {
-        if (e.repeat || isTextEntryEvent(e) || (el && /^(BUTTON|A)$/.test(el.tagName))) return
+        if (e.repeat || isTextEntryEvent(e) || isNativeEnterTarget(e.target)) return
         e.preventDefault()
         a.projectPreview()
         return
@@ -683,8 +734,10 @@ export default function App(): JSX.Element {
   // Identité de l'église en miniature : mêmes écrans que la salle (rien tant que rien n'est préparé ou projeté).
   const previewBrandScreen = previewDisplay ? previewPayload?.kind ?? (previewDisplay.media ? 'image' : 'text') : null
   const pastorReference = pastorPayload?.kind === 'verse' ? pastorLiveContent?.ref : undefined
-  const verseLayoutClassFor = (slide: Slide | null | undefined): string =>
-    slide?.verses?.length ? (verseLineBreak ? ' verse-lines' : ' verse-inline') : ''
+  // Mise en page des versets : les moniteurs « En direct » suivent le payload réellement envoyé
+  // (réglage figé à l'envoi, comme la salle et l'écran pasteur) ; l'aperçu suit le réglage courant,
+  // que le prochain envoi appliquera.
+  const previewLayout: VerseLayoutSource | null = previewDisplay?.verses?.length ? { kind: 'verse' } : null
   const hasSongPager = !!songPager && songPager.items.length > 1
   const hasSongPages = !!songPager?.items.some((item) => item.pageCount > 1)
   const canGoPrevious = songPager ? songPager.idx > 0 : !!paged && paged.idx > 0
@@ -713,7 +766,7 @@ export default function App(): JSX.Element {
   return (
     <LangContext.Provider value={uiLang}>
     <TimerProvider>
-    <div className={`op${navCollapsed ? ' nav-collapsed' : ''}`} style={{ '--nav-w': `${displayedNavWidth}px` } as React.CSSProperties}>
+    <div className={`op${navCollapsed ? ' nav-collapsed' : ''}`} style={{ gridTemplateColumns: navGridColumns(displayedNavWidth) }}>
       <aside className="nav">
         <button
           className="nav-toggle"
@@ -827,18 +880,10 @@ export default function App(): JSX.Element {
           {tab === 'audio' && <IAAudioScreen stage={stage} />}
           {tab === 'tts' && <TTSScreen />}
           {tab === 'visuels' && <IAImagesScreen stage={stage} />}
-          {tab === 'captation' && <CaptationScreen onBusyChange={(busy) => { captationLeaveMessage.current = busy ? t('capture.leaveConfirm') : '' }} />}
+          {tab === 'captation' && <CaptationScreen onBusyChange={onCaptationBusyChange} />}
           {tab === 'sondages' && <SondagesScreen stage={stage} livePayload={livePayload} />}
-          {tab === 'projection' && <ProjectionScreen stage={stage} live={live} livePayload={livePayload} onProjectionBackgroundChange={setProjectionBg} onHomeBackgroundChange={setHomeBg} onReturnBackgroundChange={setReturnBg} onReturnContentChange={setPastorContent} onOpenTimers={() => setTab('minuteurs')} />}
-          {tab === 'parametres' && <ParametresScreen activeTheme={activeTheme} onSaved={(st) => {
-            setUiLang(toLang(st.appLanguage))
-            setCustomThemes(st.customThemes ?? [])
-            setTheme(st.theme)
-            setVerseLineBreak(st.verseLineBreak)
-            void applyDefaultBackgrounds(st).catch(reportOutputError)
-            // L'écran de retour n'est pas relu ici : Paramètres le signale dès qu'il l'applique
-            // (onReturnScreenChange), y compris sans enregistrer, et la base peut citer un écran débranché.
-          }} onThemeChange={setTheme} onReturnScreenChange={setReturnScreenId} />}
+          {tab === 'projection' && <ProjectionScreen stage={stage} live={live} livePayload={livePayload} onProjectionBackgroundChange={setProjectionBg} onHomeBackgroundChange={setHomeBg} onReturnBackgroundChange={setReturnBg} onReturnContentChange={setPastorContent} onOpenTimers={openTimers} />}
+          {tab === 'parametres' && <ParametresScreen activeTheme={activeTheme} onSaved={onSettingsSaved} onThemeChange={setTheme} onReturnScreenChange={setReturnScreenId} />}
 
           <section className={`monitor-dock monitor-dock-${monitorTarget}`} aria-labelledby="monitor-dock-title">
             <header className="monitor-dock-head">
@@ -897,9 +942,18 @@ export default function App(): JSX.Element {
                 )}
                 {monitorTarget === 'assembly' && emphMode && preview && (
                   <div className="monitor-actions monitor-colors" title={`${t('app.clickWord')} ${t('app.shiftClick')} ${t('app.selectPhrase')}`}>
-                    <span className="swatches">
-                      {EMPH_COLORS.map((c) => (
-                        <button key={c} className={`sw${c === emphColor ? ' on' : ''}`} style={{ background: c }} onClick={() => setEmphColor(c)} aria-label={t('app.color', { color: c })} title={t('app.highlightColor')} />
+                    <span className="swatches" role="group" aria-label={t('app.highlightColor')}>
+                      {EMPH_SWATCHES.map(({ color, name }) => (
+                        <button
+                          key={color}
+                          type="button"
+                          className={`sw${color === emphColor ? ' on' : ''}`}
+                          style={{ background: color }}
+                          onClick={() => setEmphColor(color)}
+                          aria-label={t(`app.emphColor.${name}`)}
+                          aria-pressed={color === emphColor}
+                          title={t(`app.emphColor.${name}`)}
+                        />
                       ))}
                     </span>
                     <span className="sr-only">{t('app.clickWord')} {t('app.shiftClick')} {t('app.selectPhrase')}</span>
@@ -927,13 +981,19 @@ export default function App(): JSX.Element {
                   )}
                 </div>
               </div>
-              <div className="monitor-tabs" role="tablist" aria-label={t('monitor.target')}>
+              <div
+                className="monitor-tabs"
+                role="tablist"
+                aria-label={t('monitor.target')}
+                onKeyDown={tabListKeyDown(MONITOR_TARGETS, monitorTarget, showMonitor, (target) => `monitor-tab-${target}`)}
+              >
                 <button
                   type="button"
                   role="tab"
                   id="monitor-tab-assembly"
                   aria-controls="monitor-panel-assembly"
                   aria-selected={monitorTarget === 'assembly'}
+                  tabIndex={monitorTarget === 'assembly' ? 0 : -1}
                   className={monitorTarget === 'assembly' ? 'on' : ''}
                   onClick={() => showMonitor('assembly')}
                 >
@@ -947,6 +1007,7 @@ export default function App(): JSX.Element {
                   id="monitor-tab-pastor"
                   aria-controls="monitor-panel-pastor"
                   aria-selected={monitorTarget === 'pastor'}
+                  tabIndex={monitorTarget === 'pastor' ? 0 : -1}
                   className={monitorTarget === 'pastor' ? 'on' : ''}
                   onClick={() => showMonitor('pastor')}
                 >
@@ -968,7 +1029,7 @@ export default function App(): JSX.Element {
           >
             <div className={`monitor-panel monitor-preview${previewDisplay ? ' has-signal' : ' is-idle'}`}>
               <div className="mh"><i className="ti ti-eye" /> {t('mon.preview')}</div>
-              <ProjectionMonitorFrame background={previewDisplay?.media ? undefined : projectionBg} className={`${verseLayoutClassFor(previewDisplay)}${emphMode ? ' emph' : ''}`} style={{ '--emph': emphColor } as React.CSSProperties}
+              <ProjectionMonitorFrame background={previewDisplay?.media ? undefined : projectionBg} className={`${verseLayoutClass(previewLayout, verseLineBreak)}${emphMode ? ' emph' : ''}`} style={{ '--emph': emphColor } as React.CSSProperties}
                 overlay={previewBrandScreen && <MonitorChurchBrand screen={previewBrandScreen} verse={!!previewReference} />}>
                 {previewDisplay ? <SlideBox slide={previewDisplay} reference={previewReference} emphasis={previewSongPage ? new Set(previewSongPage.emphasis ?? []) : emphasis} onToggle={emphMode ? toggleVisibleToken : undefined} /> : (<div className="sm">{t('mon.previewEmpty')}</div>)}
               </ProjectionMonitorFrame>
@@ -978,7 +1039,7 @@ export default function App(): JSX.Element {
               {/* Mêmes règles que la salle : écran noir sans fond, accueil sur son fond sans texte. */}
               <ProjectionMonitorFrame
                 background={liveAssemblyBackground(livePayload, live, projectionBg)}
-                className={`${verseLayoutClassFor(live)}${liveKind === 'black' ? ' black' : ''}`}
+                className={`${verseLayoutClass(livePayload, verseLineBreak)}${liveKind === 'black' ? ' black' : ''}`}
                 style={{ '--emph': live?.emphasisColor ?? EMPH_COLORS[0], ...(liveKind === 'black' ? { background: '#000' } : {}) } as React.CSSProperties}
                 overlay={liveKind && <MonitorChurchBrand screen={liveKind} verse={!!liveReference} />}
               >
@@ -1004,7 +1065,7 @@ export default function App(): JSX.Element {
               <ReturnPreview
                 content={slideContent(previewDisplay)}
                 reference={previewReference}
-                background={returnBg} verseLineBreak={verseLineBreak}
+                background={returnBg} layout={previewLayout} verseLineBreak={verseLineBreak}
               />
             </div>
             <div className={`monitor-panel monitor-live${pastorHasSignal ? ' has-signal' : ' is-idle'}`}>
@@ -1014,6 +1075,7 @@ export default function App(): JSX.Element {
                 reference={pastorReference}
                 black={pastorPayload?.kind === 'black'}
                 background={pastorBackground}
+                layout={pastorPayload}
                 verseLineBreak={verseLineBreak}
               />
             </div>
