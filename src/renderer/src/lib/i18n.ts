@@ -983,6 +983,7 @@ export const DICT: Record<string, { fr: string; en: string }> = {
   'bible.search': { fr: 'Recherche', en: 'Search' },
   'bible.browse': { fr: 'Parcourir', en: 'Browse' },
   'bible.compare': { fr: 'Comparer', en: 'Compare' },
+  'bible.mode': { fr: 'Mode de la Bible', en: 'Bible mode' },
   'bible.searchTitle': { fr: 'Recherche biblique', en: 'Bible search' },
   'bible.serviceList': { fr: 'Déroulé du culte', en: 'Service plan' },
   'bible.compareTitle': { fr: 'Comparer un verset entre versions', en: 'Compare a verse across versions' },

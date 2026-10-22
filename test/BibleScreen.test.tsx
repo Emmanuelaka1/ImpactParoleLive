@@ -944,11 +944,14 @@ describe('BibleScreen — robustesse et clavier', () => {
     }
   })
 
-  it('nomme le groupe Recherche / Parcourir / Comparer', async () => {
-    render(<BibleScreen stage={fakeStage()} />)
+  it('nomme le groupe Recherche / Parcourir / Comparer « Mode de la Bible »', async () => {
+    const view = render(<BibleScreen stage={fakeStage()} />)
     await flush()
-    const group = screen.getByRole('group', { name: 'Recherche · Parcourir · Comparer' })
+    const group = screen.getByRole('group', { name: 'Mode de la Bible' })
     expect(within(group).getAllByRole('button').map((button) => button.textContent?.trim())).toEqual(['Recherche', 'Parcourir', 'Comparer'])
+    view.rerender(<LangContext.Provider value="en"><BibleScreen stage={fakeStage()} /></LangContext.Provider>)
+    await flush()
+    expect(screen.getByRole('group', { name: 'Bible mode' })).toBeInTheDocument()
   })
 
   it('signale un échec de chargement des versions et permet de réessayer', async () => {

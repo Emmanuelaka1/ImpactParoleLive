@@ -539,7 +539,7 @@ export default function BibleScreen({
             titleOf={(id) => versionById.get(id)?.name ?? id}
           />
         )}
-        <div className="seg" role="group" aria-label={`${t('bible.search')} · ${t('bible.browse')} · ${t('bible.compare')}`}>
+        <div className="seg" role="group" aria-label={t('bible.mode')}>
           <button className={mode === 'search' ? 'on' : ''} aria-pressed={mode === 'search'} onClick={() => setMode('search')}><i aria-hidden="true" className="ti ti-search" /> {t('bible.search')}</button>
           <button className={mode === 'browse' ? 'on' : ''} aria-pressed={mode === 'browse'} onClick={() => setMode('browse')}><i aria-hidden="true" className="ti ti-books" /> {t('bible.browse')}</button>
           <button className={mode === 'compare' ? 'on' : ''} aria-pressed={mode === 'compare'} onClick={() => setMode('compare')}><i aria-hidden="true" className="ti ti-columns" /> {t('bible.compare')}</button>
