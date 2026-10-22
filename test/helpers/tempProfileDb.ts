@@ -12,7 +12,8 @@ import type { DatabaseSync } from 'node:sqlite'
  * variable du fichier, mais peuvent importer ce module (même instance que l'import statique) :
  *
  *   vi.mock('electron', async () => (await import('./helpers/tempProfileDb')).electronMock())
- *   vi.mock('node:sqlite', async () => (await import('./helpers/tempProfileDb')).nativeSqlite())
+ *
+ * node:sqlite est délégué à Node pour tous les fichiers par test/setup.ts.
  *
  * Ce module n'importe pas db.ts : initDb et closeDb lui sont passés par le test (sinon le mock
  * d'electron, chargé par db.ts, attendrait ce module encore en cours d'évaluation).
@@ -32,7 +33,7 @@ export function electronMock(): { app: { isPackaged: boolean; getAppPath: () => 
   }
 }
 
-/** Vite 5 ne reconnaît pas le module intégré node:sqlite : on délègue à Node. */
+/** Module node:sqlite chargé par Node, pour ouvrir dans le test une base de contrôle à côté de celle de db.ts. */
 export function nativeSqlite(): typeof import('node:sqlite') {
   return createRequire(import.meta.url)('node:sqlite') as typeof import('node:sqlite')
 }

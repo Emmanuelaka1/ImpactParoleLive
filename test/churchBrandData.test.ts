@@ -8,7 +8,6 @@ import { useTempProfileDb } from './helpers/tempProfileDb'
 
 // Identité de l'église enregistrée dans app_settings, sur une vraie base SQLite d'un profil temporaire.
 vi.mock('electron', async () => (await import('./helpers/tempProfileDb')).electronMock())
-vi.mock('node:sqlite', async () => (await import('./helpers/tempProfileDb')).nativeSqlite())
 
 import { closeDb, getSettingsView, initDb, insertMedia, listMedia, removeMedia, saveSettings } from '../src/main/db'
 

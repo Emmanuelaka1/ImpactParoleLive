@@ -133,11 +133,6 @@ vi.mock('electron', () => ({
   contextBridge: fake.contextBridge,
   ipcRenderer: fake.ipcRenderer
 }))
-// Vite 5 does not classify the newer node:sqlite builtin; delegate to Node (automock of db.ts).
-vi.mock('node:sqlite', async () => {
-  const { createRequire } = await import('node:module')
-  return createRequire(import.meta.url)('node:sqlite')
-})
 vi.mock('../src/main/db')
 // Le vrai module importe le worker via `?nodeWorker`, que seul electron-vite sait construire.
 vi.mock('../src/main/bibleImportWorkerFactory', () => ({ createBibleImportWorker: fake.createImportWorker }))

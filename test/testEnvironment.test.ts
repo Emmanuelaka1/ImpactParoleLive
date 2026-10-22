@@ -12,6 +12,17 @@ describe('environnement jsdom des tests', () => {
     expect(window.localStorage.getItem('ipl.test.storage')).toBeNull()
   })
 
+  it('charge node:sqlite sans mock propre au fichier de test', async () => {
+    // Vite 5 ne reconnaît pas ce module intégré : test/setup.ts le délègue à Node pour tous les fichiers.
+    const { DatabaseSync } = await import('node:sqlite')
+    const db = new DatabaseSync(':memory:')
+    try {
+      expect(db.prepare('SELECT 1 + 1 AS n').get()).toEqual({ n: 2 })
+    } finally {
+      db.close()
+    }
+  })
+
   it('neutralise la lecture média que jsdom n’implémente pas', async () => {
     const video = document.createElement('video')
     await expect(video.play()).resolves.toBeUndefined()

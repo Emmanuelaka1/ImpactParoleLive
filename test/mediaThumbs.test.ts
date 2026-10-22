@@ -19,10 +19,6 @@ vi.mock('electron', () => ({
   app: { isPackaged: false, getAppPath: () => electron.resources, getPath: () => electron.profile },
   protocol: { handle: (_scheme: string, handler: (request: Request) => Response) => { electron.handler = handler } }
 }))
-vi.mock('node:sqlite', async () => {
-  const { createRequire } = await import('node:module')
-  return createRequire(import.meta.url)('node:sqlite')
-})
 
 import { closeDb, getMediaThumbPath, initDb, insertMedia, listMedia } from '../src/main/db'
 import { handleMediaProtocol } from '../src/main/mediaProtocol'

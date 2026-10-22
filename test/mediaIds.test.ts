@@ -11,10 +11,6 @@ vi.mock('electron', () => ({ app: {
   getAppPath: () => paths.resources,
   getPath: () => paths.profile
 } }))
-vi.mock('node:sqlite', async () => {
-  const { createRequire } = await import('node:module')
-  return createRequire(import.meta.url)('node:sqlite')
-})
 
 import { closeDb, getMediaPath, initDb, insertMedia, removeMedia } from '../src/main/db'
 

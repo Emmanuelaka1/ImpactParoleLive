@@ -6,7 +6,6 @@ import { useTempProfileDb } from './helpers/tempProfileDb'
 
 // Styles de l'horloge et des minuteurs enregistrés dans app_settings, sur une vraie base SQLite d'un profil temporaire.
 vi.mock('electron', async () => (await import('./helpers/tempProfileDb')).electronMock())
-vi.mock('node:sqlite', async () => (await import('./helpers/tempProfileDb')).nativeSqlite())
 
 import { closeDb, getSettingsView, initDb, saveSettings } from '../src/main/db'
 

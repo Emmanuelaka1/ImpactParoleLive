@@ -7,7 +7,6 @@ import { profilePaths, useTempProfileDb } from './helpers/tempProfileDb'
 // Écritures de la bibliothèque (chants, recueils, comptes à rebours, historiques audio et TTS,
 // médias, recherche biblique) sur une vraie base SQLite, dans un profil temporaire.
 vi.mock('electron', async () => (await import('./helpers/tempProfileDb')).electronMock())
-vi.mock('node:sqlite', async () => (await import('./helpers/tempProfileDb')).nativeSqlite())
 
 import {
   addSongToCollection,

@@ -7,7 +7,6 @@ import { nativeSqlite, profilePaths, useTempProfileDb } from './helpers/tempProf
 
 // Thèmes de l'utilisateur et usage des fonds sur une vraie base SQLite, dans un profil temporaire.
 vi.mock('electron', async () => (await import('./helpers/tempProfileDb')).electronMock())
-vi.mock('node:sqlite', async () => (await import('./helpers/tempProfileDb')).nativeSqlite())
 
 import {
   closeDb,

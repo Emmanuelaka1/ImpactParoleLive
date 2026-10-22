@@ -18,10 +18,6 @@ vi.mock('electron', () => ({
   ipcMain: { handle: (channel: string, handler: (...args: unknown[]) => unknown) => electron.handlers.set(channel, handler) },
   dialog: { showOpenDialog: async () => ({ canceled: !electron.chosen, filePaths: electron.chosen ? [electron.chosen] : [] }) }
 }))
-vi.mock('node:sqlite', async () => {
-  const { createRequire } = await import('node:module')
-  return createRequire(import.meta.url)('node:sqlite')
-})
 
 import { bundledBibleImportPlan, closeDb, initDb, searchReference } from '../src/main/db'
 import { runBibleImportWorker } from '../src/main/bibleImport'

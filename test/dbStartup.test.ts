@@ -13,11 +13,6 @@ vi.mock('electron', () => ({ app: {
   getAppPath: () => paths.resources,
   getPath: () => paths.profile
 } }))
-// Vite 5 does not classify the newer node:sqlite builtin; delegate to Node.
-vi.mock('node:sqlite', async () => {
-  const { createRequire } = await import('node:module')
-  return createRequire(import.meta.url)('node:sqlite')
-})
 
 import {
   bundledBibleImportPlan,
