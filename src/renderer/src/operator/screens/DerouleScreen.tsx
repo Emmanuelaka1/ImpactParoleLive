@@ -86,10 +86,18 @@ export default function DerouleScreen({
   // Le bandeau « Annuler » reste affiché tant qu'il a le focus ou le survol (délai réglable, WCAG 2.2.1).
   const undoHold = useRef({ focus: false, hover: false })
   const undoBannerRef = useRef<HTMLDivElement>(null)
+  const undoButtonRef = useRef<HTMLButtonElement>(null)
+  // Annonce de la suppression, posée une seule fois par armUndo et distincte du bandeau visible :
+  // celui-ci est masqué pendant chaque enregistrement puis réaffiché, et sa réinsertion dans la
+  // région live ferait répéter « … retiré du déroulé » après un simple déplacement.
+  // La clé change à chaque armement : une nouvelle suppression est annoncée même à libellé identique.
+  const [undoAnnouncement, setUndoAnnouncement] = useState<{ key: number; text: string } | null>(null)
+  const undoAnnouncementSeq = useRef(0)
   // Après une suppression ou une annulation, le focus va sur le bouton « Supprimer » de cet élément
   // (ou sur « Ajouter » s'il n'en reste aucun) plutôt que de retomber sur la page, où Entrée projetterait.
   // Pas sur la ligne elle-même : son focus la sélectionnerait, et Entrée la projetterait.
-  const [pendingFocus, setPendingFocus] = useState<{ id: number | null } | null>(null)
+  // Si l'annulation échoue, il revient sur « Annuler », réaffiché pour un nouvel essai.
+  const [pendingFocus, setPendingFocus] = useState<{ id: number | null; undo?: boolean } | null>(null)
   const removeButtons = useRef(new Map<number, HTMLButtonElement>())
   const addButtonRef = useRef<HTMLButtonElement>(null)
 
@@ -98,9 +106,13 @@ export default function DerouleScreen({
     operationQueue.current = pending.catch(() => undefined)
     return pending
   }
+  const expireUndo = (): void => {
+    setRemoved(null)
+    setUndoAnnouncement(null)
+  }
   const clearUndo = (): void => {
     clearTimeout(undoTimer.current)
-    setRemoved(null)
+    expireUndo()
   }
   const resetServiceSelection = (): void => {
     clearUndo()
@@ -222,7 +234,8 @@ export default function DerouleScreen({
     const target = pendingFocus
     if (!target || mutationDisabled) return
     setPendingFocus(null)
-    const button = target.id == null ? addButtonRef.current : removeButtons.current.get(target.id)
+    const button = target.undo ? undoButtonRef.current
+      : target.id == null ? addButtonRef.current : removeButtons.current.get(target.id)
     ;(button ?? addButtonRef.current)?.focus()
   }, [pendingFocus, items, mutationDisabled])
   // Ctrl+Z annule la dernière suppression tant que le bandeau est visible.
@@ -341,11 +354,13 @@ export default function DerouleScreen({
   }
   const startUndoTimer = (): void => {
     clearTimeout(undoTimer.current)
-    undoTimer.current = setTimeout(() => setRemoved(null), UNDO_DELAY_MS)
+    undoTimer.current = setTimeout(expireUndo, UNDO_DELAY_MS)
   }
   const armUndo = (entry: RemovedEntry): void => {
     undoHold.current = { focus: false, hover: false }
     setRemoved(entry)
+    undoAnnouncementSeq.current += 1
+    setUndoAnnouncement({ key: undoAnnouncementSeq.current, text: t('deroule.itemRemoved', { label: entry.item.label }) })
     startUndoTimer()
   }
   /** Focus ou survol du bandeau : le délai est suspendu, puis repart en entier quand les deux cessent. */
@@ -385,7 +400,12 @@ export default function DerouleScreen({
     // Échec de l'enregistrement : l'annulation reste proposée, sinon l'élément serait perdu.
     void commit(next).then((saved) => {
       if (!saved) {
-        if (serviceIdRef.current === pending.serviceId) armUndo(pending)
+        if (serviceIdRef.current === pending.serviceId) {
+          armUndo(pending)
+          // Le bouton qui avait le focus a disparu pendant l'enregistrement : sans cela le focus
+          // resterait sur la page, et Entrée (pour réessayer) projetterait l'aperçu.
+          if (focusInBanner) setPendingFocus({ id: null, undo: true })
+        }
         return
       }
       if (focusInBanner) setPendingFocus({ id: item.id })
@@ -556,23 +576,26 @@ export default function DerouleScreen({
       {operationError && <div className="hintline danger" role="alert">{t(operationError)} {needsReload && <button className="btn" onClick={() => setReload((value) => value + 1)}>{t('deroule.reload')}</button>}</div>}
       {backgroundApplyError && <div className="hintline danger" role="alert">{t('deroule.backgroundApplyError')}</div>}
       {notice && !loading && !saving && <div className="flashline" role="status"><i aria-hidden="true" className="ti ti-check" /> {notice}</div>}
-      {/* Région d'annonce montée en permanence (vide, elle ne prend aucune place) : un bandeau
-          inséré déjà rempli n'est pas annoncé de façon fiable. */}
-      <div className="deroule-undo-live" role="status">
-        {undoVisible && removed && (
-          <div
-            ref={undoBannerRef}
-            className="flashline deroule-undo"
-            onFocus={() => holdUndo('focus', true)}
-            onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) holdUndo('focus', false) }}
-            onMouseEnter={() => holdUndo('hover', true)}
-            onMouseLeave={() => holdUndo('hover', false)}
-          >
-            <i aria-hidden="true" className="ti ti-check" /> {t('deroule.itemRemoved', { label: removed.item.label })}
-            <button className="btn" disabled={mutationDisabled} onClick={undoRemove}><i aria-hidden="true" className="ti ti-arrow-back-up" /> {t('deroule.undo')}</button>
-          </div>
-        )}
+      {/* Région d'annonce montée en permanence et masquée visuellement : un texte inséré dans une
+          région déjà présente est annoncé de façon fiable. Elle ne dépend que de l'armement de
+          l'annulation, pas des enregistrements qui masquent temporairement le bandeau ci-dessous. */}
+      <div className="deroule-undo-live sr-only" role="status">
+        {undoAnnouncement && <span key={undoAnnouncement.key}>{undoAnnouncement.text}</span>}
       </div>
+      {undoVisible && removed && (
+        <div
+          ref={undoBannerRef}
+          className="flashline deroule-undo"
+          onFocus={() => holdUndo('focus', true)}
+          onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) holdUndo('focus', false) }}
+          onMouseEnter={() => holdUndo('hover', true)}
+          onMouseLeave={() => holdUndo('hover', false)}
+        >
+          {/* Texte déjà exposé par la région d'annonce juste avant : masqué ici pour ne pas le lire deux fois. */}
+          <i aria-hidden="true" className="ti ti-check" /><span aria-hidden="true">{t('deroule.itemRemoved', { label: removed.item.label })}</span>
+          <button ref={undoButtonRef} className="btn" disabled={mutationDisabled} onClick={undoRemove}><i aria-hidden="true" className="ti ti-arrow-back-up" /> {t('deroule.undo')}</button>
+        </div>
+      )}
       {serviceDraft?.template === null && serviceForm}
       {templatesOpen && library && (
         <section id="deroule-templates" className="deroule-templates" aria-label={t('deroule.templates')}>

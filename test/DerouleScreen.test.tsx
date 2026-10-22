@@ -14,6 +14,7 @@ vi.mock('@/lib/api', () => ({
 
 import { LangContext } from '@/lib/i18n'
 import DerouleScreen, { UNDO_DELAY_MS } from '@/operator/screens/DerouleScreen'
+import { recordAnnouncements } from './liveRegion'
 
 const items: DerouleItem[] = [
   { id: 1, order: 1, type: 'verse', label: 'Jean 3:16', payload: { kind: 'verse', reference: 'Jean 3:16', text: 'Car Dieu a tant aimé le monde.' } },
@@ -136,7 +137,7 @@ describe('Déroulé — sélection, projection et clavier', () => {
     const trash = within(row('Grâce infinie')).getByRole('button', { name: 'Supprimer' })
     expect(trash).toHaveAttribute('title', 'Supprimer')
     fireEvent.click(trash)
-    expect(await screen.findByText('« Grâce infinie » retiré du déroulé.')).toBeInTheDocument()
+    expect(await screen.findByText('« Grâce infinie » retiré du déroulé.', { selector: '.deroule-undo span' })).toBeInTheDocument()
     // L'ajout reprend l'identifiant libéré (2) : l'élément restauré en reçoit un nouveau.
     fireEvent.click(screen.getByRole('button', { name: 'Ajouter un élément' }))
     await waitFor(() => expect(save).toHaveBeenCalledTimes(2))
@@ -195,7 +196,7 @@ describe('Déroulé — annulation d’une suppression de l’élément en direc
     expect(within(row('Annonces de la semaine')).getByText('À suivre')).toBeInTheDocument()
 
     remove('Grâce infinie')
-    expect(await screen.findByText('« Grâce infinie » retiré du déroulé.')).toBeInTheDocument()
+    expect(await screen.findByText('« Grâce infinie » retiré du déroulé.', { selector: '.deroule-undo span' })).toBeInTheDocument()
     // Plus rien n'est en direct dans la liste : le marqueur retombe sur le premier élément.
     expect(screen.queryByText('En direct')).not.toBeInTheDocument()
     expect(within(row('Jean 3:16')).getByText('À suivre')).toBeInTheDocument()
@@ -309,10 +310,73 @@ describe('Déroulé — suppression au clavier et annulation accessible', () => 
     const region = liveRegion()
     expect(region).toHaveAttribute('role', 'status')
     expect(region).toBeEmptyDOMElement()
+    const recorder = recordAnnouncements(region)
     removeWithKeyboard('Grâce infinie')
     await waitFor(() => expect(region).toHaveTextContent('« Grâce infinie » retiré du déroulé.'))
     expect(liveRegion()).toBe(region)
-    expect(within(region).getByRole('button', { name: 'Annuler' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Annuler' })).toBeInTheDocument()
+    recorder.stop()
+    expect(recorder.announcements).toEqual(['« Grâce infinie » retiré du déroulé.'])
+  })
+
+  it('n’annonce pas de nouveau la suppression après un déplacement fait pendant le délai d’annulation', async () => {
+    renderScreen()
+    await screen.findByRole('button', { name: 'Projeter Jean 3:16' })
+    const recorder = recordAnnouncements(liveRegion())
+    fireEvent.click(trash('Jean 3:16'))
+    await screen.findByRole('button', { name: 'Annuler' })
+
+    // Bouton « Descendre », puis Alt+Flèche bas : le bandeau est masqué pendant chaque enregistrement.
+    fireEvent.click(within(row('Grâce infinie')).getByRole('button', { name: 'Descendre' }))
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Annuler' })).toBeEnabled())
+    const lab = screen.getByRole('button', { name: 'Projeter Grâce infinie' })
+    fireEvent.keyDown(lab, { key: 'ArrowUp', altKey: true })
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(3))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Annuler' })).toBeEnabled())
+    recorder.stop()
+
+    expect(recorder.announcements).toEqual(['« Jean 3:16 » retiré du déroulé.'])
+  })
+
+  it('annonce chaque nouvelle suppression, même d’un élément au libellé identique', async () => {
+    current.mockResolvedValue([...threeItems, { id: 4, order: 4, type: 'announcement', label: 'Annonces de la semaine' }])
+    renderScreen()
+    await screen.findByRole('button', { name: 'Projeter Jean 3:16' })
+    const region = liveRegion()
+    const removeFirstAnnouncement = (): void => {
+      const lab = screen.getAllByRole('button', { name: 'Projeter Annonces de la semaine' })[0]
+      fireEvent.click(within(lab.closest('.drow') as HTMLElement).getByRole('button', { name: 'Supprimer' }))
+    }
+    removeFirstAnnouncement()
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Annuler' })).toBeEnabled())
+    const first = region.firstElementChild
+    expect(first).toHaveTextContent('« Annonces de la semaine » retiré du déroulé.')
+    // Un texte identique laissé en place ne serait pas annoncé : le nœud doit être remplacé.
+    const added: Node[] = []
+    const observer = new MutationObserver((records) => records.forEach((record) => added.push(...Array.from(record.addedNodes))))
+    observer.observe(region, { childList: true, subtree: true })
+    removeFirstAnnouncement()
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Annuler' })).toBeEnabled())
+    observer.disconnect()
+    expect(region.firstElementChild).not.toBe(first)
+    expect(region).toHaveTextContent('« Annonces de la semaine » retiré du déroulé.')
+    expect(added).toHaveLength(1)
+  })
+
+  it('rend le focus à « Annuler » si l’annulation au clavier échoue, pour qu’Entrée ne projette pas', async () => {
+    renderScreen()
+    await screen.findByRole('button', { name: 'Projeter Grâce infinie' })
+    removeWithKeyboard('Grâce infinie')
+    const undo = await screen.findByRole('button', { name: 'Annuler' })
+    act(() => undo.focus())
+    save.mockRejectedValueOnce(new Error('database is locked'))
+    fireEvent.click(undo)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Impossible d’enregistrer les modifications')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Annuler' })).toHaveFocus())
+    expect(window.document.activeElement).not.toBe(window.document.body)
   })
 
   it('suspend le délai d’annulation tant que le bandeau a le focus ou le survol', async () => {
