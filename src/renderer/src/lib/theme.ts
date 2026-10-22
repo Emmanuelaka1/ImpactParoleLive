@@ -58,7 +58,7 @@ export const THEMES: Record<string, ThemeVars> = {
   Aurora: {
     '--bg': '#0c0a16', '--bg2': '#141027', '--bg3': '#1c1736', '--line': '#2c2548',
     '--txt': '#ece8fb', '--muted': '#aaa0cf', '--hint': '#9187ba',
-    '--accent': '#8b5cf6', '--accent2': '#22d3ee', '--accent-ink': '#120a27', '--slide': '#080612',
+    '--accent': '#a07af8', '--accent2': '#22d3ee', '--accent-ink': '#120a27', '--slide': '#080612',
     '--warn': '#fbbf24', '--danger': '#fb7185',
     '--danger-ink': '#160807', '--pastor': '#5aa6ff', '--highlight': '#f1c875', '--color-scheme': 'dark',
     '--p-font': "'Archivo Variable', 'Archivo', system-ui, sans-serif", '--p-color': '#ffffff', '--p-align': 'center',

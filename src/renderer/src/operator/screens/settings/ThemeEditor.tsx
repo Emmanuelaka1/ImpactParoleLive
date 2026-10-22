@@ -78,6 +78,17 @@ export interface ThemeEditorProps {
   labelOf: (ref: string, themes: readonly CustomTheme[]) => string
 }
 
+/**
+ * Amène `element` en haut de la liste des réglages qui défile (`.settings-sections`) en ne faisant
+ * défiler qu'elle : scrollIntoView remonte tous les ancêtres défilables, et décalait la racine du
+ * document (barre du haut hors écran jusqu'au changement d'onglet).
+ */
+export function scrollToSettingsTop(element: Pick<HTMLElement, 'closest' | 'getBoundingClientRect'> | null): void {
+  const scroller = element?.closest<HTMLElement>('.settings-sections')
+  if (!element || !scroller) return
+  scroller.scrollTop += element.getBoundingClientRect().top - scroller.getBoundingClientRect().top
+}
+
 /** Éditeur de thème : brouillon local tant qu'il n'est pas enregistré, aperçu et contrastes en direct. */
 export default function ThemeEditor({
   initial, isNew: initiallyNew, themes, activeTheme, backgrounds, defaultBackgroundId, scrim, onSaved, onDeleted, onClose, labelOf
@@ -106,7 +117,7 @@ export default function ThemeEditor({
     mounted.current = true
     // L'éditeur remplace la galerie : il vient en haut de la zone qui défile et le focus le suit
     // (lecteurs d'écran, clavier).
-    rootRef.current?.scrollIntoView?.({ block: 'start' })
+    scrollToSettingsTop(rootRef.current)
     headingRef.current?.focus({ preventScroll: true })
     return () => { mounted.current = false }
   }, [])

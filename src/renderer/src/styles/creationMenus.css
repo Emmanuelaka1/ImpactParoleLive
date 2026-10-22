@@ -77,11 +77,11 @@
 .content-tts .tts-text-meta > small,
 .content-tts .tts-ai-state { font-size: 11px; line-height: 1.4; }
 .content-tts .tts-voice-list { gap: 9px; padding: 1px; }
-.content-tts .tts-voice-card { min-height: 68px; background: var(--bg3); }
+.content-tts .tts-voice-card { min-height: 68px; }
 .content-tts .tts-voice-card:hover { transform: none; }
 .content-tts .tts-voice-card strong { white-space: normal; line-height: 1.35; }
 .content-tts .tts-voice-card small { font-size: 11px; }
-.content-tts .tts-models button { padding: 12px; gap: 6px; background: var(--bg3); }
+.content-tts .tts-models button { padding: 12px; gap: 6px; }
 .content-tts .tts-models strong { font-size: 12px; }
 .content-tts .tts-models small { font-size: 11px; line-height: 1.45; color: var(--muted); }
 .content-tts .tts-language,
@@ -132,6 +132,9 @@
 .content-visuels .visual-inline { gap: 12px; }
 .content-visuels .visual-inline > label .fselect { min-height: 38px; }
 .content-visuels .visual-fields > .visual-inline > label { min-width: 100px; }
+/* Style : libellé puis puces, empilés comme Format et Variantes, de 1024 à 1920 px. */
+.content-visuels .visual-fields .frow { flex-direction: column; gap: 6px; border-bottom: 0; }
+.content-visuels .visual-fields .frow > .chips { margin: 0; }
 .content-visuels .visual-generate-actions { margin-top: 16px; }
 .content-visuels .visual-generate-actions .btn { min-height: 40px; min-width: 130px; justify-content: center; }
 .content-visuels .visual-history-head { justify-content: space-between; margin-top: 22px; }

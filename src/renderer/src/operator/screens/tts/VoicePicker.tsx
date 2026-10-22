@@ -44,7 +44,7 @@ export default function VoicePicker({
     <>
       <div className="tts-section-head">
         <span>
-          <i aria-hidden="true" className="ti ti-user-sound" /> {provider === 'local' ? t('tts.referenceVoice') : t('tts.voice')}
+          <i aria-hidden="true" className="ti ti-microphone" /> {provider === 'local' ? t('tts.referenceVoice') : t('tts.voice')}
         </span>
         <span>{provider === 'local' ? samples.length : voices.length} {t('tts.available')}</span>
       </div>

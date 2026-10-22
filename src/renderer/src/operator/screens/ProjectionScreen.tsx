@@ -206,7 +206,7 @@ export default function ProjectionScreen({
                 </>
               ) : (
                 <div className="projection-empty-content" role="status">
-                  <i className="ti ti-layout-empty" aria-hidden="true" />
+                  <i className="ti ti-layout-off" aria-hidden="true" />
                   <strong>{t('proj.noContent')}</strong>
                   <span>{t('proj.selectContentHint')}</span>
                 </div>

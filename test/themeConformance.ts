@@ -40,6 +40,12 @@ export interface ConformanceOptions {
   strict?: boolean
   /** --slide coloré historique (Contraste, Studio Vert) : jetons de projection non vérifiés. */
   skipSlide?: boolean
+  /**
+   * Thèmes intégrés : l'accent sert aussi de texte sur --bg3 (compteurs, sorties de curseur, avatars) et la
+   * durée d'une prise en cours doit rester lisible. Le moteur des thèmes générés (themeBuilder) ne garantit
+   * pas encore ces deux cas : ils ne sont exigés que des thèmes intégrés.
+   */
+  builtIn?: boolean
 }
 
 /** Manquements d'un thème aux exigences de contraste (liste vide = conforme). */
@@ -66,6 +72,15 @@ export function themeConformanceFailures(name: string, v: ThemeVars, options: Co
   for (const token of ['--warn', '--danger']) {
     atLeast(`badge ${token}`, contrast(mix(v[token], v['--txt'], 0.84), mix(v[token], v['--bg2'], 0.1)), 4.5)
   }
+  // Accent employé comme texte sur les surfaces de la console, et encre des aplats d'accent.
+  atLeast('--accent sur --bg2', contrast(v['--accent'], v['--bg2']), 4.5)
+  atLeast('--accent-ink sur --accent', contrast(v['--accent-ink'], v['--accent']), 4.5)
+  if (options.builtIn) {
+    atLeast('--accent sur --bg3', contrast(v['--accent'], v['--bg3']), 4.5)
+    // Durée d'une prise en cours (.capture-console.recording .big-timer) : --danger rapproché de --txt (72 %)
+    // sur la console teintée de 5 % de --danger. Texte de 32 à 72 px, exigé à 4,5:1 pour garder de la marge.
+    atLeast('durée de captation', contrast(mix(v['--danger'], v['--txt'], 0.72), mix(v['--danger'], v['--bg3'], 0.05)), 4.5)
+  }
   // Bouton d'arrêt : encre posée sur --danger.
   atLeast('--danger-ink sur --danger', contrast(v['--danger-ink'], v['--danger']), 4.5)
   // Jetons de projection lisibles sur le fond --slide des sorties.
@@ -76,8 +91,7 @@ export function themeConformanceFailures(name: string, v: ThemeVars, options: Co
   if (options.strict) {
     for (const bg of ['--bg', '--bg2', '--bg3']) atLeast(`--txt sur ${bg}`, contrast(v['--txt'], v[bg]), 7)
     for (const token of ['--muted', '--hint']) atLeast(`${token} sur --bg3`, contrast(v[token], v['--bg3']), 4.5)
-    for (const bg of ['--bg', '--bg2']) atLeast(`--accent sur ${bg}`, contrast(v['--accent'], v[bg]), 4.5)
-    atLeast('--accent-ink sur --accent', contrast(v['--accent-ink'], v['--accent']), 4.5)
+    atLeast('--accent sur --bg', contrast(v['--accent'], v['--bg']), 4.5)
     atLeast('--p-color sur --slide', contrast(v['--p-color'], v['--slide']), 7)
     atLeast('--p-ref-color sur --slide', contrast(v['--p-ref-color'], v['--slide']), 4.5)
     atLeast('badge de version', contrast(VERSION_BADGE_INK, v['--p-accent']), 4.5)

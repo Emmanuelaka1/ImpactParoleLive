@@ -32,6 +32,8 @@ export default defineConfig({
   webServer: {
     command: 'npx vite --config vite.browser.config.mjs --host 127.0.0.1',
     url: 'http://127.0.0.1:5180',
+    // Hors CI, un serveur déjà ouvert sur 5180 est réutilisé sans prévenir, même s'il sert un autre
+    // checkout ou worktree : voir golden/README.md.
     reuseExistingServer: !process.env.CI,
     timeout: 30_000
   }
