@@ -167,6 +167,30 @@ describe('recueils de chants', () => {
     expect(getSongCollections(beta)).toEqual([louange.id])
   })
 
+  it('keeps the place of a song in its other collections when the editor checks or unchecks one', () => {
+    const { alpha, beta, gamma } = songs()
+    const louange = createCollection('Louange')
+    const jeunesse = createCollection('Jeunesse')
+    const noel = createCollection('Noël')
+    for (const id of [alpha, beta, gamma]) addSongToCollection(louange.id, id)
+    reorderCollectionSongs(louange.id, [gamma, beta, alpha])
+    addSongToCollection(jeunesse.id, beta)
+    addSongToCollection(noel.id, gamma)
+
+    // On coche Jeunesse pour Gamma puis pour Alpha : ils s'ajoutent en fin de liste…
+    setSongCollections(gamma, [louange.id, jeunesse.id, noel.id])
+    setSongCollections(alpha, [louange.id, jeunesse.id])
+    expect(titles(jeunesse.id)).toEqual(['Beta', 'Gamma', 'Alpha'])
+    // … sans perdre la place choisie par glisser-déposer dans Louange.
+    expect(titles(louange.id)).toEqual(['Gamma', 'Beta', 'Alpha'])
+
+    // On décoche Noël pour Gamma : les autres recueils ne bougent pas.
+    setSongCollections(gamma, [louange.id, jeunesse.id])
+    expect(titles(noel.id)).toEqual([])
+    expect(titles(louange.id)).toEqual(['Gamma', 'Beta', 'Alpha'])
+    expect(titles(jeunesse.id)).toEqual(['Beta', 'Gamma', 'Alpha'])
+  })
+
   it('removes a collection with its links, never the songs', () => {
     const { alpha, beta } = songs()
     const louange = createCollection('Louange')

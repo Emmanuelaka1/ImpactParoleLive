@@ -1462,11 +1462,18 @@ export function getSongCollections(songId: number): number[] {
   return (db.prepare('SELECT collection_id AS id FROM song_collection_items WHERE song_id = ?').all(songId) as unknown as { id: number }[]).map((r) => r.id)
 }
 
+/**
+ * Fixe les recueils d'un chant (éditeur) : seuls les liens retirés sont supprimés, et le chant
+ * est ajouté en fin des recueils nouvellement cochés. Il garde ainsi sa place (fixée par
+ * glisser-déposer) dans les recueils où il figurait déjà.
+ */
 export function setSongCollections(songId: number, collectionIds: number[]): void {
   txn(() => {
-    db.prepare('DELETE FROM song_collection_items WHERE song_id = ?').run(songId)
-    const ins = db.prepare('INSERT OR IGNORE INTO song_collection_items (collection_id, song_id) VALUES (?, ?)')
-    for (const cid of collectionIds) ins.run(cid, songId)
+    const wanted = new Set(collectionIds)
+    const current = new Set(getSongCollections(songId))
+    const del = db.prepare('DELETE FROM song_collection_items WHERE collection_id = ? AND song_id = ?')
+    for (const cid of current) if (!wanted.has(cid)) del.run(cid, songId)
+    for (const cid of wanted) if (!current.has(cid)) addSongToCollection(cid, songId)
   })
 }
 
