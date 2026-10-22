@@ -14,13 +14,15 @@ vi.mock('@/lib/api', () => ({
     }
   }
 }))
-vi.mock('@/lib/deroule', () => ({ addToDeroule: vi.fn() }))
+vi.mock('@/lib/deroule', async (importOriginal) => ({ ...await importOriginal<typeof import('@/lib/deroule')>(), addToDeroule: vi.fn() }))
 
 import { LangContext } from '@/lib/i18n'
 import { api } from '@/lib/api'
+import { addToDeroule } from '@/lib/deroule'
 import ChantsScreen from '@/operator/screens/ChantsScreen'
 import { clearSongDraftSession } from '@/lib/songDraftSession'
 import type { Stage } from '@/operator/stage'
+import { recordAnnouncements } from './liveRegion'
 
 const first: SongDetail = {
   id: 1, title: 'À toi la gloire', author: 'Edmond Budry', language: 'fr', ccli: null,
@@ -102,6 +104,32 @@ describe('ChantsScreen — recherche et sélection', () => {
     expect(screen.getByRole('button', { name: third.title })).toHaveAttribute('aria-pressed', 'true')
   })
 
+  it('n’annonce le nombre de chants qu’une fois stable, sans compte vide ni périmé', async () => {
+    // Par petits pas : les effets (dont le minuteur de useSettled) s'arment entre deux pas.
+    const wait = async (ms: number): Promise<void> => {
+      for (let elapsed = 0; elapsed < ms; elapsed += 50) await act(async () => { await vi.advanceTimersByTimeAsync(50) })
+    }
+    render(<ChantsScreen stage={stage()} />)
+    // Écoutées dès le montage : ni « 0 chant » (valeur du montage) ni l'ancien total ne doivent être lus.
+    const recorders = screen.getAllByRole('status').map((region) => ({ region, ...recordAnnouncements(region) }))
+    await wait(900)
+    const counter = recorders.find(({ region }) => region.getAttribute('role') === 'status' && region.textContent === '3 chants')
+    expect(counter).toBeDefined()
+    expect(counter?.region).toHaveClass('sr-only')
+    expect(counter?.announcements).toEqual(['3 chants'])
+
+    vi.mocked(api.songs.list).mockResolvedValue([second])
+    fireEvent.change(screen.getByRole('textbox', { name: 'Rechercher un chant' }), { target: { value: 'digne' } })
+    await wait(300)
+    // La liste a répondu : le nouveau compte s'affiche, mais n'est pas encore annoncé.
+    expect(screen.getByText('1 chant trouvé')).toBeInTheDocument()
+    expect(counter?.announcements).toEqual(['3 chants'])
+    await wait(700)
+    expect(counter?.region).toHaveTextContent('1 chant trouvé')
+    expect(counter?.announcements).toEqual(['3 chants', '1 chant trouvé'])
+    recorders.forEach(({ stop }) => stop())
+  })
+
   it('propose de relancer une bibliothèque en erreur puis distingue une recherche vide', async () => {
     vi.mocked(api.songs.list).mockRejectedValueOnce(new Error('offline'))
     await open()
@@ -147,7 +175,7 @@ describe('ChantsScreen — édition', () => {
     fireEvent.change(text, { target: { value: source } })
     expect(within(screen.getByLabelText('Sections détectées')).getByText('Strophe 2')).toBeInTheDocument()
     expect(within(screen.getByLabelText('Sections détectées')).queryByText('Strophe 3')).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Sections', exact: true }))
+    fireEvent.click(screen.getByRole('button', { name: 'Sections' }))
     expect(screen.getByRole('textbox', { name: 'Paroles de la section 2' })).toHaveValue(definition)
     fireEvent.click(screen.getByRole('button', { name: 'Texte complet' }))
     expect(screen.getByRole('textbox', { name: 'Paroles du chant' })).toHaveValue(source)
@@ -237,6 +265,28 @@ describe('ChantsScreen — édition', () => {
     expect(screen.getByText('Pour l’éternité')).toBeInTheDocument()
   })
 
+  it('garde les noms de section libres quand on modifie le texte complet', async () => {
+    vi.mocked(api.songs.get).mockResolvedValue({
+      ...first,
+      sections: [
+        { type: 'Solo', order: 1, lyrics: 'Amen\nAlléluia' },
+        { type: 'Refrain final', order: 2, lyrics: 'Gloire' }
+      ]
+    })
+    await open()
+    fireEvent.click(screen.getByRole('button', { name: 'Modifier' }))
+    const text = screen.getByRole('textbox', { name: 'Paroles du chant' })
+    expect(text).toHaveValue('Solo\nAmen\nAlléluia\n\nRefrain final\nGloire')
+    fireEvent.change(text, { target: { value: 'Solo\nAmen\nAlléluia\n\nRefrain final\nGloire à Dieu' } })
+    expect(within(screen.getByLabelText('Sections détectées')).getByText('Refrain final')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    await flush()
+    expect(api.songs.save).toHaveBeenCalledWith(expect.objectContaining({ sections: [
+      { type: 'Solo', order: 1, lyrics: 'Amen\nAlléluia' },
+      { type: 'Refrain final', order: 2, lyrics: 'Gloire à Dieu' }
+    ] }))
+  })
+
   it('protège le brouillon avant de sélectionner un autre chant', async () => {
     await open()
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
@@ -314,7 +364,7 @@ describe('ChantsScreen — brouillon entre onglets', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Auteur' }), { target: { value: 'Auteur du brouillon' } })
     fireEvent.change(screen.getByRole('textbox', { name: 'CCLI' }), { target: { value: '123456' } })
     fireEvent.change(screen.getByRole('textbox', { name: 'Paroles du chant' }), { target: { value: 'Première ligne\nSuite\n\nRefrain\nSeconde partie' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Sections', exact: true }))
+    fireEvent.click(screen.getByRole('button', { name: 'Sections' }))
     fireEvent.change(screen.getByRole('textbox', { name: 'Nom de la section 2' }), { target: { value: 'Refrain final' } })
     view.unmount()
     vi.mocked(api.songs.list).mockResolvedValue([third, first])
@@ -322,7 +372,7 @@ describe('ChantsScreen — brouillon entre onglets', () => {
     expect(screen.getByRole('textbox', { name: 'Titre du chant' })).toHaveValue('Mon nouveau chant')
     expect(screen.getByRole('textbox', { name: 'Auteur' })).toHaveValue('Auteur du brouillon')
     expect(screen.getByRole('textbox', { name: 'CCLI' })).toHaveValue('123456')
-    expect(screen.getByRole('button', { name: 'Sections', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'Sections' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('textbox', { name: 'Nom de la section 2' })).toHaveValue('Refrain final')
     expect(screen.getByRole('textbox', { name: 'Paroles de la section 2' })).toHaveValue('Seconde partie')
     expect(api.songs.create).toHaveBeenCalledTimes(1)
@@ -542,6 +592,44 @@ describe('ChantsScreen — recueils', () => {
     await act(async () => pending.resolve([second]))
     expect(within(collection.parentElement!.parentElement!).getByRole('button', { name: second.title })).toBeInTheDocument()
   })
+
+  it('réordonne un recueil jusqu’en dernière position, à la souris comme au clavier', async () => {
+    vi.mocked(api.collections.list).mockResolvedValue([{ id: 4, name: 'Dimanche', count: 3 }])
+    vi.mocked(api.collections.songs).mockResolvedValue([first, second, third])
+    vi.mocked(api.collections.reorder).mockResolvedValue(undefined)
+    const { container } = render(<ChantsScreen stage={stage()} />)
+    await act(async () => { await vi.advanceTimersByTimeAsync(150) })
+    fireEvent.click(screen.getByRole('button', { name: 'Parcourir' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Dimanche', expanded: false }))
+    await flush()
+    const order = (): string[] => [...container.querySelectorAll('.row.sub')].map((row) => row.getAttribute('aria-label') ?? '')
+    const dragOf = (songId: number): object => ({ dataTransfer: { getData: () => JSON.stringify({ songId, fromColl: 4 }) } })
+
+    // Glissé sur le dernier chant en descendant : il passe après lui.
+    fireEvent.drop(screen.getByRole('button', { name: third.title }), dragOf(first.id))
+    await flush()
+    expect(api.collections.reorder).toHaveBeenLastCalledWith(4, [second.id, third.id, first.id])
+    expect(order()).toEqual([second.title, third.title, first.title])
+
+    // Déposé sur l'en-tête de son propre recueil : il passe en fin de liste.
+    fireEvent.drop(screen.getByRole('button', { name: 'Dimanche', expanded: true }).parentElement!, dragOf(second.id))
+    await flush()
+    expect(api.collections.reorder).toHaveBeenLastCalledWith(4, [third.id, first.id, second.id])
+
+    // Alt+↓ descend d'un cran et rend le focus au chant déplacé une fois l'enregistrement terminé.
+    const moved = screen.getByRole('button', { name: third.title })
+    act(() => moved.focus())
+    fireEvent.keyDown(moved, { key: 'ArrowDown', altKey: true })
+    await flush()
+    expect(api.collections.reorder).toHaveBeenLastCalledWith(4, [first.id, third.id, second.id])
+    expect(order()).toEqual([first.title, third.title, second.title])
+    expect(screen.getByRole('button', { name: third.title })).toHaveFocus()
+    // Sans Alt, ni en bout de liste, rien n'est enregistré.
+    fireEvent.keyDown(screen.getByRole('button', { name: second.title }), { key: 'ArrowDown' })
+    fireEvent.keyDown(screen.getByRole('button', { name: second.title }), { key: 'ArrowDown', altKey: true })
+    await flush()
+    expect(api.collections.reorder).toHaveBeenCalledTimes(3)
+  })
 })
 
 
@@ -554,16 +642,16 @@ describe('ChantsScreen — interface anglaise', () => {
     expect(screen.getByText('3 songs')).toBeInTheDocument()
     expect(screen.getByText('À toi la victoire')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Add to service plan' })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Edit', exact: true }))
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
     expect(screen.getByRole('textbox', { name: 'Song title' })).toHaveValue(first.title)
     expect(screen.getByRole('textbox', { name: 'Song lyrics' })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Sections', exact: true }))
+    fireEvent.click(screen.getByRole('button', { name: 'Sections' }))
     expect(screen.getByRole('textbox', { name: 'Section 1 name' })).toHaveValue('Strophe 1')
     expect(screen.getByRole('textbox', { name: 'Section 1 lyrics' })).toHaveValue('À toi la victoire')
     fireEvent.click(screen.getByRole('button', { name: 'Delete song' }))
     expect(confirm).toHaveBeenCalledWith('Permanently delete “À toi la gloire” and its lyrics?')
     vi.mocked(api.songs.save).mockRejectedValueOnce(new Error('disk full'))
-    fireEvent.click(screen.getByRole('button', { name: 'Save', exact: true }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await flush()
     expect(screen.getByRole('alert')).toHaveTextContent('Unable to save the song. Your changes are preserved; retry.')
   })
@@ -582,5 +670,51 @@ describe('ChantsScreen — interface anglaise', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Search songs' }), { target: { value: 'missing' } })
     await act(async () => { await vi.advanceTimersByTimeAsync(150) })
     expect(screen.getByText('No songs found for “missing”.')).toBeInTheDocument()
+  })
+
+  it('traduit le changement de déroulé survenu pendant un ajout au lieu d’afficher le code brut', async () => {
+    vi.mocked(addToDeroule).mockRejectedValueOnce(new Error('service-changed'))
+    render(<LangContext.Provider value="en"><ChantsScreen stage={stage()} /></LangContext.Provider>)
+    await act(async () => { await vi.advanceTimersByTimeAsync(150) })
+    fireEvent.click(screen.getByRole('button', { name: 'Add to service plan' }))
+    await flush()
+    expect(screen.getByRole('alert')).toHaveTextContent('The current service plan has changed.')
+    expect(screen.getByRole('alert')).not.toHaveTextContent('service-changed')
+  })
+})
+
+describe('ChantsScreen — import OpenLyrics', () => {
+  const importButton = (): HTMLElement => screen.getByRole('button', { name: 'Importer (OpenLyrics)' })
+
+  it('ne signale rien quand l’opérateur annule la boîte de dialogue', async () => {
+    await open()
+    vi.mocked(api.songs.importFile).mockResolvedValueOnce(null)
+    fireEvent.click(importButton())
+    await flush()
+    expect(api.songs.importFile).toHaveBeenCalledOnce()
+    expect(document.querySelector('.flashline')).toBeNull()
+    expect(screen.queryByText(/Import annulé/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('affiche en rouge l’échec d’un fichier non reconnu avec le détail français du main', async () => {
+    await open()
+    vi.mocked(api.songs.importFile).mockRejectedValueOnce(new Error('Fichier OpenLyrics non reconnu : aucun chant (titre ou couplet) trouvé.'))
+    fireEvent.click(importButton())
+    await flush()
+    const alert = screen.getByRole('alert')
+    expect(alert).toHaveTextContent('Impossible d’importer le chant. Vérifie le fichier OpenLyrics et réessaie.')
+    expect(alert).toHaveTextContent('(Fichier OpenLyrics non reconnu : aucun chant (titre ou couplet) trouvé.)')
+    expect(screen.queryByText(/Import annulé/)).not.toBeInTheDocument()
+  })
+
+  it('sélectionne et confirme un chant importé', async () => {
+    await open()
+    const imported: SongDetail = { ...second, id: 9, title: 'Grâce infinie' }
+    vi.mocked(api.songs.importFile).mockResolvedValueOnce(imported)
+    fireEvent.click(importButton())
+    await flush()
+    expect(screen.getByText('Chant importé : Grâce infinie')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 })

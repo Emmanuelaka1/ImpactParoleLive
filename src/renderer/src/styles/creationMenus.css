@@ -7,8 +7,8 @@
   letter-spacing: 0;
   text-transform: none;
 }
-:is(.content-audio, .content-tts, .content-visuels, .content-captation) .ch > i,
-:is(.content-audio, .content-tts, .content-visuels, .content-captation) .ch > span:first-child > i {
+/* Préfixe .op : sans lui, .op .content .ch > i (operatorDesign) grisait les icônes de Visuels et Captation. */
+.op :is(.content-audio, .content-tts, .content-visuels, .content-captation) :is(.ch > i, .ch > span:first-child > i) {
   color: var(--accent);
   font-size: 17px;
 }
@@ -29,7 +29,7 @@
 .content-audio .audio-input-card { min-width: 0; }
 .content-audio .audio-input-head > span { display: inline-flex; align-items: center; gap: 8px; }
 .content-audio .audio-capture-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 16px; }
-.content-audio .audio-capture-actions .hint { width: 100%; line-height: 1.5; color: var(--muted); }
+.content-audio .audio-capture-actions .hint { width: 100%; font-size: var(--fs-sm); line-height: 1.5; color: var(--muted); }
 .content-audio .micpanel { margin: 0 0 10px; padding: 14px; gap: 12px; background: var(--bg3); }
 .content-audio .microw:first-child { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; }
 .content-audio .miclabel { grid-column: 1 / -1; color: var(--txt); text-transform: none; letter-spacing: 0; font-size: 13px; }
@@ -77,11 +77,11 @@
 .content-tts .tts-text-meta > small,
 .content-tts .tts-ai-state { font-size: 11px; line-height: 1.4; }
 .content-tts .tts-voice-list { gap: 9px; padding: 1px; }
-.content-tts .tts-voice-card { min-height: 68px; background: var(--bg3); }
+.content-tts .tts-voice-card { min-height: 68px; }
 .content-tts .tts-voice-card:hover { transform: none; }
 .content-tts .tts-voice-card strong { white-space: normal; line-height: 1.35; }
 .content-tts .tts-voice-card small { font-size: 11px; }
-.content-tts .tts-models button { padding: 12px; gap: 6px; background: var(--bg3); }
+.content-tts .tts-models button { padding: 12px; gap: 6px; }
 .content-tts .tts-models strong { font-size: 12px; }
 .content-tts .tts-models small { font-size: 11px; line-height: 1.45; color: var(--muted); }
 .content-tts .tts-language,
@@ -108,6 +108,13 @@
 .content-tts .tts-audio-meta strong { white-space: normal; line-height: 1.35; }
 .content-tts .tts-audio-meta small { font-size: 11px; }
 .content-tts .tts-enhancement-panel { background: var(--bg3); }
+/* « Améliorer avec l'IA » reste mis en avant face au style neutre des boutons de la console. */
+.op .content-tts .btn.tts-enhance-button:not(:disabled):not(.primary) {
+  color: var(--txt);
+  border-color: color-mix(in srgb, var(--accent) 52%, var(--line));
+  background: color-mix(in srgb, var(--accent) 11%, var(--bg3));
+}
+.op .content-tts .btn.tts-enhance-button:not(:disabled):not(.primary):hover { border-color: var(--accent); }
 .content-tts .tts-enhancement-head strong { font-size: 13px; }
 .content-tts .tts-enhancement-head small { font-size: 12px; }
 
@@ -125,6 +132,9 @@
 .content-visuels .visual-inline { gap: 12px; }
 .content-visuels .visual-inline > label .fselect { min-height: 38px; }
 .content-visuels .visual-fields > .visual-inline > label { min-width: 100px; }
+/* Style : libellé puis puces, empilés comme Format et Variantes, de 1024 à 1920 px. */
+.content-visuels .visual-fields .frow { flex-direction: column; gap: 6px; border-bottom: 0; }
+.content-visuels .visual-fields .frow > .chips { margin: 0; }
 .content-visuels .visual-generate-actions { margin-top: 16px; }
 .content-visuels .visual-generate-actions .btn { min-height: 40px; min-width: 130px; justify-content: center; }
 .content-visuels .visual-history-head { justify-content: space-between; margin-top: 22px; }
@@ -145,20 +155,24 @@
 .content-visuels .visual-composer > .acts { padding-top: 14px; border-top: 1px solid var(--line); }
 
 /* Capture: source selection, broadcast preview, and audio recording. */
+.op .content-captation .browser-broadcast.live {
+  border-color: color-mix(in srgb, var(--accent2) 42%, var(--line));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent2) 14%, transparent);
+}
 .content-captation .broadcast-status { font-size: 12px; font-weight: 600; text-transform: none; letter-spacing: 0; }
 .content-captation .share-kind > button:not(.iconbtn) { flex: 1; justify-content: center; font-weight: 600; }
 .content-captation .share-source { padding: 7px; background: var(--bg3); }
 .content-captation .share-source span { font-size: 12px; padding-top: 9px; }
-.content-captation .share-source-empty { min-height: 110px; color: var(--muted); background: var(--bg3); font-size: 13px; }
 .content-captation .broadcast-start,
 .content-captation .broadcast-stop { min-height: 40px; justify-content: center; }
 .content-captation .broadcast-preview { min-height: 200px; }
 .content-captation .broadcast-preview video { min-height: 200px; max-height: 260px; }
 .content-captation .broadcast-preview-label { font-size: 12px; font-weight: 600; }
-.content-captation .broadcast-preview-empty { color: var(--muted); font-size: 13px; line-height: 1.5; }
+/* L'aperçu reste sombre (#03050a) quel que soit le thème : encre claire fixe. */
+.content-captation .broadcast-preview-empty { color: #aab4c8; font-size: 13px; line-height: 1.5; }
 .content-captation .capture-console { min-height: 230px; padding: 18px; gap: 14px; border-radius: 10px; background: var(--bg3); }
 .content-captation .capture-console.recording { background: color-mix(in srgb, var(--danger) 5%, var(--bg3)); }
-.op .content.content-captation .btn.capture-stop { color: #fff; background: var(--danger); border-color: var(--danger); }
+.op .content.content-captation .btn.capture-stop { color: var(--danger-ink); background: var(--danger); border-color: var(--danger); }
 .content-captation .capture-console .big-timer { font-size: 56px; font-variant-numeric: tabular-nums; letter-spacing: -.03em; }
 .content-captation .capture-console .timer-ctrls .btn { min-height: 38px; min-width: 140px; justify-content: center; }
 .content-captation .capture-state-copy strong { font-size: 14px; }
@@ -168,7 +182,7 @@
 .content-captation .capture-recordings-card .res { background: var(--bg3); }
 .content-captation .capture-recordings-card .r { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--txt); font-size: 14px; }
 .content-captation .capture-recordings-card .meta { flex-shrink: 0; font: 12px var(--mono); color: var(--muted); }
-.content-captation .capture-recordings-card audio { color-scheme: dark; height: 36px; }
+.content-captation .capture-recordings-card audio { color-scheme: var(--color-scheme, dark); height: 36px; }
 
 @container operator-workspace (max-width: 980px) {
   .content-audio .audio-screen { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -213,3 +227,13 @@
   .content-audio .microw:first-child .btn:last-child { grid-column: 1 / -1; }
   .content-audio .audio-capture-actions .btn { flex: 1 1 auto; justify-content: center; }
 }
+
+/* v2 · ai */
+/* Panneaux d'onglets ARIA : ils englobent les vues sans créer de boîte (mise en page inchangée). */
+.audio-result-panel,
+.tts-library-panel { display: contents; }
+/* Captation : l'actualisation des sources sort du tablist et reste à droite des onglets. */
+.content-captation .share-kind-row { display: flex; align-items: center; gap: 6px; }
+.content-captation .share-kind-row > .share-kind { flex: 1; min-width: 0; }
+.content-captation .capture-recordings-card audio { width: 100%; margin-top: 8px; }
+.content-captation .capture-recordings-card .acts { margin-top: 8px; }

@@ -12,6 +12,7 @@ node --no-warnings scripts/bench-startup.mjs --baseline-bundle-dir=artifacts/sta
 
 Le premier démarrage de chaque build utilise un profil vide distinct, vérifié avant lancement.
 Chaque profil doit importer les 14 Bibles et répondre à Jean/John 3:16 pour chacune.
+L'import se fait en tâche de fond : le banc attend `bible.importStatus` à `done` et note `biblesReadyMs` à part.
 Ces deux premiers lancements sont séparés des statistiques de redémarrage.
 Les redémarrages réutilisent la même base synthétique et son déroulé de 13 éléments.
 Les paires alternent avant/après puis après/avant ; aucun échantillon lent n'est retiré.

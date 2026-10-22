@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { createHash, randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, realpathSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
-import { isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 
 export interface PosterRecord {
   id: number
@@ -60,6 +60,64 @@ export function inspectPoster(record: PosterRecord, directory: string): { path?:
     if (record.error) return { status: 'unavailable' }
     return {}
   } catch { return { status: 'unavailable' } }
+}
+
+const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
+/** Taille maximale d'une vignette acceptée à l'écriture (cf. createVideoPosterService). */
+const MAX_POSTER_BYTES = 2_000_000
+
+/**
+ * Vignette PNG en data: URL (palette d'un thème tirée d'une vidéo), ou null : chemin absent,
+ * fichier illisible, trop grand ou qui n'est pas un PNG. Le chemin vient de `inspectPoster`
+ * (dossier des vignettes géré par l'application), jamais du renderer.
+ */
+export function posterDataUrl(path: string | null | undefined): string | null {
+  if (!path) return null
+  try {
+    // Taille contrôlée avant la lecture : un fichier démesuré n'est jamais chargé en mémoire.
+    const { size } = statSync(path)
+    if (size < 24 || size > MAX_POSTER_BYTES) return null
+    const png = readFileSync(path)
+    if (png.length > MAX_POSTER_BYTES || !png.subarray(0, 8).equals(PNG_SIGNATURE)) return null
+    return `data:image/png;base64,${png.toString('base64')}`
+  } catch {
+    return null
+  }
+}
+
+/** Images de la médiathèque dont la régie lit la palette : le canvas décode ces formats depuis une data: URL. */
+const PALETTE_IMAGE_TYPES: Record<string, string> = {
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif'
+}
+export const MAX_PALETTE_IMAGE_BYTES = 20 * 1024 * 1024
+
+/** Type MIME d'une image dont la palette est lisible (format connu, 20 Mo au plus), ou null. */
+export function paletteImageType(path: string | null | undefined): string | null {
+  if (!path) return null
+  const mime = PALETTE_IMAGE_TYPES[extname(path).toLowerCase()]
+  if (!mime) return null
+  try {
+    const { size } = statSync(path)
+    return size > 0 && size <= MAX_PALETTE_IMAGE_BYTES ? mime : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Image de la médiathèque en data: URL : une image `media://` « teinterait » le canvas de la régie,
+ * pas une data: URL. Taille contrôlée avant lecture ; null si absente, trop lourde ou d'un autre format.
+ */
+export function mediaImageDataUrl(path: string | null | undefined): string | null {
+  const mime = paletteImageType(path)
+  if (!mime || !path) return null
+  try {
+    const bytes = readFileSync(path)
+    if (bytes.length === 0 || bytes.length > MAX_PALETTE_IMAGE_BYTES) return null
+    return `data:${mime};base64,${bytes.toString('base64')}`
+  } catch {
+    return null
+  }
 }
 
 function removeManagedPoster(path: string | null, directory: string): void {

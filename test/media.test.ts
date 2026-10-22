@@ -48,7 +48,7 @@ describe('serveFile — requêtes Range', () => {
     expect(body[49]).toBe(149)
   })
 
-  it('Range suffixe "bytes=290-" plafonné à la fin du fichier', () => {
+  it('Range ouvert "bytes=290-" plafonné à la fin du fichier', () => {
     const r = serveFile(file, 'bytes=290-')
     expect(r.status).toBe(206)
     expect(r.headers.get('Content-Range')).toBe('bytes 290-299/300')
@@ -62,6 +62,28 @@ describe('serveFile — requêtes Range', () => {
     expect(r.headers.get('Content-Length')).toBe('300')
     const body = Buffer.from(await r.arrayBuffer())
     expect(body).toHaveLength(300)
+  })
+
+  it('Range suffixe "bytes=-10" → les 10 DERNIERS octets (RFC 9110)', async () => {
+    const r = serveFile(file, 'bytes=-10')
+    expect(r.status).toBe(206)
+    expect(r.headers.get('Content-Range')).toBe('bytes 290-299/300')
+    expect(r.headers.get('Content-Length')).toBe('10')
+    const body = Buffer.from(await r.arrayBuffer())
+    expect([...body]).toEqual([34, 35, 36, 37, 38, 39, 40, 41, 42, 43]) // octets 290..299 = (i % 256)
+  })
+
+  it('Range suffixe plus long que le fichier → fichier entier en 206', () => {
+    const r = serveFile(file, 'bytes=-500')
+    expect(r.status).toBe(206)
+    expect(r.headers.get('Content-Range')).toBe('bytes 0-299/300')
+  })
+
+  it('Range suffixe nul "bytes=-0" → 416, Range vide "bytes=-" → 200', () => {
+    expect(serveFile(file, 'bytes=-0').status).toBe(416)
+    const whole = serveFile(file, 'bytes=-')
+    expect(whole.status).toBe(200)
+    expect(whole.headers.get('Content-Length')).toBe('300')
   })
 
   it('Range hors limites → 416', () => {

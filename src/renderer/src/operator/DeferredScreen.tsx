@@ -1,5 +1,6 @@
-import { Component, Suspense, lazy, useState, type ComponentType, type ReactNode } from 'react'
+import { Suspense, lazy, memo, useState, type ComponentType, type ReactNode } from 'react'
 import { useT } from '@/lib/i18n'
+import { ErrorBoundary } from '@/components/ErrorBoundary'
 
 function ScreenLoading(): JSX.Element {
   const t = useT()
@@ -16,26 +17,26 @@ function ScreenLoadError({ retry }: { retry: () => void }): JSX.Element {
   )
 }
 
-class ScreenLoadBoundary extends Component<{ children: ReactNode; retry: () => void }, { failed: boolean }> {
-  state = { failed: false }
-
-  static getDerivedStateFromError(): { failed: boolean } {
-    return { failed: true }
-  }
-
-  render(): ReactNode {
-    return this.state.failed ? <ScreenLoadError retry={this.props.retry} /> : this.props.children
-  }
+/** Protège un écran déjà chargé (ex. la Bible) : une erreur de rendu n'éteint que cet écran, avec réessai. */
+export function ScreenBoundary({ children }: { children: ReactNode }): JSX.Element {
+  const [attempt, setAttempt] = useState(0)
+  return (
+    <ErrorBoundary key={attempt} fallback={<ScreenLoadError retry={() => setAttempt((value) => value + 1)} />}>
+      {children}
+    </ErrorBoundary>
+  )
 }
 
 /** Load secondary screens only when selected. The surrounding controls remain mounted
- * during loading or failure; retry replaces React.lazy's cached rejection, not the app. */
+ * during loading or failure; retry replaces React.lazy's cached rejection, not the app.
+ * L'écran est mémoïsé : un changement d'état de la coquille ne le re-rend que si ses props
+ * changent (la coquille lui passe des rappels stables). */
 export function deferredScreen<Props extends object>(load: () => Promise<{ default: ComponentType<Props> }>): ComponentType<Props> {
   // These screen components receive ordinary props, never a forwarded ref.
   const createScreen = (): ComponentType<Props> => lazy(load) as unknown as ComponentType<Props>
   let cached = createScreen()
 
-  return function DeferredScreen(props: Props): JSX.Element {
+  return memo(function DeferredScreen(props: Props): JSX.Element {
     const [{ Screen, attempt }, setScreen] = useState(() => ({ Screen: cached, attempt: 0 }))
     const retry = (): void => {
       cached = createScreen()
@@ -43,9 +44,9 @@ export function deferredScreen<Props extends object>(load: () => Promise<{ defau
     }
 
     return (
-      <ScreenLoadBoundary key={attempt} retry={retry}>
+      <ErrorBoundary key={attempt} fallback={<ScreenLoadError retry={retry} />}>
         <Suspense fallback={<ScreenLoading />}><Screen {...props} /></Suspense>
-      </ScreenLoadBoundary>
+      </ErrorBoundary>
     )
-  }
+  })
 }

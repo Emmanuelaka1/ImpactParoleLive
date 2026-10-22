@@ -21,17 +21,25 @@ extraResources:
     to: default-backgrounds
     filter:
       - "**/*.png"
+      # Vignettes de la grille des médias (scripts/build-background-thumbs.mjs).
+      - "**/*.webp"
   - from: scripts/local-tts-worker.py
     to: local-tts-worker.py
-asarUnpack:
-  - "**/*.node"
+  # Icône de fenêtre : dist:unsigned et dist:portable (signAndEditExecutable=false) ne
+  # retouchent pas l'exécutable, qui garderait sinon l'icône Electron dans la barre des tâches.
+  - from: build/icon.png
+    to: icon.png
+# Icônes : build/icon.svg est la source ; icon.ico (16 à 256 px) et icon.png (512 px) en sont le rendu.
 win:
   target: nsis
+  icon: build/icon.ico
 mac:
   target: dmg
   category: public.app-category.productivity
+  icon: build/icon.png
 linux:
   target: AppImage
+  icon: build/icon.png
 nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true

@@ -2,26 +2,36 @@ import type { AppSettingsView, MediaItem, ProjectionBackground } from '@shared/t
 
 export type BackgroundTarget = 'projection' | 'home' | 'return' | 'returnHome'
 
+/** Voile de lisibilité par défaut (45 %) quand aucun réglage n'est enregistré. */
+export const DEFAULT_SCRIM = 0.45
+
+/** Ordre d'affichage des cibles de fond (Projection, Paramètres). */
+export const BACKGROUND_TARGETS: readonly BackgroundTarget[] = ['projection', 'home', 'return', 'returnHome']
+
+/** Seule correspondance cible → clés de réglages (fond par défaut + voile). */
+export const BACKGROUND_SETTING_KEYS = {
+  projection: { id: 'defaultProjectionBackgroundId', scrim: 'defaultProjectionScrim' },
+  home: { id: 'defaultHomeBackgroundId', scrim: 'defaultHomeScrim' },
+  return: { id: 'defaultReturnBackgroundId', scrim: 'defaultReturnScrim' },
+  returnHome: { id: 'defaultReturnHomeBackgroundId', scrim: 'defaultReturnHomeScrim' }
+} as const satisfies Record<BackgroundTarget, { id: keyof AppSettingsView; scrim: keyof AppSettingsView }>
+
 export function clampScrim(value: number): number {
-  return Math.max(0, Math.min(1, Number.isFinite(value) ? value : 0.45))
+  return Math.max(0, Math.min(1, Number.isFinite(value) ? value : DEFAULT_SCRIM))
 }
 
 export function defaultBackgroundId(settings: AppSettingsView, target: BackgroundTarget): number | null {
-  switch (target) {
-    case 'projection': return settings.defaultProjectionBackgroundId
-    case 'home': return settings.defaultHomeBackgroundId ?? null
-    case 'return': return settings.defaultReturnBackgroundId
-    case 'returnHome': return settings.defaultReturnHomeBackgroundId ?? null
-  }
+  return settings[BACKGROUND_SETTING_KEYS[target].id] ?? null
 }
 
 export function defaultBackgroundScrim(settings: AppSettingsView, target: BackgroundTarget): number {
-  switch (target) {
-    case 'projection': return clampScrim(settings.defaultProjectionScrim)
-    case 'home': return clampScrim(settings.defaultHomeScrim ?? 0.45)
-    case 'return': return clampScrim(settings.defaultReturnScrim)
-    case 'returnHome': return clampScrim(settings.defaultReturnHomeScrim ?? 0.45)
-  }
+  return clampScrim(settings[BACKGROUND_SETTING_KEYS[target].scrim] ?? DEFAULT_SCRIM)
+}
+
+/** Patch de réglages pour une cible : exactement `{ defaultXBackgroundId, defaultXScrim }`. */
+export function backgroundSettingsPatch(target: BackgroundTarget, bgId: number | null, scrim: number): Partial<AppSettingsView> {
+  const keys = BACKGROUND_SETTING_KEYS[target]
+  return { [keys.id]: bgId, [keys.scrim]: scrim }
 }
 
 export function buildProjectionBackground(

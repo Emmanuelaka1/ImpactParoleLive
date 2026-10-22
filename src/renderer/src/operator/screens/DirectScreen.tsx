@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import type { DesktopCaptureSource, ProjectionPayload } from '@shared/types'
 import { api } from '@/lib/api'
 import { useT } from '@/lib/i18n'
 import type { Stage } from '../stage'
 
 const BROWSER_WINDOW_PATTERN = /(?:google chrome|microsoft edge|mozilla firefox|brave|opera|vivaldi|arc|chromium)/i
+type SourceMode = 'window' | 'browser'
+const SOURCE_MODES: SourceMode[] = ['browser', 'window']
 
 export function isBrowserWindowSource(source: Pick<DesktopCaptureSource, 'name'>): boolean {
   return BROWSER_WINDOW_PATTERN.test(source.name)
@@ -14,7 +16,9 @@ export default function DirectScreen({ stage, livePayload }: { stage: Stage; liv
   const t = useT()
   const [sources, setSources] = useState<DesktopCaptureSource[]>([])
   const [selectedId, setSelectedId] = useState('')
-  const [sourceMode, setSourceMode] = useState<'window' | 'browser'>('window')
+  const [sourceMode, setSourceMode] = useState<SourceMode>('window')
+  const tabsId = useId()
+  const tabRefs = useRef<Partial<Record<SourceMode, HTMLButtonElement | null>>>({})
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [localLiveSource, setLocalLiveSource] = useState<DesktopCaptureSource | null>(null)
@@ -88,6 +92,29 @@ export default function DirectScreen({ stage, livePayload }: { stage: Stage; liv
     setLocalLiveSource(null)
   }
 
+  // Motif d'onglets ARIA : un seul onglet dans l'ordre de tabulation, ←/→ (et Début/Fin) pour changer.
+  const onTabKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+    if (liveSource) return
+    const index = SOURCE_MODES.indexOf(sourceMode)
+    const next = event.key === 'ArrowRight' ? SOURCE_MODES[(index + 1) % SOURCE_MODES.length]
+      : event.key === 'ArrowLeft' ? SOURCE_MODES[(index + SOURCE_MODES.length - 1) % SOURCE_MODES.length]
+      : event.key === 'Home' ? SOURCE_MODES[0]
+      : event.key === 'End' ? SOURCE_MODES[SOURCE_MODES.length - 1]
+      : null
+    if (!next) return
+    event.preventDefault()
+    setSourceMode(next)
+    tabRefs.current[next]?.focus()
+  }
+  const tabProps = (mode: SourceMode) => ({
+    id: `${tabsId}-${mode}`,
+    role: 'tab',
+    'aria-selected': sourceMode === mode,
+    'aria-controls': `${tabsId}-panel`,
+    tabIndex: sourceMode === mode ? 0 : -1,
+    ref: (element: HTMLButtonElement | null) => { tabRefs.current[mode] = element }
+  })
+
   return (
     <section className={`card direct-share${liveSource ? ' live' : ''}`} aria-labelledby="direct-share-title">
       <div className="ch direct-share-head">
@@ -99,15 +126,15 @@ export default function DirectScreen({ stage, livePayload }: { stage: Stage; liv
       <p className="direct-share-intro">{t('direct.intro')}</p>
       <div className="direct-share-layout">
         <div className="direct-source-panel">
-          <div className="share-kind direct-source-kind" role="tablist" aria-label={t('direct.sourceType')}>
-            <button type="button" role="tab" aria-selected={sourceMode === 'browser'} className={sourceMode === 'browser' ? 'on' : ''} disabled={!!liveSource} onClick={() => setSourceMode('browser')}><i aria-hidden="true" className="ti ti-world-www" /> {t('direct.browser')}</button>
-            <button type="button" role="tab" aria-selected={sourceMode === 'window'} className={sourceMode === 'window' ? 'on' : ''} disabled={!!liveSource} onClick={() => setSourceMode('window')}><i aria-hidden="true" className="ti ti-app-window" /> {t('direct.window')}</button>
+          <div className="share-kind direct-source-kind" role="tablist" aria-label={t('direct.sourceType')} onKeyDown={onTabKeyDown}>
+            <button type="button" {...tabProps('browser')} className={sourceMode === 'browser' ? 'on' : ''} disabled={!!liveSource} onClick={() => setSourceMode('browser')}><i aria-hidden="true" className="ti ti-world-www" /> {t('direct.browser')}</button>
+            <button type="button" {...tabProps('window')} className={sourceMode === 'window' ? 'on' : ''} disabled={!!liveSource} onClick={() => setSourceMode('window')}><i aria-hidden="true" className="ti ti-app-window" /> {t('direct.window')}</button>
           </div>
           <div className="direct-source-toolbar">
             <strong>{sourceMode === 'browser' ? t('direct.browsers') : t('direct.chooseWindow')}</strong>
             <button type="button" className="iconbtn" aria-label={t('direct.refresh')} title={t('direct.refresh')} disabled={loading || !!liveSource} onClick={() => void refresh()}><i aria-hidden="true" className="ti ti-refresh" /></button>
           </div>
-          <div className="share-source-grid direct-source-grid" aria-label={t('direct.available')}>
+          <div className="share-source-grid direct-source-grid" role="tabpanel" id={`${tabsId}-panel`} aria-labelledby={`${tabsId}-${sourceMode}`}>
             {loading ? <div className="share-source-empty">{t('direct.loading')}</div> : visibleSources.length === 0 ? <div className="share-source-empty">{t('direct.empty')}</div> : visibleSources.map((source) => (
               <button type="button" key={source.id} disabled={!!liveSource} className={`share-source${previewSourceId === source.id ? ' selected' : ''}`} aria-pressed={previewSourceId === source.id} onClick={() => { setError(''); setSelectedId(source.id) }}>
                 <img src={source.thumbnail} alt="" /><span><i aria-hidden="true" className="ti ti-app-window" /> {source.name}</span>

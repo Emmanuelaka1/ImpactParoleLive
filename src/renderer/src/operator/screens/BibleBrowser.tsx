@@ -1,11 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import type { BibleBook, VerseResult, ProjectionPayload } from '@shared/types'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import type { BibleBook, VerseResult } from '@shared/types'
+import { bibleBookMatchesReference, normalizeBibleBookLookup } from '@shared/bibleReferences'
 import { api } from '@/lib/api'
 import { useT } from '@/lib/i18n'
-import { refRange } from '@/lib/verses'
-import { addToDeroule } from '@/lib/deroule'
-import type { Slide, Stage } from '../stage'
+import { buildVerseSelection, refRange, singleVerseSelection, type VerseSelection } from '@/lib/verses'
+import { addToDeroule, derouleErrorKey } from '@/lib/deroule'
+import type { Stage } from '../stage'
 import BibleSelectionHeader from '../BibleSelectionHeader'
+import { LiveStatus } from '../LiveStatus'
 
 export interface BibleBrowseTarget {
   book: string
@@ -14,20 +16,38 @@ export interface BibleBrowseTarget {
   key: number
 }
 
-const normalizeBookName = (value: string): string =>
-  value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim()
+/** Position de lecture, repérée par l'osis du livre (stable d'une version à l'autre). */
+interface BrowsePosition {
+  osis: string
+  chapter: number | null
+  verses: number[]
+}
+
+/** Livre visé par une cible « Parcourir le chapitre » : nom exact d'abord, puis préfixe (« Psaume » → « Psaumes »). */
+const findTargetBook = (books: BibleBook[], name: string): BibleBook | undefined => {
+  const wanted = normalizeBibleBookLookup(name)
+  return books.find((b) => normalizeBibleBookLookup(b.name) === wanted) ??
+    books.find((b) => bibleBookMatchesReference({ name: b.name }, wanted))
+}
 
 /** Navigateur livre → chapitre → versets, avec sélection multiple (clavier + souris). */
 export default function BibleBrowser({
   versionId,
   stage,
-  initialTarget = null
+  initialTarget = null,
+  onTargetConsumed,
+  refreshKey
 }: {
   versionId: number
   stage: Stage
   initialTarget?: BibleBrowseTarget | null
+  /** Appelé dès que la cible est appliquée : l'écran l'oublie pour ne pas la rejouer à un remontage. */
+  onTargetConsumed?: () => void
+  /** Change à la fin de l'import des Bibles : livres relus, position et sélection restaurées (sans remontage). */
+  refreshKey?: unknown
 }): JSX.Element {
   const t = useT()
+  const idPrefix = useId()
   const [books, setBooks] = useState<BibleBook[]>([])
   const [booksVersion, setBooksVersion] = useState<number | null>(null)
   const [booksLoading, setBooksLoading] = useState(true)
@@ -42,15 +62,27 @@ export default function BibleBrowser({
   const [sel, setSel] = useState<Set<number>>(new Set())
   const [anchor, setAnchor] = useState<number | null>(null) // base des plages (Maj)
   const [cursor, setCursor] = useState<number | null>(null) // position courante (flèches)
-  const [flash, setFlash] = useState('')
+  const [flash, setFlash] = useState<{ message: string; error: boolean } | null>(null)
+  const flashTimer = useRef<number | undefined>(undefined)
   const gridRef = useRef<HTMLDivElement>(null)
-  const flashMsg = (m: string): void => {
-    setFlash(m)
-    window.setTimeout(() => setFlash(''), 1800)
+  // Dernière position connue, à restaurer quand les livres d'une autre version arrivent.
+  const positionRef = useRef<BrowsePosition | null>(null)
+  const restoreRef = useRef<BrowsePosition | null>(null)
+  // Versets à resélectionner quand le chapitre visé (cible ou restauration) aura fini de charger.
+  const pendingSelection = useRef<{ bookId: number; chapter: number; verses: number[] } | null>(null)
+  const consumedTargetKey = useRef<number | null>(null)
+  const onTargetConsumedRef = useRef(onTargetConsumed)
+  onTargetConsumedRef.current = onTargetConsumed
+  const flashMsg = (message: string, error = false): void => {
+    window.clearTimeout(flashTimer.current)
+    setFlash({ message, error })
+    flashTimer.current = window.setTimeout(() => setFlash(null), 1800)
   }
+  useEffect(() => () => window.clearTimeout(flashTimer.current), [])
 
   useEffect(() => {
     let cancelled = false
+    restoreRef.current = positionRef.current
     setBooks([])
     setBooksVersion(null)
     setBooksLoading(true)
@@ -68,18 +100,39 @@ export default function BibleBrowser({
       .catch(() => { if (!cancelled) setBooksError(true) })
       .finally(() => { if (!cancelled) setBooksLoading(false) })
     return () => { cancelled = true }
-  }, [versionId, booksRetry])
+  }, [versionId, booksRetry, refreshKey])
 
   const book = useMemo(() => booksVersion === versionId ? books.find((b) => b.id === bookId) ?? null : null, [books, bookId, booksVersion, versionId])
 
   useEffect(() => {
-    if (!initialTarget || !books.length || booksVersion !== versionId) return
-    const targetBook = normalizeBookName(initialTarget.book)
-    const nextBook = books.find((b) => normalizeBookName(b.name) === targetBook)
-    if (!nextBook) return
-    setBookId(nextBook.id)
-    setChapter(Math.min(nextBook.chapters, Math.max(1, initialTarget.chapter)))
-  }, [books, booksVersion, versionId, initialTarget?.book, initialTarget?.chapter, initialTarget?.key])
+    if (book) positionRef.current = { osis: book.osis, chapter, verses: [...sel] }
+  }, [book, chapter, sel])
+
+  /** Ouvre un livre / chapitre et prépare la sélection à rétablir après chargement. */
+  const openPosition = (target: BibleBook, chapterNumber: number | null, verseNumbers: number[]): void => {
+    const nextChapter = chapterNumber == null ? null : Math.min(target.chapters, Math.max(1, chapterNumber))
+    setBookId(target.id)
+    setChapter(nextChapter)
+    pendingSelection.current = nextChapter == null ? null : { bookId: target.id, chapter: nextChapter, verses: verseNumbers }
+  }
+
+  // À l'arrivée des livres de la version courante : cible « Parcourir le chapitre » (une seule fois
+  // par clé), sinon la position d'avant le changement de version.
+  useEffect(() => {
+    if (!books.length || booksVersion !== versionId) return
+    if (initialTarget && consumedTargetKey.current !== initialTarget.key) {
+      consumedTargetKey.current = initialTarget.key
+      restoreRef.current = null
+      const targetBook = findTargetBook(books, initialTarget.book)
+      if (targetBook) openPosition(targetBook, initialTarget.chapter, typeof initialTarget.verse === 'number' ? [initialTarget.verse] : [])
+      onTargetConsumedRef.current?.()
+      return
+    }
+    const restore = restoreRef.current
+    restoreRef.current = null
+    const restoredBook = restore ? books.find((b) => b.osis === restore.osis) : undefined
+    if (restore && restoredBook) openPosition(restoredBook, restore.chapter, restore.verses)
+  }, [books, booksVersion, versionId, initialTarget?.key])
 
   useEffect(() => {
     let cancelled = false
@@ -96,18 +149,14 @@ export default function BibleBrowser({
     void api.bible.chapterVerses(versionId, bookId, chapter).then((v) => {
       if (cancelled) return
       setVerses(v)
-      const targetVerse: number | null =
-        initialTarget &&
-        book &&
-        typeof initialTarget.verse === 'number' &&
-        normalizeBookName(initialTarget.book) === normalizeBookName(book.name) &&
-        initialTarget.chapter === chapter &&
-        v.some((row) => row.verse === initialTarget.verse)
-          ? initialTarget.verse
-          : null
-      setSel(targetVerse ? new Set([targetVerse]) : new Set())
-      setAnchor(targetVerse)
-      setCursor(targetVerse)
+      const pending = pendingSelection.current
+      const restored = pending?.bookId === bookId && pending.chapter === chapter
+        ? pending.verses.filter((n) => v.some((row) => row.verse === n)).sort((a, b) => a - b)
+        : []
+      if (pending?.bookId === bookId && pending.chapter === chapter) pendingSelection.current = null
+      setSel(new Set(restored))
+      setAnchor(restored[0] ?? null)
+      setCursor(restored[0] ?? null)
       // focus la grille pour activer tout de suite les raccourcis clavier
       focusFrame = requestAnimationFrame(() => gridRef.current?.focus({ preventScroll: true }))
     })
@@ -117,9 +166,10 @@ export default function BibleBrowser({
       cancelled = true
       if (focusFrame !== undefined) cancelAnimationFrame(focusFrame)
     }
-  }, [versionId, bookId, chapter, book, chapterRetry, initialTarget?.book, initialTarget?.chapter, initialTarget?.verse, initialTarget?.key])
+  }, [versionId, bookId, chapter, book, chapterRetry])
 
   const idxOf = (n: number): number => verses.findIndex((v) => v.verse === n)
+  const verseId = (n: number): string => `${idPrefix}-verse-${n}`
 
   /** Sélection unifiée d'un verset (avec modificateurs Maj / Ctrl-Cmd). */
   function choose(n: number, shift: boolean, ctrl: boolean): void {
@@ -173,19 +223,9 @@ export default function BibleBrowser({
 
   const selected = (): VerseResult[] => verses.filter((v) => sel.has(v.verse)).sort((a, b) => a.verse - b.verse)
 
-  /** Construit Slide + payload (verset seul, ou groupe avec badges numérotés). */
-  function build(list: VerseResult[]): { slide: Slide; payload: ProjectionPayload } | null {
-    if (!list.length || !book || chapter == null) return null
-    if (list.length === 1) {
-      const v = list[0]
-      const title = `${v.reference} · ${v.versionCode}`
-      return { slide: { title, text: v.text }, payload: { kind: 'verse', text: v.text, reference: title } }
-    }
-    const ref = `${book.name} ${chapter}:${refRange(list.map((v) => v.verse))} · ${list[0].versionCode}`
-    const vl = list.map((v) => ({ n: v.verse, text: v.text }))
-    const text = vl.map((v) => `${v.n} ${v.text}`).join(' ')
-    return { slide: { title: ref, text, verses: vl }, payload: { kind: 'verse', text, reference: ref, verses: vl } }
-  }
+  /** Construit Slide + payload + libellé (verset seul, ou groupe avec badges numérotés). */
+  const build = (list: VerseResult[]): VerseSelection | null =>
+    list.length === 1 ? singleVerseSelection(list[0]) : buildVerseSelection(list)
 
   const preview = (list: VerseResult[]): void => {
     const b = build(list)
@@ -195,27 +235,23 @@ export default function BibleBrowser({
     const b = build(list)
     if (b) stage.go(b.payload, b.slide)
   }
-  /** Libellé pour le déroulé : "Genèse 1:1-19 (LSG)" ou "Jean 3:16 (LSG)". */
-  const derouleLabel = (list: VerseResult[]): string =>
-    list.length === 1 || !book || chapter == null
-      ? `${list[0].reference} (${list[0].versionCode})`
-      : `${book.name} ${chapter}:${refRange(list.map((v) => v.verse))} (${list[0].versionCode})`
   const addDer = (list: VerseResult[]): void => {
     const b = build(list)
     if (!b) return
-    void addToDeroule(derouleLabel(list), 'verse', b.payload)
-      .then(() => flashMsg(t('core.addedToPlan', { label: derouleLabel(list) })))
-      .catch(() => flashMsg(t('core.addPlanError')))
+    void addToDeroule(b.label, 'verse', b.payload)
+      .then(() => flashMsg(t('core.addedToPlan', { label: b.label })))
+      .catch((reason: unknown) => flashMsg(t(derouleErrorKey(reason, 'core.addPlanError')), true))
   }
 
   const selList = selected()
+  const cursorInList = cursor != null && verses.some((v) => v.verse === cursor)
 
   return (
     <div className="browser card">
       <div className="bcol books">
         <div className="bch"><i className="ti ti-books" /> {t('bible.books')}</div>
         <div className="blist" aria-busy={booksLoading}>
-          {booksLoading && <div className="empty" role="status">{t('bible.loadingBooks')}</div>}
+          <LiveStatus className="empty">{booksLoading && t('bible.loadingBooks')}</LiveStatus>
           {booksError && <div className="empty" role="alert">{t('bible.loadError')} <button className="btn" onClick={() => setBooksRetry((value) => value + 1)}>{t('core.retry')}</button></div>}
           {books.map((b) => (
             <button
@@ -223,6 +259,7 @@ export default function BibleBrowser({
               className={`bk g-${b.group}${b.id === bookId ? ' on' : ''}`}
               aria-pressed={b.id === bookId}
               onClick={() => {
+                pendingSelection.current = null
                 setBookId(b.id)
                 setChapter(null)
               }}
@@ -240,7 +277,7 @@ export default function BibleBrowser({
         <div className="ngrid">
           {book ? (
             Array.from({ length: book.chapters }, (_, i) => i + 1).map((c) => (
-              <button key={c} className={`num${c === chapter ? ' on' : ''}`} aria-pressed={c === chapter} onClick={() => setChapter(c)}>{c}</button>
+              <button key={c} className={`num${c === chapter ? ' on' : ''}`} aria-pressed={c === chapter} onClick={() => { pendingSelection.current = null; setChapter(c) }}>{c}</button>
             ))
           ) : (
             <div className="hint">{t('bible.chooseBook')}</div>
@@ -250,11 +287,27 @@ export default function BibleBrowser({
 
       <div className="bcol nums">
         <div className="bch">{t('bible.verseHeading')}</div>
-        <div className="ngrid" tabIndex={0} ref={gridRef} onKeyDown={onKey} role="listbox" aria-multiselectable="true" aria-busy={chapterLoading}>
+        {/* Liste de versets : un seul arrêt de tabulation, le curseur clavier est annoncé
+            via aria-activedescendant ; l'aide « Choisis un chapitre » reste hors listbox. */}
+        <div
+          className="ngrid"
+          ref={gridRef}
+          onKeyDown={onKey}
+          tabIndex={chapter != null ? 0 : undefined}
+          role={chapter != null ? 'listbox' : undefined}
+          aria-multiselectable={chapter != null ? true : undefined}
+          aria-label={chapter != null ? t('bible.verseHeading') : undefined}
+          aria-activedescendant={chapter != null && cursor != null && cursorInList ? verseId(cursor) : undefined}
+          aria-busy={chapterLoading}
+        >
           {chapter != null ? (
             verses.map((v) => (
               <button
                 key={v.verse}
+                id={verseId(v.verse)}
+                type="button"
+                role="option"
+                tabIndex={-1}
                 className={`num${sel.has(v.verse) ? ' on' : ''}${cursor === v.verse ? ' cur' : ''}`}
                 onClick={(e) => choose(v.verse, e.shiftKey, e.ctrlKey || e.metaKey)}
                 onDoubleClick={() => project([v])}
@@ -271,10 +324,17 @@ export default function BibleBrowser({
 
       <div className="bcol read">
         <BibleSelectionHeader title={book ? `${book.name}${chapter ? ` ${chapter}` : ''}` : t('bible.reading')}>
-          {!chapterLoading && !chapterError && chapter != null && (
-            flash ? (
-              <span className="flash" role="status" title={flash}><i className="ti ti-check" /> {flash}</span>
-            ) : selList.length > 0 ? (
+          {!chapterLoading && !chapterError && chapter != null && (<>
+            {/* Succès : région toujours montée. Erreur : role=alert, annoncé dès son insertion. */}
+            <LiveStatus as="span" className="flash" title={flash?.message}>
+              {flash && !flash.error && <><i className="ti ti-check" aria-hidden="true" /> {flash.message}</>}
+            </LiveStatus>
+            {flash?.error && (
+              <span className="flash danger" role="alert" title={flash.message}>
+                <i className="ti ti-alert-triangle" aria-hidden="true" /> {flash.message}
+              </span>
+            )}
+            {flash ? null : selList.length > 0 ? (
               <>
                 <span className="selcount" title={`${selList.length} ${t(selList.length > 1 ? 'bible.verses' : 'bible.verse')} · ${refRange(selList.map((v) => v.verse))}`}><b>{selList.length}</b> {t(selList.length > 1 ? 'bible.verses' : 'bible.verse')} · {refRange(selList.map((v) => v.verse))}</span>
                 <span className="selacts">
@@ -283,8 +343,8 @@ export default function BibleBrowser({
                   <button className="btn primary icon-only" title={t('core.project')} aria-label={t('core.project')} onClick={() => project(selList)}><i className="ti ti-device-tv" /></button>
                 </span>
               </>
-            ) : null
-          )}
+            ) : null}
+          </>)}
         </BibleSelectionHeader>
         {chapterLoading ? (
           <div className="empty" role="status">{t('bible.loadingChapter')}</div>

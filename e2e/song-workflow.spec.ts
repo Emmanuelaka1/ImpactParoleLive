@@ -99,7 +99,7 @@ test('chants : brouillons entre onglets et longues strophes sur les deux sorties
     await expect(projection.locator('.pref')).toHaveText(`${title} — Strophe 1 · 4/4`)
     for (let i = 0; i < 3; i++) await operator.keyboard.press('PageUp')
 
-    await operator.evaluate(() => window.api.returnScreen.setTimer({ text: '09:58', label: 'Prédication', alert: null }))
+    await operator.evaluate(() => window.api.returnScreen.setTimer({ text: '09:58', label: 'Prédication', alert: undefined }))
     await expect(pastor.locator('.rtimer-v')).toHaveText('09:58')
     for (const size of [{ width: 1024, height: 768 }, { width: 1280, height: 720 }]) {
       await application.evaluate(async ({ BrowserWindow }, value) => {

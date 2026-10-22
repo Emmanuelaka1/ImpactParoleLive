@@ -22,6 +22,64 @@
   font-weight: 650;
 }
 
+/* Préparation des Bibles au premier lancement : bandeau entre les versions et la recherche. */
+.content-bible .bible-import {
+  flex: 0 0 auto;
+  display: grid;
+  gap: 6px;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg2);
+}
+
+.content-bible .bible-import-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  font-size: 13px;
+  color: var(--txt);
+}
+
+.content-bible .bible-import-head i {
+  align-self: center;
+  color: var(--accent);
+}
+
+.content-bible .bible-import-count {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.content-bible .bible-import-bar {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--bg3);
+  overflow: hidden;
+}
+
+.content-bible .bible-import-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width .3s ease;
+}
+
+.content-bible .bible-import-hint {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.content-bible .bible-import-error {
+  flex: 0 0 auto;
+  margin: 0 2px 12px;
+}
+
 .op .content-bible .bible-search-field {
   min-height: 38px;
   flex: 0 0 auto;
@@ -174,7 +232,6 @@
   color: var(--txt);
   background: color-mix(in srgb, var(--accent) 8%, var(--bg3));
   border-color: color-mix(in srgb, var(--accent) 40%, var(--line));
-  filter: none;
 }
 
 .content-bible .bk.on {
@@ -187,10 +244,10 @@
 
 .content-bible .bk.on > i { color: var(--accent); }
 
-.content-bible .browser .bk:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
-}
+/* Le navigateur et la liste multi-versets rognent leur contenu : l'anneau de focus du socle passe à
+   l'intérieur. Posé sur l'élément focalisé seulement : hérité par les chapitres (.num), l'anneau
+   intérieur disparaissait sur le fond accent du chapitre sélectionné. */
+.content-bible :is(.browser :is(.bk, .ngrid), .ref-results .chapterread):focus-visible { --focus-offset: -2px; }
 
 .content-bible .num {
   min-height: 32px;
@@ -207,16 +264,20 @@
 .content-bible .num.cur { box-shadow: inset 0 0 0 1px var(--accent2); }
 .content-bible .num.on.cur { box-shadow: inset 0 0 0 2px var(--accent-ink); }
 
-.content-bible .browser .ngrid:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
-}
-
 .content-bible .vline {
   padding: 7px 9px;
   margin-bottom: 5px;
   line-height: 1.65;
 }
+
+/* Le bouton interne porte son propre rembourrage : la carte de résultat reste pleine. */
+.content-bible .keyword-results .vline.keyword-hit {
+  padding: 0;
+  margin-bottom: 6px;
+}
+
+/* Sans rembourrage, la carte (overflow:hidden) rognerait l'anneau extérieur du bouton : il passe dedans. */
+.content-bible .keyword-results .keyword-hit-main:focus-visible { --focus-offset: -2px; }
 
 .content-bible .selbar {
   background: var(--bg3);
@@ -841,4 +902,153 @@
     grid-column: 3;
     justify-self: start;
   }
+}
+
+/* v2 · bible */
+/* Erreurs persistantes de l'écran Bible (ajout au déroulé) : la teinte neutre des aides de la carte de recherche ne doit pas les éteindre. */
+.content-bible .bible-search-card > .hintline.danger { color: var(--danger); }
+/* Ajout raté dans l'en-tête du navigateur : même place que le succès, teinte d'erreur. */
+.content-bible .refpick-head .flash.danger { color: var(--danger); }
+/* Accueil de la recherche sans requête : exemples, références récentes, raccourcis en pied de carte. */
+.content-bible .bible-welcome {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto;
+  display: flex; flex-direction: column; gap: 18px;
+  margin-top: 14px; padding: 16px 2px 2px; border-top: 1px solid var(--line);
+}
+.content-bible .bible-welcome-group { display: flex; flex-direction: column; gap: 9px; min-width: 0; }
+.content-bible .bible-welcome-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 24px; }
+.content-bible .bible-welcome-label {
+  display: inline-flex; align-items: center; gap: 6px; margin: 0;
+  color: var(--muted); font-size: var(--fs-2xs); font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
+}
+.content-bible .bible-welcome-label i { color: var(--hint); font-size: 14px; }
+.content-bible .bible-welcome-chips { display: flex; flex-wrap: wrap; gap: 7px; margin: 0; padding: 0; list-style: none; }
+.content-bible .bible-welcome-chip {
+  display: inline-flex; align-items: center; min-height: 30px; padding: 0 12px;
+  border: 1px solid var(--ui-border, var(--line)); border-radius: 999px; background: var(--bg);
+  color: var(--txt); font: 550 var(--fs-xs)/1.2 var(--font); cursor: pointer; transition: var(--t-colors);
+}
+.content-bible .bible-welcome-chip:hover { border-color: var(--accent); background: var(--bg3); }
+.content-bible .bible-welcome-chip.recent { color: var(--muted); }
+.content-bible .bible-welcome-chip.recent:hover { color: var(--txt); }
+.content-bible .bible-welcome-clear {
+  display: inline-flex; align-items: center; gap: 5px; padding: 3px 7px; border: 0; border-radius: 6px;
+  background: transparent; color: var(--muted); font: 500 var(--fs-xs)/1.2 var(--font); cursor: pointer; transition: var(--t-colors);
+}
+.content-bible .bible-welcome-clear:hover { color: var(--txt); background: var(--bg3); }
+.content-bible .bible-welcome-empty { margin: 0; color: var(--muted); font-size: var(--fs-xs); line-height: 1.5; }
+.content-bible .bible-welcome-keys {
+  display: flex; flex-direction: column; gap: 9px;
+  margin-top: auto; padding-top: 14px; border-top: 1px dashed var(--line);
+}
+.content-bible .bible-welcome-keys ul { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 0; padding: 0; list-style: none; }
+.content-bible .bible-welcome-keys li { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); font-size: var(--fs-xs); }
+.content-bible .bible-welcome-kbds { display: inline-flex; flex: none; gap: 3px; }
+.content-bible .bible-welcome-keys kbd {
+  padding: 2px 6px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px;
+  background: var(--bg3); color: var(--txt); font: 600 var(--fs-2xs)/1.3 var(--mono);
+}
+/* Zone de travail étroite : la carte, basse mais large, prend la hauteur de l'accueil (au lieu de 164 px),
+   exemples et récentes côte à côte ; les raccourcis restent dans les infobulles pour garder le déroulé visible. */
+@container operator-workspace (max-width: 980px) {
+  .content-bible .bible-screen > .bible-search-layout:not(.has-results):has(.bible-welcome) {
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .content-bible .bible-welcome { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; gap: 12px 22px; padding-top: 12px; margin-top: 10px; }
+  .content-bible .bible-welcome-keys { display: none; }
+}
+/* Pile à une colonne (≤ 680 px) : comme la carte sans résultat, aucune rangée imposée à l'accueil. */
+@container operator-workspace (max-width: 680px) {
+  .content-bible .bible-screen > .bible-search-layout:not(.has-results):has(.bible-welcome) { grid-template-rows: none; }
+}
+@container operator-workspace (max-width: 560px) {
+  .content-bible .bible-welcome { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Curseur clavier de la liste multi-versets (aria-activedescendant), visible quand la liste a le focus. */
+.content-bible .ref-results .chapterread:focus .vline.cur {
+  outline: 2px solid var(--focus-ring, var(--accent));
+  outline-offset: -2px;
+}
+
+/* v2 · content */
+/* Chants : anciens styles en ligne, désormais soumis aux thèmes. */
+.content-chants .song-library-list > .hintline {
+  padding: 4px 11px 8px;
+}
+
+.content-chants .song-collections {
+  margin-top: 10px;
+}
+
+.content-chants .crow-toggle {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  font: inherit;
+}
+
+/* La suppression d'un recueil reste visible hors survol (focus clavier) ; l'état occupé se distingue. */
+.content-chants .crow .iconbtn {
+  opacity: 1;
+}
+
+.content-chants .crow .iconbtn:disabled {
+  opacity: .35;
+  cursor: not-allowed;
+}
+
+.op .content-chants .song-detail-head > .song-drag-handle {
+  cursor: grab;
+  color: var(--muted);
+  font-size: 16px;
+}
+
+.content-chants .song-edit-fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.content-chants .song-author-input {
+  max-width: 220px;
+  font-family: var(--font);
+}
+
+.content-chants .song-ccli-input {
+  max-width: 120px;
+}
+
+.content-chants .song-text-help {
+  margin-bottom: 10px;
+}
+
+.content-chants .song-section-head {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.content-chants .song-section-head > .iconbtn {
+  margin-left: auto;
+}
+
+.content-chants .song-section-name {
+  max-width: 160px;
+  font-family: var(--font);
+}
+
+/* Déroulé (écran et panneau Bible) : vignette de fond d'une vidéo sans poster (aucun lecteur n'est monté). */
+:is(.content-deroule, .content-bible) .bgmini > i {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
 }

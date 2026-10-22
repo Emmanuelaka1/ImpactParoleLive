@@ -3,6 +3,7 @@
 Application desktop de projection biblique, chants et médias pour église.
 **Version actuelle :** `2.0.0-alpha.5` — régie, modèles de déroulé, atelier visuels persistant et Text to Speech local.
 **Revue fonctionnelle :** 20 octobre 2026 — voir la [passe par module et ses limites](docs/livrables/12-revue-fonctionnelle.md), le [bilan vérifié](docs/livrables/01-rapport-couverture-objectifs.md) et le [suivi des actions](SUIVI_ACTIONS.md).
+**Revue code et design v2 :** 21 octobre 2026, branche `develop_v2` — fiabilité du direct, sécurité Electron, police Archivo appliquée, contrastes AA, tests typés ; vague 2 : console ouverte en 3,5 s au premier lancement, IPC validé, écrans IA découpés. Voir le [livrable 14](docs/livrables/14-revue-code-design-v2.md).
 **Design des 13 menus :** navigation, formulaires et actions harmonisés, avec dispositions compactes et thèmes clair/contrasté contrôlés. Voir les [changements et validations](docs/design-regie.md).
 **Stack V2 :** Electron + React + TypeScript (electron-vite) · SQLite via **`node:sqlite`** (module intégré à Node/Electron — **aucune compilation native**) · thème « Studio ».
 Les icônes de l'interface sont embarquées dans l'application et restent disponibles hors ligne.
@@ -12,7 +13,8 @@ Cadrage complet : [docs/cahier_des_charges_ImpactParoleLive.md](docs/cahier_des_
 
 ## Prérequis
 
-- **Node.js ≥ 20** (npm). **C'est tout** — Electron 41 embarque Node 24, qui fournit `node:sqlite`.
+- **Node.js 24** recommandé (`.nvmrc`), sinon **Node 22.16+** (champ `engines`) : les tests et le hook
+  pre-commit importent `node:sqlite`, absent de Node 20. **C'est tout** — Electron 41 embarque Node 24.
   Aucun outil de build natif (pas de Python, pas de Visual Studio Build Tools).
 - Le **TTS local** est optionnel : sa commande de préparation installe un Python 3.11 isolé
   et Chatterbox dans les données utilisateur, sans modifier le Python système.
@@ -26,6 +28,8 @@ npm run dev          # lance l'app (fenêtre opérateur + fenêtre projection)
 
 Au premier lancement, la base est créée dans le dossier *userData* de l'app à partir de
 `db/schema_v1.sql` + `db/seed_v1.sql` (+ `db/seed_dev_verses.sql` pour quelques versets de démo).
+Les Bibles embarquées s'importent ensuite en tâche de fond (worker) : la console s'ouvre
+aussitôt et l'écran Bible affiche « Préparation des Bibles… » jusqu'à la fin de l'import.
 
 Essai rapide : taper `Jean 3:16` en mode Référence, puis **Projeter**.
 Pour un mot ou une expression, basculer en **Mots-clés** puis saisir `amour`, `foi`,
@@ -82,6 +86,12 @@ de la médiathèque ; les fichiers absents et codecs non décodables gardent un 
 `npm run bench:electron` mesure les parcours dans le vrai Electron avec un profil
 temporaire. `npm run test:packaged` contrôle l'exécutable Windows construit par
 `npm run dist:portable` (ZIP) ou `npm run dist:unsigned` (NSIS), ses ressources et la persistance après redémarrage.
+Le paquet n'embarque que le code construit dans `out/` : polices, icônes Tabler et `qrcode` sont des
+`devDependencies` déjà intégrées au bundle du renderer, et les fonds par défaut sont livrés une seule
+fois, hors archive (`resources/default-backgrounds`). L'icône de l'application vient de
+`build/icon.svg`, rendue en `build/icon.ico` (16 à 256 px) et `build/icon.png` (512 px).
+`dist:portable` et `dist:unsigned` ne retouchent pas l'exécutable (`signAndEditExecutable=false`),
+qui garde l'icône Electron : la fenêtre opérateur prend donc son icône dans `resources/icon.png`.
 
 Le ZIP du 19 octobre a une **intégrité vérifiée**, mais son exécutable final
 est bloqué par Device Guard avant Electron. Les améliorations du 20 octobre

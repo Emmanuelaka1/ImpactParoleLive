@@ -33,7 +33,7 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
 async function start() {
-  const show = vi.spyOn(api.projection, 'show').mockResolvedValue(undefined)
+  const show = vi.spyOn(api.projection, 'show').mockResolvedValue(true)
   const pastor = vi.spyOn(api.returnScreen, 'setContent').mockResolvedValue(undefined)
   await act(async () => { render(<App />) })
   return { show, pastor }
@@ -45,14 +45,14 @@ describe('longues strophes dans la régie', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Chant entier' }))
     const received = [show.mock.calls.at(-1)![0]]
     expect(received[0]).toMatchObject({ kind: 'song', title: `${fixture.title} · 1/3` })
-    expect(screen.getByRole('button', { name: 'Page précédente', exact: true })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Page précédente' })).toBeDisabled()
     for (let i = 0; i < 3; i++) {
       fireEvent.keyDown(window, { key: 'PageDown' })
       received.push(show.mock.calls.at(-1)![0])
     }
     expect(received.map((p) => 'text' in p ? p.text : '').join('\n').match(/\S+/g))
       .toEqual(`${fixture.text}\n${fixture.refrain}`.match(/\S+/g))
-    expect(screen.getByRole('button', { name: 'Page suivante', exact: true })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Page suivante' })).toBeDisabled()
     fireEvent.keyDown(window, { key: 'PageUp' })
     expect(show.mock.calls.at(-1)![0]).toMatchObject({ title: `${fixture.title} · 3/3`, text: 'Parole13' })
   })
@@ -80,10 +80,10 @@ describe('longues strophes dans la régie', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Préparer le chant' }))
     fireEvent.click(screen.getByTitle("Page suivante de l'aperçu"))
     expect(show).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: 'Écran pasteur', exact: true }))
+    fireEvent.click(screen.getByRole('button', { name: 'Écran pasteur' }))
     expect(pastor.mock.calls.at(-1)![0]).toMatchObject({ title: `${fixture.title} · 2/3` })
     expect(show).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: "Projeter l'aperçu", exact: true }))
+    fireEvent.click(screen.getByRole('button', { name: "Projeter l'aperçu" }))
     expect(show.mock.calls.at(-1)![0]).toEqual(pastor.mock.calls.at(-1)![0])
   })
 
@@ -94,7 +94,7 @@ describe('longues strophes dans la régie', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Mettre en valeur' }))
     const preview = document.querySelector('.monitor-assembly .monitor-preview') as HTMLElement
     fireEvent.click(within(preview).getByRole('button', { name: /Parole7/ }))
-    fireEvent.click(screen.getByRole('button', { name: "Projeter l'aperçu", exact: true }))
+    fireEvent.click(screen.getByRole('button', { name: "Projeter l'aperçu" }))
     expect(show.mock.calls.at(-1)![0]).toMatchObject({ emphasis: ['0:0'] })
     fireEvent.keyDown(window, { key: 'PageUp' })
     expect(show.mock.calls.at(-1)![0]).toHaveProperty('emphasis', undefined)
@@ -119,7 +119,7 @@ describe('longues strophes dans la régie', () => {
     const { show } = await start()
     fireEvent.click(screen.getByRole('button', { name: 'Chant entier' }))
     fireEvent.keyDown(window, { key: 'PageDown' })
-    fireEvent.click(screen.getByRole('button', { name: 'Projection', exact: true }))
+    fireEvent.click(screen.getByRole('button', { name: 'Projection' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Projeter ce texte' }, { timeout: 5000 }))
     expect(show.mock.calls.at(-1)![0]).toMatchObject({ title: `${fixture.title} · 2/3` })
     fireEvent.keyDown(window, { key: 'PageDown' })
@@ -131,7 +131,7 @@ describe('longues strophes dans la régie', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Préparer le chant' }))
     fireEvent.click(screen.getByTitle("Page suivante de l'aperçu"))
     fireEvent.change(screen.getByLabelText('Versets par page'), { target: { value: '2' } })
-    fireEvent.click(screen.getByRole('button', { name: "Projeter l'aperçu", exact: true }))
+    fireEvent.click(screen.getByRole('button', { name: "Projeter l'aperçu" }))
     expect(show.mock.calls.at(-1)![0]).toMatchObject({ title: `${fixture.title} · 2/3` })
   })
 
@@ -149,13 +149,13 @@ describe('longues strophes dans la régie', () => {
     fireEvent.click(screen.getByTitle("Page suivante de l'aperçu"))
     const preview = document.querySelector('.monitor-assembly .monitor-preview') as HTMLElement
     fireEvent.click(within(preview).getByRole('button', { name: /Parole7/ }))
-    fireEvent.click(screen.getByRole('button', { name: "Projeter l'aperçu", exact: true }))
+    fireEvent.click(screen.getByRole('button', { name: "Projeter l'aperçu" }))
     expect(show.mock.calls.at(-1)![0]).toMatchObject({ title: `${fixture.title} · 2/3`, emphasis: ['0:0'] })
-    expect(screen.getByRole('button', { name: 'Mettre à jour', exact: true })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Mettre à jour' })).toBeInTheDocument()
     fireEvent.keyDown(window, { key: 'PageDown' })
     fireEvent.keyDown(window, { key: 'PageUp' })
     expect(within(preview).getByRole('button', { name: /Parole7/ })).toHaveAttribute('aria-pressed', 'true')
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Mettre à jour', exact: true })) })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Mettre à jour' })) })
     expect(save).toHaveBeenCalledWith([expect.objectContaining({
       id: 41,
       payload: expect.objectContaining({ kind: 'song', title: fixture.title, text: fixture.text, emphasis: ['0:12'] })
@@ -165,20 +165,20 @@ describe('longues strophes dans la régie', () => {
   it('abandonne le lien d’édition en préparant une autre source puis en revenant aux pages live', async () => {
     await start()
     fireEvent.click(screen.getByRole('button', { name: 'Modifier le chant du déroulé' }))
-    fireEvent.click(screen.getByRole('button', { name: "Projeter l'aperçu", exact: true }))
+    fireEvent.click(screen.getByRole('button', { name: "Projeter l'aperçu" }))
     fireEvent.click(screen.getByRole('button', { name: 'Préparer autre chose' }))
     fireEvent.keyDown(window, { key: 'PageDown' })
-    expect(screen.queryByRole('button', { name: 'Mettre à jour', exact: true })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Mettre à jour' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '+ Déroulé' })).toBeInTheDocument()
   })
 
   it('ne transfère pas l’ID d’un doublon en édition au chant déjà projeté', async () => {
     await start()
     fireEvent.click(screen.getByRole('button', { name: 'Modifier le chant du déroulé' }))
-    fireEvent.click(screen.getByRole('button', { name: "Projeter l'aperçu", exact: true }))
+    fireEvent.click(screen.getByRole('button', { name: "Projeter l'aperçu" }))
     fireEvent.click(screen.getByRole('button', { name: 'Modifier un doublon du déroulé' }))
-    expect(screen.getByRole('button', { name: 'Mettre à jour', exact: true })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Mettre à jour' })).toBeInTheDocument()
     fireEvent.keyDown(window, { key: 'PageDown' })
-    expect(screen.queryByRole('button', { name: 'Mettre à jour', exact: true })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Mettre à jour' })).not.toBeInTheDocument()
   })
 })

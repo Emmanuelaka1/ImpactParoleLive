@@ -2,6 +2,9 @@ import type { AiImageRequest, AiImageResult, AiImageSaveRequest, MediaItem } fro
 import { validateImageRequest, validateComposition } from '@shared/imageStudio'
 import { buildMockVisual } from './visuals'
 
+/** Visuels conservés d'une session à l'autre : chacun embarque son image en data URL (~1 Mo). */
+const PERSISTED_VISUALS = 3
+
 export function createImageStudioMock(media: MediaItem[], storage?: Storage) {
   const key = 'ipl-visual-history-v1'
   let records: AiImageResult[] = []
@@ -11,10 +14,21 @@ export function createImageStudioMock(media: MediaItem[], storage?: Storage) {
     if (!media.some(item => item.id === record.mediaId)) media.push({ id: record.mediaId!, title: record.prompt, type: 'image', category: 'IA générées', color: '#1c2e4a', src: record.src })
   }
   records.forEach(addMedia)
+  // Démo navigateur : un quota localStorage dépassé ne doit pas faire échouer la génération.
+  // On ne garde que les visuels les plus récents, puis de moins en moins ; l'historique en
+  // mémoire reste complet pour la session.
+  const save = (next: AiImageResult[]): void => {
+    for (let count = Math.min(next.length, PERSISTED_VISUALS); count >= 0; count--) {
+      try {
+        storage?.setItem(key, JSON.stringify(next.slice(0, count)))
+        return
+      } catch { /* Quota dépassé : nouvel essai avec moins d'images. */ }
+    }
+  }
   const persist = (record: AiImageResult): AiImageResult => {
     const result = { ...record, id: crypto.randomUUID(), createdAt: new Date().toISOString(), mediaId: Math.max(0, ...media.map(item => item.id)) + 1 }
     const next = [result, ...records]
-    storage?.setItem(key, JSON.stringify(next))
+    save(next)
     records = next
     addMedia(result)
     return structuredClone(result)
@@ -23,7 +37,7 @@ export function createImageStudioMock(media: MediaItem[], storage?: Storage) {
     imageHistory: async (): Promise<AiImageResult[]> => structuredClone(records),
     archiveImage: async (id: string): Promise<boolean> => {
       const next = records.filter(item => item.id !== id)
-      storage?.setItem(key, JSON.stringify(next))
+      save(next)
       const removed = next.length !== records.length
       records = next
       return removed

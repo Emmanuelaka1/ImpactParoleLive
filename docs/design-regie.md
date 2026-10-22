@@ -63,6 +63,41 @@ un événement de défilement déjà terminé, encore en attente de livraison, n
 ferme pas. Un nouveau déplacement le ferme normalement. Ce cas est couvert par
 un test de régression.
 
+## Passe v2 — typographie, contrastes et focus (21 octobre 2026)
+
+La police de marque n'était jamais appliquée : le CSS demandait `'Archivo'` alors que
+`@fontsource-variable` déclare `'Archivo Variable'` (et `'JetBrains Mono Variable'`). Toute la
+console et les sorties s'affichaient en police système ; `--font`, `--mono` et `--p-font` citent
+désormais les familles embarquées (Sanctuary garde Georgia).
+
+Les jetons couvrent les besoins des thèmes clairs : `--danger-ink` (texte sur fond danger),
+`--focus-ring`, `--pastor`, `--highlight`, `--p-accent/--p-warn/--p-danger` pour les sorties et
+`--color-scheme` par thème. Muted, hint, accent2, warn et danger atteignent 4,5:1 en Daylight et
+Brume (tests `theme.test.ts`). Les textes sur leur propre teinte (badges) se rapprochent de
+`--txt` (`color-mix(… 84%, var(--txt))`). L'anneau de focus passe à l'intérieur (`--focus-offset:
+-2px`) dans les conteneurs qui rognent : livres et chapitres, liste multi-versets, résultats
+mots-clés. Les règles de thème qui perdaient toujours dans la cascade sont supprimées, les
+seuils de largeur suivent la zone de travail (`@container operator-workspace`).
+
+Le dock « Aperçu et direct » se replie (préférence mémorisée) et reste plafonné sur les écrans
+bas. En Contraste, seul « Projeter » garde le rouge « à l'antenne » ; les autres actions
+principales passent en jaune. Détail et vérifications : [livrable 14](livrables/14-revue-code-design-v2.md).
+
+## Passe v2, vague 2 — entête, accueil Bible et Captation (21 octobre 2026)
+
+L'entête ne tronque plus le titre de l'écran (« Synthèse vocale » à 1440 px) : le nom du culte
+et la date occupent deux lignes nettes, sans « · » orphelin, avec le texte complet en
+infobulle. Quand la place manque, l'icône décorative du sélecteur de thème puis les touches
+H/B/M (gardées en infobulle) s'effacent. Les seuils suivent la zone de travail, avec une
+syntaxe d'intervalle robuste aux largeurs fractionnaires.
+
+La recherche Bible sans requête affiche un accueil : exemples cliquables dans la langue de
+la Bible active, dernières références trouvées sur ce poste (effaçables) et rappel des
+raccourcis. Le thème mémorisé est appliqué avant le premier rendu des trois fenêtres. La
+vague de Captation suit le niveau réel du micro (statique au repos, opacité seule en
+mouvement réduit). Les états vides de Direct et de Captation partagent la même présentation
+et les badges de direct passent à 11 px. Détail : [livrable 14](livrables/14-revue-code-design-v2.md).
+
 ## États vides et médias
 
 Les grands panneaux sans contenu utilisent un état vide commun : icône, titre,

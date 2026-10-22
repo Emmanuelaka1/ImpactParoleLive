@@ -1,0 +1,46 @@
+/* Paramètres › Identité de l’église : nom, logo, affichage, coin, taille, thème du mois (reprend referenceStyleSettings.css). */
+
+.brandset-name { max-width: 420px; font-family: var(--font); }
+/* Aperçus du verset et de l'accueil : même grille que la colonne .refstyle-preview qui les porte. */
+.brandset-preview { display: grid; gap: 8px; margin: 0; min-width: 0; }
+.brandset-preview-note { margin: 0; color: var(--muted); font-size: 11.5px; line-height: 1.4; }
+
+/* ---------- Logo : vignettes de la médiathèque (radio, flèches) ---------- */
+.brandset-logo { display: grid; gap: 10px; flex: 1 1 360px; min-width: 0; }
+/* Libellé en haut de la rangée ; deux rangées de vignettes visibles, le reste au défilement. */
+.op .content-parametres .settings-section .frow.brandset-logo-row { align-items: flex-start; }
+.brandset-logos {
+  display: flex; flex-wrap: wrap; align-content: flex-start; gap: 8px;
+  max-height: 182px; overflow-y: auto; padding: 3px; margin: -3px; scrollbar-gutter: stable;
+}
+.brandset-logo-tile {
+  display: flex; flex-direction: column; align-items: stretch; gap: 4px; width: 92px; min-width: 0;
+  padding: 5px 5px 6px; border: 1px solid var(--line); border-radius: 9px;
+  background: var(--bg); color: var(--txt); text-align: center; transition: var(--t-colors);
+}
+.brandset-logo-tile:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
+.brandset-logo-tile.on {
+  border-color: var(--accent); background: color-mix(in srgb, var(--accent) 9%, var(--bg));
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.brandset-logo-thumb {
+  display: grid; grid-template: 100% / 100%; place-items: center; height: 54px; border-radius: 6px; overflow: hidden;
+  /* Damier discret : un logo transparent, clair ou sombre, reste lisible. */
+  background: repeating-conic-gradient(color-mix(in srgb, var(--txt) 9%, var(--bg3)) 0 25%, var(--bg3) 0 50%) 0 0 / 12px 12px;
+}
+.brandset-logo-thumb img { display: block; width: 100%; height: 100%; padding: 4px; object-fit: contain; }
+.brandset-logo-none { background: var(--bg3); color: var(--muted); font-size: 20px; }
+.brandset-logo-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 11.5px; font-weight: 600; }
+.brandset-note { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
+.brandset-warn { color: color-mix(in srgb, var(--danger, #e24b4a) 78%, var(--txt)); }
+.brandset-import { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.brandset-import-message { color: var(--muted); font-size: 12px; }
+
+/* ---------- Position : les quatre coins d'un petit écran ---------- */
+.brandset-pad { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: 1fr 1fr; }
+
+/* ---------- Thème du mois : sous-section, mêmes rangées que l'identité ---------- */
+.brandset-theme { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+.brandset-subtitle { display: flex; align-items: center; gap: 8px; color: var(--txt); font-size: 13.5px; font-weight: 650; }
+.brandset-subtitle .ti { color: var(--accent); font-size: 16px; }
+.brandset-theme > .brandset-note { margin: 4px 0 4px; }

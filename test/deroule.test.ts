@@ -7,7 +7,7 @@ vi.mock('@/lib/api', () => ({
 }))
 
 import { api } from '@/lib/api'
-import { addToDeroule, updateDerouleItem } from '@/lib/deroule'
+import { addToDeroule, derouleErrorKey, updateDerouleItem } from '@/lib/deroule'
 
 const document = api.deroule.document as ReturnType<typeof vi.fn>
 const save = api.deroule.save as ReturnType<typeof vi.fn>
@@ -77,6 +77,14 @@ describe('updateDerouleItem', () => {
   })
 })
 
+describe('derouleErrorKey', () => {
+  it('traduit le changement de déroulé et garde la clé générique pour toute autre erreur', () => {
+    expect(derouleErrorKey(new Error('service-changed'), 'core.addPlanError')).toBe('deroule.serviceChanged')
+    expect(derouleErrorKey(new Error('IPC failure'), 'core.addPlanError')).toBe('core.addPlanError')
+    expect(derouleErrorKey('service-changed', 'app.updatePlanError')).toBe('app.updatePlanError')
+  })
+})
+
 describe('déroulé — mutations concurrentes', () => {
   const deferred = <T,>() => {
     let resolve!: (value: T) => void
@@ -115,7 +123,8 @@ describe('déroulé — mutations concurrentes', () => {
     save.mockImplementationOnce(async () => { started.resolve(); await release.promise })
     const first = addToDeroule('Premier')
     const second = addToDeroule('En attente')
-    const rejected = expect(second).rejects.toThrow('Le déroulé courant a changé.')
+    // Erreur codée : l'appelant l'affiche via derouleErrorKey, jamais en français brut.
+    const rejected = expect(second).rejects.toThrow('service-changed')
     await started.promise
     serviceId = 8
     release.resolve()

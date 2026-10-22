@@ -1,10 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createRequire } from 'node:module'
 import type { DatabaseSync as SqliteDatabase } from 'node:sqlite'
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, truncateSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createPosterStore, createVideoPosterService, inspectPoster, isManagedPoster, videoSource } from '../src/main/mediaPosters'
+import {
+  createPosterStore, createVideoPosterService, inspectPoster, isManagedPoster, MAX_PALETTE_IMAGE_BYTES, mediaImageDataUrl, paletteImageType,
+  posterDataUrl, videoSource
+} from '../src/main/mediaPosters'
 
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as typeof import('node:sqlite')
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64')
@@ -150,5 +153,43 @@ describe('vignettes vidéo persistantes', () => {
     await service.generate(1, true)
     service.remove(store.get(1)!.posterPath)
     expect(readdirSync(directory)).toEqual([])
+  })
+
+  it('relit une image de fond en data: URL pour sa palette : PNG, JPEG, WebP, GIF de 20 Mo au plus', () => {
+    const { root } = setup()
+    const image = (name: string, content: Buffer | string = PNG): string => {
+      const path = join(root, name)
+      writeFileSync(path, content)
+      return path
+    }
+    expect(mediaImageDataUrl(image('fond.png'))).toBe(`data:image/png;base64,${PNG.toString('base64')}`)
+    expect(mediaImageDataUrl(image('photo.JPG'))?.startsWith('data:image/jpeg;base64,')).toBe(true)
+    expect(mediaImageDataUrl(image('fond.webp'))?.startsWith('data:image/webp;base64,')).toBe(true)
+    expect(paletteImageType(image('anim.gif'))).toBe('image/gif')
+    // Format que le canvas ne décode pas, fichier vide, absent, ou plus lourd que 20 Mo : null.
+    expect(mediaImageDataUrl(image('scan.bmp'))).toBeNull()
+    expect(mediaImageDataUrl(image('vide.png', ''))).toBeNull()
+    expect(mediaImageDataUrl(join(root, 'absente.png'))).toBeNull()
+    expect(mediaImageDataUrl(null)).toBeNull()
+    const lourde = image('lourde.png')
+    truncateSync(lourde, MAX_PALETTE_IMAGE_BYTES + 1)
+    expect(paletteImageType(lourde)).toBeNull()
+    expect(mediaImageDataUrl(lourde)).toBeNull()
+  })
+
+  it('relit une vignette en data: URL PNG pour la palette d’un thème, et rien d’autre', async () => {
+    const { root, service, store } = setup()
+    await service.generate(1)
+    expect(posterDataUrl(store.get(1)!.posterPath)).toBe(`data:image/png;base64,${PNG.toString('base64')}`)
+    // Absente, introuvable, pas un PNG ou trop grande : null, sans lever.
+    expect(posterDataUrl(null)).toBeNull()
+    expect(posterDataUrl(undefined)).toBeNull()
+    expect(posterDataUrl(join(root, 'absente.png'))).toBeNull()
+    const text = join(root, 'texte.png')
+    writeFileSync(text, 'pas une image, mais assez longue pour passer la taille minimale')
+    expect(posterDataUrl(text)).toBeNull()
+    const huge = join(root, 'enorme.png')
+    writeFileSync(huge, Buffer.concat([PNG, Buffer.alloc(2_000_000)]))
+    expect(posterDataUrl(huge)).toBeNull()
   })
 })

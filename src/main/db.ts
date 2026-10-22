@@ -1,11 +1,18 @@
 import { DatabaseSync } from 'node:sqlite'
 import { app } from 'electron'
-import { join } from 'path'
-import { existsSync, mkdirSync, readFileSync } from 'fs'
-import { gunzipSync } from 'zlib'
+import { dirname, join, resolve } from 'path'
+import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmSync } from 'fs'
 import { parseVerseSpec } from './refs'
+import {
+  bibleFtsNeedsMigration,
+  pendingBundledBibles,
+  replaceBibleVersion,
+  requestedBundledBibleCodes,
+  type BibleImportPlan,
+  type ImportVerse
+} from './bibleImport'
 import { createDerouleRepository } from './derouleRepository'
-import { createPosterStore, inspectPoster, isLocalMediaPath, type PosterStore } from './mediaPosters'
+import { createPosterStore, inspectPoster, isLocalMediaPath, paletteImageType, type PosterStore } from './mediaPosters'
 import { bibleBookMatchesReference, normalizeBibleBookLookup } from '../shared/bibleReferences'
 import type {
   BibleVersion,
@@ -21,6 +28,7 @@ import type {
   MediaPatch,
   DerouleItem,
   AppSettingsView,
+  CustomTheme,
   CurrentService,
   CountdownPreset,
   CountdownPresetDraft,
@@ -33,22 +41,23 @@ import type {
   TtsVoiceSample,
   TtsVoiceSettings
 } from '../shared/types'
-import { BIBLE_VERSION_CATALOG, BUNDLED_BIBLE_CODES } from '../shared/bibleCatalog'
+import { BIBLE_VERSION_CATALOG } from '../shared/bibleCatalog'
+import { themeAfterCustomThemes } from '../shared/customThemeSettings'
+import { normalizeReferenceStyle } from '../shared/referenceStyle'
+import { normalizeTimerStyle } from '../shared/timerStyle'
+import { normalizeChurchBrand } from '../shared/churchBrand'
+import { customTheme } from './ipc/themeValidation'
 import {
   DEFAULT_BACKGROUND_ASSETS,
   DEFAULT_BACKGROUND_DEV_RESOURCE_DIR,
   DEFAULT_BACKGROUND_LICENSE,
   DEFAULT_BACKGROUND_PACKAGED_RESOURCE_DIR,
-  defaultBackgroundSource
+  defaultBackgroundFromSource,
+  defaultBackgroundSource,
+  defaultBackgroundThumbFileName
 } from '../shared/defaultBackgrounds'
 
-/** Verset au format d'import : { osis: "JHN", chapter, verse, text }. */
-export interface ImportVerse {
-  osis: string
-  chapter: number
-  verse: number
-  text: string
-}
+export type { ImportVerse }
 
 const MEDIA_COLORS: Record<string, string> = {
   image: '#1c2e4a',
@@ -58,6 +67,8 @@ const MEDIA_COLORS: Record<string, string> = {
 
 let db: DatabaseSync
 let dbFile = ''
+/** Attente du verrou d'écriture tenu par une autre connexion (worker d'import des Bibles). */
+const BUSY_TIMEOUT_MS = 5000
 let derouleRepository: ReturnType<typeof createDerouleRepository>
 let posterStore: PosterStore
 
@@ -69,15 +80,22 @@ export function getDbPath(): string {
   return dbFile
 }
 
-/** Transaction synchrone (node:sqlite n'a pas de helper `transaction`). */
+/**
+ * Transaction synchrone (node:sqlite n'a pas de helper `transaction`). IMMEDIATE : le verrou
+ * d'écriture est pris d'emblée, en attendant au plus busy_timeout que le worker d'import des
+ * Bibles libère le sien. Une transaction différée qui lit puis écrit échouerait aussitôt en
+ * SQLITE_BUSY (SQLite n'attend pas pour une connexion qui tient déjà une lecture).
+ */
 function txn<T>(fn: () => T): T {
-  db.exec('BEGIN')
+  db.exec('BEGIN IMMEDIATE')
   try {
     const r = fn()
     db.exec('COMMIT')
     return r
   } catch (e) {
-    db.exec('ROLLBACK')
+    // SQLite annule déjà seul la transaction sur FULL/IOERR/BUSY : un second
+    // ROLLBACK lèverait « no transaction is active » et masquerait l'erreur d'origine.
+    if (db.isTransaction) db.exec('ROLLBACK')
     throw e
   }
 }
@@ -87,6 +105,11 @@ function resourcePath(rel: string): string {
   return app.isPackaged ? join(process.resourcesPath, rel) : join(app.getAppPath(), rel)
 }
 
+/**
+ * Ouvre la base et la met à niveau (schéma, seed, migrations, catalogue, fonds), de façon
+ * synchrone mais rapide. Les Bibles embarquées manquantes ne sont PAS importées ici : voir
+ * bundledBibleImportPlan, exécuté par le worker d'import pendant que la console s'ouvre.
+ */
 export function initDb(): DatabaseSync {
   const dir = app.getPath('userData')
   mkdirSync(dir, { recursive: true })
@@ -94,29 +117,58 @@ export function initDb(): DatabaseSync {
   db = new DatabaseSync(dbFile)
   db.exec('PRAGMA journal_mode = WAL')
   db.exec('PRAGMA foreign_keys = ON')
+  // Le worker d'import des Bibles (ou un outil externe) tient le verrou d'écriture le temps
+  // d'une version : attendre plutôt qu'échouer aussitôt en SQLITE_BUSY.
+  db.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`)
+  // Recherche insensible aux accents et à la ponctuation (lower() de SQLite ne traite que l'ASCII).
+  db.function('ipl_norm', { deterministic: true }, (value) => (typeof value === 'string' ? normalize(value) : ''))
 
   const installed = db
     .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='bible_versions'")
     .get()
   if (!installed) {
-    db.exec(readFileSync(resourcePath('db/schema_v1.sql'), 'utf8'))
-    db.exec(readFileSync(resourcePath('db/seed_v1.sql'), 'utf8'))
-    for (const dev of ['db/seed_dev_verses.sql', 'db/seed_dev_songs.sql']) {
-      const p = resourcePath(dev)
-      if (existsSync(p)) db.exec(readFileSync(p, 'utf8'))
-    }
+    // Installation atomique : un premier lancement interrompu ne laisse pas une
+    // base « installée » (table bible_versions présente) avec un seed incomplet.
+    // Le WAL est déjà actif : les PRAGMA des scripts sont alors sans effet ici.
+    txn(() => {
+      db.exec(readFileSync(resourcePath('db/schema_v1.sql'), 'utf8'))
+      db.exec(readFileSync(resourcePath('db/seed_v1.sql'), 'utf8'))
+      for (const dev of ['db/seed_dev_verses.sql', 'db/seed_dev_songs.sql']) {
+        const p = resourcePath(dev)
+        if (existsSync(p)) db.exec(readFileSync(p, 'utf8'))
+      }
+    })
   }
   migrate()
   posterStore = createPosterStore(db)
   derouleRepository = createDerouleRepository(db)
+  // Premier lancement : le culte courant est créé ici, avant que le worker d'import des Bibles
+  // ne prenne le verrou d'écriture, plutôt qu'à la première lecture du déroulé par la console.
+  derouleRepository.currentService()
   ensureBibleVersionCatalog()
   seedDefaultBackgrounds()
-  seedBundledBibles(!installed)
   return db
+}
+
+/**
+ * Bibles embarquées encore à importer (premier lancement : toutes ; ensuite, seulement une
+ * version manquante ou interrompue). Le catalogue est déjà synchronisé par initDb.
+ * Un profil créé avec l'ancien index plein texte le fait aussi migrer par le worker, en tâche
+ * de fond : jamais dans initDb, qui tiendrait le verrou d'écriture plusieurs secondes.
+ */
+export function bundledBibleImportPlan(): BibleImportPlan {
+  const biblesDir = resourcePath('bibles')
+  const codes = pendingBundledBibles(db, biblesDir, requestedBundledBibleCodes())
+  return bibleFtsNeedsMigration(db) ? { dbFile, biblesDir, codes, migrateFts: true } : { dbFile, biblesDir, codes }
 }
 
 /** Migrations légères et idempotentes pour les bases créées avant une évolution de schéma. */
 function migrate(): void {
+  // Doublon de l'index unique de bible_verses (mêmes colonnes) : il doublait le coût de l'import.
+  db.exec('DROP INDEX IF EXISTS idx_bible_verses_ref')
+  // Plafond des identifiants de médias (voir insertMediaFile), initialisé au plus grand id actuel.
+  db.exec('CREATE TABLE IF NOT EXISTS id_high_water (name TEXT PRIMARY KEY, value INTEGER NOT NULL)')
+  db.exec("INSERT OR IGNORE INTO id_high_water (name, value) SELECT 'media_files', COALESCE(MAX(id), 0) FROM media_files")
   const cols = db.prepare('PRAGMA table_info(service_items)').all() as unknown as { name: string }[]
   if (!cols.some((c) => c.name === 'payload')) db.exec('ALTER TABLE service_items ADD COLUMN payload TEXT')
   // Thème actif (persistance par nom — §15)
@@ -134,6 +186,14 @@ function migrate(): void {
   if (!aset.some((c) => c.name === 'return_display_id')) db.exec('ALTER TABLE app_settings ADD COLUMN return_display_id TEXT')
   if (!aset.some((c) => c.name === 'visible_bible_version_codes')) db.exec('ALTER TABLE app_settings ADD COLUMN visible_bible_version_codes TEXT')
   if (!aset.some((c) => c.name === 'verse_line_break')) db.exec('ALTER TABLE app_settings ADD COLUMN verse_line_break INTEGER NOT NULL DEFAULT 0')
+  // Thèmes de l'utilisateur (JSON) : AppSettingsView.customThemes, désignés par « custom:<id> ».
+  if (!aset.some((c) => c.name === 'custom_themes')) db.exec("ALTER TABLE app_settings ADD COLUMN custom_themes TEXT DEFAULT '[]'")
+  // Style de la référence biblique (JSON) : AppSettingsView.referenceStyle ; NULL = style par défaut.
+  if (!aset.some((c) => c.name === 'reference_style')) db.exec('ALTER TABLE app_settings ADD COLUMN reference_style TEXT')
+  // Styles de l'horloge et des minuteurs (JSON) : AppSettingsView.timerStyle ; NULL = styles par défaut.
+  if (!aset.some((c) => c.name === 'timer_style')) db.exec('ALTER TABLE app_settings ADD COLUMN timer_style TEXT')
+  // Identité de l'église (JSON) : AppSettingsView.churchBrand ; NULL = rien d'affiché.
+  if (!aset.some((c) => c.name === 'church_brand')) db.exec('ALTER TABLE app_settings ADD COLUMN church_brand TEXT')
   // Recueils de chants (ajoutés après coup → bases antérieures)
   db.exec(`
     CREATE TABLE IF NOT EXISTS song_collections (
@@ -177,15 +237,18 @@ function migrate(): void {
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')));
     CREATE INDEX IF NOT EXISTS idx_tts_generations_created
       ON tts_generations(created_at DESC, id DESC);
+    CREATE TABLE IF NOT EXISTS media_usage (
+      media_id INTEGER PRIMARY KEY REFERENCES media_files(id) ON DELETE CASCADE,
+      projection_count INTEGER NOT NULL DEFAULT 0,
+      last_used_at TEXT);
   `)
   const ttsCols = db.prepare('PRAGMA table_info(tts_generations)').all() as unknown as { name: string }[]
   if (!ttsCols.some((c) => c.name === 'provider')) {
     db.exec("ALTER TABLE tts_generations ADD COLUMN provider TEXT NOT NULL DEFAULT 'elevenlabs' CHECK (provider IN ('local','elevenlabs'))")
   }
+  // saveSettings fait un UPDATE … WHERE id=1 : sans cette ligne, aucun paramètre ne serait conservé.
+  db.exec('INSERT OR IGNORE INTO app_settings (id) VALUES (1)')
 }
-
-/** Versions du domaine public livrées avec l'application (cf. dossier `bibles/`). */
-const BUNDLED_BIBLES = BUNDLED_BIBLE_CODES
 
 /** Ajoute/met à jour les versions connues sans injecter de textes non fournis. */
 function ensureBibleVersionCatalog(): void {
@@ -227,94 +290,22 @@ function ensureBibleVersionCatalog(): void {
 }
 
 /**
- * Importe les Bibles du domaine public embarquées si elles ne sont pas déjà chargées.
- * Exécuté à chaque démarrage mais ne fait le travail qu'une fois par version
- * (les versions comptant déjà des versets sont ignorées). Tolérant aux erreurs :
- * un fichier manquant/corrompu n'empêche pas le démarrage.
+ * Insère un média sous un identifiant jamais attribué : au-delà du plus grand id existant ET du
+ * plafond id_high_water. Sans AUTOINCREMENT, SQLite redonnerait l'id du dernier média supprimé, et
+ * les références restées sur l'ancien (media://m/<id> du déroulé, de ses modèles, de l'historique
+ * des visuels) afficheraient le nouveau sans avertissement. À appeler dans une transaction (txn).
  */
-function seedBundledBibles(firstInstall: boolean): void {
-  const requested = process.env['IMPACTPAROLELIVE_BUNDLED_BIBLES']
-    ?.split(',')
-    .map((code) => code.trim())
-    .filter((code) => BUNDLED_BIBLES.includes(code))
-  const bundledBibles = requested?.length ? requested : BUNDLED_BIBLES
-  const findVersion = db.prepare('SELECT id FROM bible_versions WHERE code = ?')
-  // We only need to know whether 1,000 rows exist, not count every verse of all
-  // 14 translations again on each launch. The reference index covers this probe.
-  const hasLoadedVerses = db.prepare('SELECT 1 FROM bible_verses WHERE version_id = ? LIMIT 1 OFFSET 999')
-
-  const load = (bulk: boolean): { code: string; count: number }[] => {
-    const imported: { code: string; count: number }[] = []
-    for (const code of bundledBibles) {
-      const ver = findVersion.get(code) as { id: number } | undefined
-      if (!ver) continue
-      if (hasLoadedVerses.get(ver.id)) continue // déjà chargée
-      let verses: ImportVerse[]
-      try {
-        const gz = resourcePath(`bibles/${code}.json.gz`)
-        const plain = resourcePath(`bibles/${code}.json`)
-        let buf: Buffer | null = null
-        if (existsSync(gz)) buf = gunzipSync(readFileSync(gz))
-        else if (existsSync(plain)) buf = readFileSync(plain)
-        if (!buf) continue
-        verses = (JSON.parse(buf.toString('utf8')) as { verses: ImportVerse[] }).verses
-      } catch (error) {
-        console.error(`[bibles] échec de l'import ${code} :`, error)
-        continue
-      }
-
-      if (!bulk) {
-        try { imported.push({ code, count: importBible(code, verses) }) }
-        catch (error) { console.error(`[bibles] échec de l'import ${code} :`, error) }
-        continue
-      }
-
-      db.exec('SAVEPOINT bundled_bible_version')
-      let count: number
-      try {
-        replaceBibleVerses(ver.id, verses)
-        count = (db.prepare('SELECT COUNT(*) n FROM bible_verses WHERE version_id = ?').get(ver.id) as { n: number }).n
-      } catch (error) {
-        // If rollback itself fails (for example an automatically aborted SQLite
-        // transaction), propagate it to the outer transaction. Never keep
-        // importing with the FTS triggers absent after a broken savepoint.
-        db.exec('ROLLBACK TO bundled_bible_version')
-        db.exec('RELEASE bundled_bible_version')
-        console.error(`[bibles] échec de l'import ${code} :`, error)
-        continue
-      }
-      db.exec('RELEASE bundled_bible_version')
-      imported.push({ code, count })
-    }
-    return imported
-  }
-
-  let imported: { code: string; count: number }[]
-  if (!firstInstall) imported = load(false)
-  else {
-    try {
-      // Only the first installation uses bulk indexing. The outer transaction
-      // covers rows, trigger DDL and FTS rebuild, so interruption restores all
-      // three together. Existing profiles and user imports keep their usual
-      // incremental FTS path, and all durability pragmas remain unchanged.
-      imported = txn(() => {
-        const triggers = db.prepare(`SELECT name, sql FROM sqlite_master WHERE type = 'trigger'
-          AND name IN ('bible_verses_ai', 'bible_verses_ad', 'bible_verses_au')`).all() as { name: string; sql: string }[]
-        if (triggers.length !== 3 || triggers.some((trigger) => !trigger.sql)) throw new Error('Déclencheurs FTS incomplets')
-        for (const trigger of triggers) db.exec(`DROP TRIGGER ${trigger.name}`)
-        const result = load(true)
-        for (const trigger of triggers) db.exec(trigger.sql)
-        db.exec("INSERT INTO bible_verses_fts(bible_verses_fts) VALUES ('rebuild')")
-        return result
-      })
-    } catch (error) {
-      // The previously valid seed remains available. The next launch retries
-      // missing versions using the ordinary incremental import path.
-      console.error('[bibles] échec de l’import initial groupé, transaction annulée :', error)
-      return
-    }
-  }
-  for (const { code, count } of imported) console.log(`[bibles] ${code} : ${count} versets importés`)
+function insertMediaFile(type: 'image' | 'video', title: string, filePath: string): number {
+  const { id } = db.prepare(
+    `SELECT MAX(COALESCE((SELECT value FROM id_high_water WHERE name = 'media_files'), 0),
+                COALESCE((SELECT MAX(id) FROM media_files), 0)) + 1 AS id`
+  ).get() as { id: number }
+  db.prepare('INSERT INTO media_files (id, type, title, file_path) VALUES (?, ?, ?, ?)').run(id, type, title, filePath)
+  db.prepare(
+    `INSERT INTO id_high_water (name, value) VALUES ('media_files', ?)
+       ON CONFLICT(name) DO UPDATE SET value = MAX(value, excluded.value)`
+  ).run(id)
+  return id
 }
 
 function defaultBackgroundDiskPath(fileName: string): string {
@@ -332,7 +323,6 @@ function seedDefaultBackgrounds(): void {
   )
   const findByPath = db.prepare('SELECT id AS mediaId FROM media_files WHERE file_path = ? LIMIT 1')
   const findAsset = db.prepare('SELECT id AS assetId FROM image_assets WHERE media_file_id = ? LIMIT 1')
-  const insertMediaRow = db.prepare('INSERT INTO media_files (type, title, file_path) VALUES (?, ?, ?)')
   const updateMediaRow = db.prepare(
     `UPDATE media_files
         SET type = 'image',
@@ -395,7 +385,7 @@ function seedDefaultBackgrounds(): void {
           const asset = findAsset.get(mediaId) as { assetId: number } | undefined
           assetId = asset?.assetId ?? ensureAssetRow(mediaId, 'image')
         } else {
-          mediaId = Number(insertMediaRow.run('image', bg.title, filePath).lastInsertRowid)
+          mediaId = insertMediaFile('image', bg.title, filePath)
           assetId = Number(insertAssetRow.run(mediaId, bg.title, description, DEFAULT_BACKGROUND_LICENSE, source).lastInsertRowid)
         }
       }
@@ -465,6 +455,54 @@ function encodeVisibleBibleVersionCodes(codes: string[] | undefined, defaultCode
   }
   if (defaultCode && known.has(defaultCode)) selected.add(defaultCode)
   return selected.size ? JSON.stringify([...selected]) : null
+}
+
+/** Nombre de thèmes de l'utilisateur conservés (borne aussi de la validation IPC). */
+const MAX_CUSTOM_THEMES = 50
+
+/**
+ * Thèmes de l'utilisateur bien formés (mêmes règles que settings:save), sans doublon
+ * d'identifiant : une entrée invalide est écartée, jamais la liste entière.
+ */
+function sanitizeCustomThemes(value: unknown): CustomTheme[] {
+  if (!Array.isArray(value)) return []
+  const seen = new Set<string>()
+  const themes: CustomTheme[] = []
+  for (const entry of value) {
+    try {
+      const theme = customTheme(entry, 'Thème enregistré')
+      if (seen.has(theme.id)) continue
+      seen.add(theme.id)
+      themes.push(theme)
+    } catch {
+      // Entrée endommagée ou d'un format ultérieur : ignorée.
+    }
+    if (themes.length >= MAX_CUSTOM_THEMES) break
+  }
+  return themes
+}
+
+/**
+ * Colonne de style d'affichage (reference_style, timer_style, church_brand) → style complet ; JSON absent,
+ * illisible ou d'un autre format : style par défaut.
+ */
+function parseStoredStyle<T>(value: string | null | undefined, normalize: (input: unknown) => T): T {
+  if (!value) return normalize(null)
+  try {
+    return normalize(JSON.parse(value) as unknown)
+  } catch {
+    return normalize(null)
+  }
+}
+
+/** Colonne custom_themes → liste ; un JSON illisible donne une liste vide, sans erreur. */
+function parseCustomThemes(value: string | null | undefined): CustomTheme[] {
+  if (!value) return []
+  try {
+    return sanitizeCustomThemes(JSON.parse(value) as unknown)
+  } catch {
+    return []
+  }
 }
 
 function normalize(s: string): string {
@@ -575,17 +613,33 @@ function findReferenceBook(versionId: number, normalizedBookQuery: string): Refe
   return rows.find((row) => bibleBookMatchesReference(row, normalizedBookQuery))
 }
 
-/** Détecte une référence : "Jean 3:16", "Jean 3", "1 Jean 2:5", "Jean 3:17-19", "Jean 3:16;18;20". */
-function parseReference(query: string, versionId: number): VerseResult[] | null {
+interface ReferenceQuery {
+  /** Livre normalisé (minuscules, sans accents ni ponctuation). */
+  book: string
+  chapter: number
+  /** null = aucun verset précisé. */
+  verses: number[] | null
+}
+
+/**
+ * Grammaire unique des références, partagée par la recherche et la comparaison :
+ * "Jean 3:16", "Jean 3", "1 Jean 2:5", "Jean 3:17-19", "Jean 3:16;18;20", "Jean 3v16", "Psaume 23 v 1-3".
+ */
+function parseReferenceQuery(query: string): ReferenceQuery | null {
   const trimmed = query.trim()
   if (trimmed.length > 90) return null
   const m = trimmed.match(/^\s*((?:[1-3]\s?)?[\p{L}].*?)\s+(\d+)(?:\s*(?:[:.]|v)\s*([\d;,\s–-]+))?\s*$/iu)
   if (!m) return null
-  const bookTok = normalize(m[1])
-  const chapter = Number(m[2])
-  const verses = m[3] ? parseVerseSpec(m[3]) : null
+  return { book: normalize(m[1]), chapter: Number(m[2]), verses: m[3] ? parseVerseSpec(m[3]) : null }
+}
 
-  const book = findReferenceBook(versionId, bookTok)
+/** Détecte une référence : "Jean 3:16", "Jean 3", "1 Jean 2:5", "Jean 3:17-19", "Jean 3:16;18;20". */
+function parseReference(query: string, versionId: number): VerseResult[] | null {
+  const ref = parseReferenceQuery(query)
+  if (!ref) return null
+  const { chapter, verses } = ref
+
+  const book = findReferenceBook(versionId, ref.book)
   if (!book) return null
 
   let sql =
@@ -660,14 +714,12 @@ export function listChapterVerses(versionId: number, bookId: number, chapter: nu
  */
 export function compareVerses(query: string): VerseComparison[] {
   const vId = defaultVersionId()
-  const m = query.trim().match(/^\s*((?:[1-3]\s?)?[\p{L}].*?)\s+(\d+)(?:\s*[:.]\s*([\d;,\s–-]+))?\s*$/u)
-  if (!m) return []
-  const bookTok = normalize(m[1])
-  const chapter = Number(m[2])
-  const parsed = m[3] ? parseVerseSpec(m[3]) : []
-  const verses = parsed.length ? parsed : [1] // chapitre sans verset → 1er verset par défaut
+  const ref = parseReferenceQuery(query)
+  if (!ref) return []
+  const { chapter } = ref
+  const verses = ref.verses?.length ? ref.verses : [1] // chapitre sans verset → 1er verset par défaut
 
-  const book = findReferenceBook(vId, bookTok)
+  const book = findReferenceBook(vId, ref.book)
   if (!book) return []
 
   const rows = db
@@ -752,12 +804,14 @@ export function listSongs(query?: string): Song[] {
       .prepare('SELECT id, title, author, language, ccli_number AS ccli FROM songs ORDER BY title')
       .all() as unknown as Song[]
   }
+  // Requête et textes passent par la même normalisation (accents, casse, ponctuation).
   const like = `%${normalize(q)}%`
   return db
     .prepare(
-      `SELECT DISTINCT s.id, s.title, s.author, s.language, s.ccli_number AS ccli
-       FROM songs s LEFT JOIN song_sections ss ON ss.song_id = s.id
-       WHERE lower(s.title) LIKE ? OR lower(ss.lyrics) LIKE ?
+      `SELECT s.id, s.title, s.author, s.language, s.ccli_number AS ccli
+       FROM songs s
+       WHERE ipl_norm(s.title) LIKE ?
+          OR EXISTS (SELECT 1 FROM song_sections ss WHERE ss.song_id = s.id AND ipl_norm(ss.lyrics) LIKE ?)
        ORDER BY s.title`
     )
     .all(like, like) as unknown as Song[]
@@ -784,6 +838,21 @@ interface MediaRow {
   category: string | null
   rights: string | null
   tags: string | null
+  source: string | null
+}
+
+/** Vignette précalculée d'un fond intégré (source `bundled-background:`) présente sur le disque. */
+function bundledThumbPath(source: string | null): string | null {
+  const background = defaultBackgroundFromSource(source)
+  if (!background) return null
+  const path = defaultBackgroundDiskPath(defaultBackgroundThumbFileName(background.fileName))
+  return existsSync(path) ? path : null
+}
+
+/** Vignette d'un média pour la grille (media://thumb/<id>) : seulement les fonds intégrés. */
+export function getMediaThumbPath(id: number): string | null {
+  const row = db.prepare('SELECT source FROM image_assets WHERE media_file_id = ? LIMIT 1').get(id) as { source: string | null } | undefined
+  return bundledThumbPath(row?.source ?? null)
 }
 
 export function listMedia(category?: string): MediaItem[] {
@@ -791,7 +860,7 @@ export function listMedia(category?: string): MediaItem[] {
   const rows = db
     .prepare(
       `SELECT mf.id, mf.type, COALESCE(ia.title, mf.title) AS title, mf.file_path AS filePath, ia.category,
-              ia.license_status AS rights,
+              ia.license_status AS rights, ia.source,
               (SELECT GROUP_CONCAT(t.tag, ',') FROM image_tags t WHERE t.image_asset_id = ia.id) AS tags
        FROM media_files mf LEFT JOIN image_assets ia ON ia.media_file_id = mf.id ${where}
        ORDER BY mf.created_at DESC`
@@ -800,16 +869,19 @@ export function listMedia(category?: string): MediaItem[] {
   return rows.map((r) => {
     const record = r.type === 'video' ? posterStore.get(r.id) : null
     const poster = record ? inspectPoster(record, join(app.getPath('userData'), 'video-posters')) : {}
+    // Un fichier importé peut avoir été déplacé ou supprimé hors de l'application.
+    // Dans ce cas, le renderer affiche sa couleur/icône de repli sans déclencher
+    // une requête media:// vouée à échouer.
+    const src = isLocalMediaPath(r.filePath) && existsSync(r.filePath) ? `media://m/${r.id}` : undefined
     return ({
     id: r.id,
     type: r.type,
     title: r.title ?? 'Sans titre',
     category: r.category ?? (r.type === 'video' ? 'Vidéos' : '—'),
     color: MEDIA_COLORS[r.type] ?? '#1c2e4a',
-    // Un fichier importé peut avoir été déplacé ou supprimé hors de l'application.
-    // Dans ce cas, le renderer affiche sa couleur/icône de repli sans déclencher
-    // une requête media:// vouée à échouer.
-    src: isLocalMediaPath(r.filePath) && existsSync(r.filePath) ? `media://m/${r.id}` : undefined,
+    src,
+    // Grille : vignette réduite d'un fond intégré ; src reste l'image pleine taille (aperçu, sorties).
+    thumb: src && r.type === 'image' && bundledThumbPath(r.source) ? `media://thumb/${r.id}` : undefined,
     poster: poster.path ? `media://poster/${r.id}?v=${record?.sourceKey?.slice(0, 16)}` : undefined,
     posterStatus: poster.status,
     tags: r.tags ? r.tags.split(',').filter(Boolean) : [],
@@ -866,6 +938,18 @@ export function removeMedia(id: number): boolean {
               updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
         WHERE id = 1`
     ).run(id, id, id, id)
+    // Logo de l'église et thème du mois : l'id n'est plus réattribué (insertMediaFile), mais une
+    // référence vers un média supprimé n'a plus lieu d'être.
+    const brandRow = db.prepare('SELECT church_brand AS json FROM app_settings WHERE id = 1').get() as { json: string | null } | undefined
+    const brand = parseStoredStyle(brandRow?.json, normalizeChurchBrand)
+    if (brand.logoMediaId === id || brand.monthTheme.mediaId === id) {
+      const cleaned = {
+        ...brand,
+        logoMediaId: brand.logoMediaId === id ? null : brand.logoMediaId,
+        monthTheme: brand.monthTheme.mediaId === id ? { ...brand.monthTheme, mediaId: null } : brand.monthTheme
+      }
+      db.prepare('UPDATE app_settings SET church_brand = ? WHERE id = 1').run(JSON.stringify(cleaned))
+    }
     db.prepare('DELETE FROM media_files WHERE id = ?').run(id)
   })
   return true
@@ -875,6 +959,65 @@ export function removeMedia(id: number): boolean {
 export function getMediaPath(id: number): string | null {
   const row = db.prepare('SELECT file_path FROM media_files WHERE id = ?').get(id) as { file_path: string } | undefined
   return row?.file_path ?? null
+}
+
+/**
+ * Compte une application du média comme fond de sortie (voir backgroundUsage.ts, qui écarte
+ * les renvois du même fond). Renvoie false pour un média absent de la médiathèque.
+ * Simple statistique écrite dans le gestionnaire IPC du fond : elle n'attend pas le verrou
+ * d'écriture du worker d'import des Bibles (premier lancement, quand la régie envoie les fonds
+ * par défaut) et lève aussitôt SQLITE_BUSY plutôt que de figer le processus principal.
+ */
+export function recordBackgroundUse(mediaId: number): boolean {
+  db.exec('PRAGMA busy_timeout = 0')
+  try {
+    const result = db.prepare(
+      `INSERT INTO media_usage (media_id, projection_count, last_used_at)
+       SELECT id, 1, strftime('%Y-%m-%dT%H:%M:%fZ','now') FROM media_files WHERE id = ?
+       ON CONFLICT(media_id) DO UPDATE SET projection_count = projection_count + 1, last_used_at = excluded.last_used_at`
+    ).run(mediaId)
+    return Number(result.changes) > 0
+  } finally {
+    db.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`)
+  }
+}
+
+/**
+ * Fond dont on peut lire les couleurs : une image PNG, JPEG, WebP ou GIF présente sur le disque et de
+ * 20 Mo au plus (relue par media:imageData), ou une vidéo qui a une vignette.
+ */
+const hasColorSource = (media: MediaItem): boolean => {
+  if (media.type === 'video') return !!media.poster
+  return media.type === 'image' && !!media.src && paletteImageType(getMediaPath(media.id)) != null
+}
+
+/**
+ * Fond le plus utilisé, pour générer un thème accordé à ses couleurs : nombre d'applications
+ * décroissant puis usage le plus récent ; sans historique exploitable, fond par défaut de la
+ * projection, puis de l'accueil, puis première image de la médiathèque (ordre de listMedia).
+ * Seulement une image ou une vidéo dotée d'une vignette ; null si la médiathèque n'en a aucune.
+ */
+export function mostUsedBackground(): MediaItem | null {
+  const media = listMedia()
+  const byId = new Map(media.map((item) => [item.id, item]))
+  const usable = (id: number | null | undefined): MediaItem | undefined => {
+    const item = id == null ? undefined : byId.get(id)
+    return item && hasColorSource(item) ? item : undefined
+  }
+  const used = db.prepare(
+    `SELECT media_id AS id FROM media_usage
+      WHERE projection_count > 0
+      ORDER BY projection_count DESC, last_used_at DESC, media_id DESC`
+  ).all() as unknown as { id: number }[]
+  for (const row of used) {
+    const item = usable(row.id)
+    if (item) return item
+  }
+  const defaults = db.prepare(
+    'SELECT default_projection_background_id AS projection, default_home_background_id AS home FROM app_settings WHERE id = 1'
+  ).get() as { projection: number | null; home: number | null } | undefined
+  return usable(defaults?.projection) ?? usable(defaults?.home)
+    ?? media.find((item) => item.type === 'image' && hasColorSource(item)) ?? null
 }
 
 interface AudioSuggestionRow {
@@ -1170,7 +1313,7 @@ export function getSettingsView(): AppSettingsView {
                a.default_return_background_id, a.default_return_scrim,
                a.default_return_home_background_id, a.default_return_home_scrim,
                a.projection_display_id, a.return_display_id, a.visible_bible_version_codes,
-               a.verse_line_break,
+               a.verse_line_break, a.custom_themes, a.reference_style, a.timer_style, a.church_brand,
                v.code AS version
        FROM app_settings a LEFT JOIN bible_versions v ON v.id = a.default_bible_version_id
        WHERE a.id = 1`
@@ -1193,15 +1336,21 @@ export function getSettingsView(): AppSettingsView {
         return_display_id: string | null
         visible_bible_version_codes: string | null
         verse_line_break: number | null
+        custom_themes: string | null
+        reference_style: string | null
+        timer_style: string | null
+        church_brand: string | null
         version: string | null
       }
     | undefined
+  const customThemes = parseCustomThemes(s?.custom_themes)
   return {
     appLanguage: s?.app_language ?? 'fr',
     bibleLanguage: s?.default_bible_language ?? 'fr',
     defaultVersion: s?.version ?? 'LSG',
     visibleBibleVersionCodes: parseVisibleBibleVersionCodes(s?.visible_bible_version_codes),
-    theme: s?.active_theme ?? 'Studio',
+    // Thème de l'utilisateur dont l'entrée est illisible ou absente : thème par défaut.
+    theme: themeAfterCustomThemes(s?.active_theme ?? 'Studio', customThemes),
     projectionScreen: s?.projection_display_id ?? '',
     returnScreen: s?.return_display_id ?? null,
     defaultProjectionBackgroundId: s?.default_projection_background_id ?? null,
@@ -1213,7 +1362,11 @@ export function getSettingsView(): AppSettingsView {
     defaultReturnHomeBackgroundId: s?.default_return_home_background_id ?? null,
     defaultReturnHomeScrim: s?.default_return_home_scrim ?? 0.45,
     verseLineBreak: Boolean(s?.verse_line_break),
-    mediaFolder: s?.media_folder_path ?? '…/ImpactParoleLive/medias'
+    mediaFolder: s?.media_folder_path ?? '…/ImpactParoleLive/medias',
+    customThemes,
+    referenceStyle: parseStoredStyle(s?.reference_style, normalizeReferenceStyle),
+    timerStyle: parseStoredStyle(s?.timer_style, normalizeTimerStyle),
+    churchBrand: parseStoredStyle(s?.church_brand, normalizeChurchBrand)
   }
 }
 
@@ -1309,11 +1462,18 @@ export function getSongCollections(songId: number): number[] {
   return (db.prepare('SELECT collection_id AS id FROM song_collection_items WHERE song_id = ?').all(songId) as unknown as { id: number }[]).map((r) => r.id)
 }
 
+/**
+ * Fixe les recueils d'un chant (éditeur) : seuls les liens retirés sont supprimés, et le chant
+ * est ajouté en fin des recueils nouvellement cochés. Il garde ainsi sa place (fixée par
+ * glisser-déposer) dans les recueils où il figurait déjà.
+ */
 export function setSongCollections(songId: number, collectionIds: number[]): void {
   txn(() => {
-    db.prepare('DELETE FROM song_collection_items WHERE song_id = ?').run(songId)
-    const ins = db.prepare('INSERT OR IGNORE INTO song_collection_items (collection_id, song_id) VALUES (?, ?)')
-    for (const cid of collectionIds) ins.run(cid, songId)
+    const wanted = new Set(collectionIds)
+    const current = new Set(getSongCollections(songId))
+    const del = db.prepare('DELETE FROM song_collection_items WHERE collection_id = ? AND song_id = ?')
+    for (const cid of current) if (!wanted.has(cid)) del.run(cid, songId)
+    for (const cid of wanted) if (!current.has(cid)) addSongToCollection(cid, songId)
   })
 }
 
@@ -1341,14 +1501,25 @@ export function saveSettings(patch: Partial<AppSettingsView>): AppSettingsView {
   }
   const displayId = (v: string | null | undefined): string | null => (v && v.trim() ? v.trim() : null)
   const defaultCode = versionCode(next.defaultVersion)
+  // Liste des thèmes de l'utilisateur remplacée seulement si le correctif la contient ; un thème
+  // de l'utilisateur absent de la liste résultante (thème actif retiré, ou thème demandé qui n'y
+  // figure pas) laisse la place au thème par défaut : jamais de référence morte enregistrée.
+  const customThemes = patch.customThemes !== undefined ? sanitizeCustomThemes(patch.customThemes) : null
+  const theme = themeAfterCustomThemes(next.theme, customThemes ?? cur.customThemes ?? [])
+  // Style de la référence remplacé seulement s'il est fourni, toujours enregistré normalisé.
+  const referenceStyle = patch.referenceStyle !== undefined ? JSON.stringify(normalizeReferenceStyle(patch.referenceStyle)) : null
+  // Styles de l'horloge et des minuteurs : même règle.
+  const timerStyle = patch.timerStyle !== undefined ? JSON.stringify(normalizeTimerStyle(patch.timerStyle)) : null
+  // Identité de l'église : même règle (le logo reste désigné par l'identifiant de son média).
+  const churchBrand = patch.churchBrand !== undefined ? JSON.stringify(normalizeChurchBrand(patch.churchBrand)) : null
   db.prepare(
-    "UPDATE app_settings SET app_language=?, default_bible_language=?, default_bible_version_id=COALESCE(?, default_bible_version_id), media_folder_path=?, active_theme=?, default_projection_background_id=?, default_projection_scrim=?, default_home_background_id=?, default_home_scrim=?, default_return_background_id=?, default_return_scrim=?, default_return_home_background_id=?, default_return_home_scrim=?, projection_display_id=?, return_display_id=?, visible_bible_version_codes=?, verse_line_break=?, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=1"
+    "UPDATE app_settings SET app_language=?, default_bible_language=?, default_bible_version_id=COALESCE(?, default_bible_version_id), media_folder_path=?, active_theme=?, default_projection_background_id=?, default_projection_scrim=?, default_home_background_id=?, default_home_scrim=?, default_return_background_id=?, default_return_scrim=?, default_return_home_background_id=?, default_return_home_scrim=?, projection_display_id=?, return_display_id=?, visible_bible_version_codes=?, verse_line_break=?, custom_themes=COALESCE(?, custom_themes), reference_style=COALESCE(?, reference_style), timer_style=COALESCE(?, timer_style), church_brand=COALESCE(?, church_brand), updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=1"
   ).run(
     lang(next.appLanguage),
     lang(next.bibleLanguage),
     bibleVersionId(defaultCode),
     next.mediaFolder,
-    next.theme,
+    theme,
     bgId(next.defaultProjectionBackgroundId),
     clampScrim(next.defaultProjectionScrim),
     bgId(next.defaultHomeBackgroundId),
@@ -1360,55 +1531,120 @@ export function saveSettings(patch: Partial<AppSettingsView>): AppSettingsView {
     displayId(next.projectionScreen),
     displayId(next.returnScreen),
     encodeVisibleBibleVersionCodes(next.visibleBibleVersionCodes, defaultCode),
-    next.verseLineBreak ? 1 : 0
+    next.verseLineBreak ? 1 : 0,
+    customThemes ? JSON.stringify(customThemes) : null,
+    referenceStyle,
+    timerStyle,
+    churchBrand
   )
   return getSettingsView()
 }
 
-/** Force l'écriture du WAL avant une copie de sauvegarde du fichier. */
-export function checkpoint(): void {
-  db.exec('PRAGMA wal_checkpoint(TRUNCATE)')
+const SQLITE_HEADER = 'SQLite format 3\0'
+
+/** Supprime un fichier SQLite et ses fichiers annexes du journal WAL. */
+function removeDbFiles(file: string): void {
+  for (const suffix of ['', '-wal', '-shm']) rmSync(`${file}${suffix}`, { force: true })
+}
+
+/** Sauvegarde cohérente et compacte de la base ouverte (VACUUM INTO : un seul fichier, sans WAL). */
+export function createBackup(dest: string): void {
+  if (resolve(dest).toLowerCase() === resolve(dbFile).toLowerCase()) {
+    throw new Error('Choisissez un autre fichier que la base en cours d’utilisation.')
+  }
+  // VACUUM INTO refuse une cible non vide ; la boîte d'enregistrement a déjà confirmé l'écrasement.
+  rmSync(dest, { force: true })
+  db.prepare('VACUUM INTO ?').run(dest)
+}
+
+/** Copie de sécurité de la base courante, conservée dans le dossier des données avant une restauration. */
+export function createSafetyBackup(now = new Date()): string {
+  const stamp = now.toISOString().replace(/[:.]/g, '-')
+  const file = join(dirname(dbFile), `impactparolelive.avant-restauration-${stamp}.db`)
+  createBackup(file)
+  return file
+}
+
+/** Vérifie, en lecture seule, qu'un fichier est une base ImpactParoleLive saine ; lève une erreur explicite sinon. */
+export function validateBackup(file: string): void {
+  const header = Buffer.alloc(SQLITE_HEADER.length)
+  const fd = openSync(file, 'r')
+  try {
+    readSync(fd, header, 0, header.length, 0)
+  } finally {
+    closeSync(fd)
+  }
+  if (header.toString('latin1') !== SQLITE_HEADER) throw new Error('Ce fichier n’est pas une base SQLite.')
+  const candidate = new DatabaseSync(file, { readOnly: true })
+  try {
+    const check = candidate.prepare('PRAGMA quick_check').all() as { quick_check: string }[]
+    if (check.length !== 1 || check[0].quick_check !== 'ok') throw new Error('La sauvegarde est endommagée.')
+    const tables = candidate
+      .prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN ('bible_versions', 'app_settings')")
+      .get() as { n: number }
+    if (tables.n !== 2) throw new Error('Ce fichier n’est pas une sauvegarde ImpactParoleLive.')
+  } finally {
+    candidate.close()
+  }
+}
+
+/**
+ * Prépare une restauration : copie la sauvegarde à côté de la base puis valide cette copie.
+ * Le fichier choisi par l'utilisateur n'est ni modifié ni accompagné de fichiers -wal/-shm.
+ */
+export function stageBackup(source: string): string {
+  if (resolve(source).toLowerCase() === resolve(dbFile).toLowerCase()) {
+    throw new Error('Ce fichier est la base en cours d’utilisation.')
+  }
+  const staged = `${dbFile}.restauration`
+  removeDbFiles(staged)
+  try {
+    copyFileSync(source, staged)
+    validateBackup(staged)
+  } catch (e) {
+    removeDbFiles(staged)
+    throw e
+  }
+  // Une sauvegarde au format WAL ouverte en lecture seule laisse des fichiers annexes vides.
+  for (const suffix of ['-wal', '-shm']) rmSync(`${staged}${suffix}`, { force: true })
+  return staged
+}
+
+/** Abandonne une restauration préparée (annulation par l'utilisateur). */
+export function discardStagedBackup(staged: string): void {
+  removeDbFiles(staged)
+}
+
+/** Ferme la connexion : la fermeture fait le checkpoint final et retire le fichier -wal. */
+export function closeDb(): void {
+  if (db?.isOpen) db.close()
+}
+
+/**
+ * Remplace la base par une sauvegarde préparée par `stageBackup`. La connexion est fermée
+ * AVANT la copie : aucune page du WAL de l'ancienne base ne peut être réinjectée dans la
+ * base restaurée. L'appelant doit ensuite relancer l'application (plus aucune requête possible).
+ */
+export function installStagedBackup(staged: string): void {
+  closeDb()
+  for (const suffix of ['-wal', '-shm']) rmSync(`${dbFile}${suffix}`, { force: true })
+  // Renommage sur le même volume : jamais de base à moitié copiée en cas d'échec.
+  renameSync(staged, dbFile)
 }
 
 export function getCurrentService(): CurrentService {
   return derouleRepository.currentService()
 }
 
-/** Importe (ou remplace) les versets d'une version identifiée par son code. */
+/**
+ * Importe (ou remplace) les versets d'une version identifiée par son code, en une transaction
+ * (voir replaceBibleVersion). Pendant l'import des Bibles embarquées, attend au plus
+ * busy_timeout que le worker libère le verrou d'écriture.
+ */
 export function importBible(code: string, verses: ImportVerse[]): number {
   const version = db.prepare('SELECT id FROM bible_versions WHERE code = ?').get(code) as { id: number } | undefined
   if (!version) throw new Error(`Version inconnue : ${code}`)
-  const vid = version.id
-
-  txn(() => replaceBibleVerses(vid, verses))
-  return (db.prepare('SELECT COUNT(*) n FROM bible_verses WHERE version_id = ?').get(vid) as { n: number }).n
-}
-
-/** Shared insertion body; the caller owns the transaction or savepoint. */
-function replaceBibleVerses(vid: number, verses: ImportVerse[]): void {
-  db.prepare('DELETE FROM bible_verses WHERE version_id = ?').run(vid)
-  const findCanon = db.prepare('SELECT id, default_name_fr, default_name_en, testament, canonical_order FROM canonical_books WHERE osis_code = ?')
-  const findBook = db.prepare('SELECT id FROM bible_books WHERE version_id = ? AND canonical_book_id = ?')
-  const insBook = db.prepare('INSERT INTO bible_books (version_id, canonical_book_id, book_number, name, testament) VALUES (?,?,?,?,?)')
-  const insVerse = db.prepare('INSERT OR REPLACE INTO bible_verses (version_id, book_id, chapter, verse, text, normalized_text) VALUES (?,?,?,?,?,?)')
-  const lang = db.prepare('SELECT language FROM bible_versions WHERE id = ?').get(vid) as { language: string }
-  const bookCache = new Map<string, number>()
-
-  for (const r of verses) {
-    let bookId = bookCache.get(r.osis)
-    if (bookId == null) {
-      const canon = findCanon.get(r.osis) as
-        | { id: number; default_name_fr: string; default_name_en: string; testament: string; canonical_order: number }
-        | undefined
-      if (!canon) continue // livre hors canon : ignoré
-      const existing = findBook.get(vid, canon.id) as { id: number } | undefined
-      bookId = existing
-        ? existing.id
-        : Number(insBook.run(vid, canon.id, canon.canonical_order, lang.language === 'en' ? canon.default_name_en : canon.default_name_fr, canon.testament).lastInsertRowid)
-      bookCache.set(r.osis, bookId)
-    }
-    insVerse.run(vid, bookId, r.chapter, r.verse, r.text, normalize(r.text))
-  }
+  return replaceBibleVersion(db, version.id, verses)
 }
 
 const VIDEO_EXT = /\.(mp4|webm|mov|m4v|ogv|avi|mkv)$/i
@@ -1417,8 +1653,7 @@ export function insertMedia(files: { path: string; title: string }[]): MediaItem
   return txn(() =>
     files.map((f) => {
       const type: 'image' | 'video' = VIDEO_EXT.test(f.path) ? 'video' : 'image'
-      const mf = db.prepare('INSERT INTO media_files (type, title, file_path) VALUES (?, ?, ?)').run(type, f.title, f.path)
-      const id = Number(mf.lastInsertRowid)
+      const id = insertMediaFile(type, f.title, f.path)
       // Les catégories vivent dans image_assets (images uniquement).
       if (type === 'image') {
         db.prepare("INSERT INTO image_assets (media_file_id, title, category, asset_origin) VALUES (?, ?, 'Fonds', 'imported')").run(id, f.title)

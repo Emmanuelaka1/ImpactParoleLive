@@ -23,7 +23,7 @@ L'app utilise **`node:sqlite`**, le module SQLite **intégré à Node/Electron**
 
 | Outil | Version | Notes |
 |---|---|---|
-| **Node.js** | ≥ 20 | Uniquement pour `npm` et les outils de build du renderer. |
+| **Node.js** | 24 recommandé (`.nvmrc`), sinon 22.16+ | Pour `npm`, les outils de build et les tests, qui importent `node:sqlite` (absent de Node 20). |
 | Git | (optionnel) | — |
 
 > Electron 41 embarque **Node 24**, qui fournit `node:sqlite` (avec FTS5). **Aucun Python, aucun Visual Studio Build Tools, aucun Xcode requis.**
@@ -360,8 +360,10 @@ Les raccourcis du bandeau **B** et **M** ouvrent respectivement **Bible** et
 Les actions globales **B**, **M**, **H** et **Entrée** respectent la saisie dans les
 champs, les listes de choix et les éditeurs de texte. Elles ignorent également les
 combinaisons avec Ctrl/Alt/Meta, la composition de texte et les événements déjà
-traités par un contrôle. **Entrée** sur un bouton ou un lien conserve son activation
-normale et ne projette pas l'aperçu en plus.
+traités par un contrôle. **Entrée** sur un contrôle qui a sa propre action (bouton,
+lien, onglet, case à cocher, bouton d'option, interrupteur, entrée de menu, volet
+repliable ou lecteur audio/vidéo) conserve son activation normale et ne projette pas
+l'aperçu en plus.
 
 ### 4.3 Médias et déroulé
 
@@ -452,7 +454,7 @@ le passage sous zéro.
 
 | Étape | Qui | Quand |
 |---|---|---|
-| `npm install` + `npm run dev` | N'importe quelle machine avec Node ≥ 20 (**aucun build tool**) | Pour développer/lancer |
+| `npm install` + `npm run dev` | N'importe quelle machine avec Node 24 (recommandé) ou 22.16+ (**aucun build tool**) | Pour développer/lancer |
 | **7 Bibles PD** | **Livrées + auto-importées au 1er lancement** | ✅ Fait |
 | Versions supplémentaires | Optionnel, via l'import (§3) | À la demande |
 

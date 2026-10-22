@@ -76,7 +76,9 @@ test('parcours réel Electron : contenus, direct, IA locale, sorties et persista
     const actualUserData = await application.evaluate(({ app }) => app.getPath('userData'))
     expect(resolve(actualUserData)).toBe(resolve(appData))
     const missingMediaTitle = 'Média déplacé E2E'
-    const externalDb = new DatabaseSync(join(actualUserData, 'impactparolelive.db'))
+    // Premier lancement : le worker importe encore LSG et tient le verrou d'écriture le temps
+    // de cette version ; on l'attend, comme le fait la connexion du processus principal.
+    const externalDb = new DatabaseSync(join(actualUserData, 'impactparolelive.db'), { timeout: 15_000 })
     try {
       externalDb.prepare('INSERT INTO media_files (type, title, file_path) VALUES (?, ?, ?)')
         .run('image', missingMediaTitle, join(tempRoot, 'fichier-absent.png'))
@@ -532,7 +534,7 @@ test('parcours réel Electron : contenus, direct, IA locale, sorties et persista
     // IA Audio en saisie manuelle : détection, validation dans la Bible SQLite puis projection.
     await restartedOperator.locator('[data-tab="audio"]').click()
     const audio = restartedOperator.locator('.content-audio .grid2').first()
-    await expect(audio.getByText('OPENAI_API_KEY absent')).toBeVisible()
+    await expect(audio.getByText('Transcription cloud non configurée (clé OpenAI absente).')).toBeVisible()
     await audio.locator('textarea').fill('Le message cite Jean 3:16 pour parler de la vie éternelle.')
     const detectedVerse = audio.locator('.res').filter({ hasText: 'Jean 3:16' }).first()
     await expect(detectedVerse).toContainText('Car Dieu a tant aimé le monde', { timeout: 20_000 })

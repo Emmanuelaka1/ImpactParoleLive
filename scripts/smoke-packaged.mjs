@@ -6,6 +6,7 @@ import { existsSync, readFileSync, readdirSync, mkdtempSync, mkdirSync, writeFil
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { gunzipSync } from 'node:zlib'
+import { readBundledBibleCodes } from './bundled-bibles.mjs'
 const require = createRequire(import.meta.url)
 const asar = require('@electron/asar')
 const root = process.cwd()
@@ -68,6 +69,9 @@ try {
   check(existsSync(executablePath) && existsSync(archive), 'Exécutable et app.asar présents')
   const files = asar.listPackage(archive)
   check(!files.some(file => /(^|[\\/])\.env(?:\.|$)|\.db$|\.pem$|\.pfx$/i.test(file)), 'Archive sans .env, base utilisateur ni certificat privé')
+  // Le renderer est bundlé par Vite et les fonds par défaut sont livrés hors archive (extraResources).
+  check(!files.some(file => /(^|[\\/])(node_modules|default-backgrounds)([\\/]|$)/.test(file)), 'Archive sans node_modules ni fonds par défaut en double')
+  check(existsSync(join(resources, 'default-backgrounds')) && existsSync(join(resources, 'icon.png')), 'Fonds par défaut et icône de fenêtre présents hors archive')
   const bytes = readFileSync(archive)
   for (const variable of ['OPENAI_API_KEY', 'ELEVENLABS_API_KEY']) {
     const value = process.env[variable]
@@ -78,10 +82,17 @@ try {
   const bibles = readdirSync(join(resources, 'bibles')).filter(name => name.endsWith('.json.gz')).map(name => name.replace('.json.gz', ''))
   report.bundledBibleCodes = bibles
   check(bibles.length >= 7 && existsSync(join(resources, 'db/schema_v1.sql')) && existsSync(join(resources, 'local-tts-worker.py')), 'Schéma, Bibles et worker TTS présents hors archive')
+  check(readBundledBibleCodes(root).every(code => bibles.includes(code)), 'Toutes les Bibles « bundled » du catalogue sont dans le paquet')
   let operator = await launch()
   const details = await application.evaluate(({ app }) => ({ packaged: app.isPackaged, userData: app.getPath('userData'), version: app.getVersion() }))
   check(details.packaged && details.version === pkg.version && resolve(details.userData) === resolve(profile), 'Vrai exécutable packagé et profil isolé')
   report.packaged = details.packaged
+  // Premier lancement : la console s'ouvre pendant l'import, fait par un worker chargé depuis app.asar.
+  const importAtOpen = await operator.evaluate(() => window.api.bible.importStatus())
+  report.bibleImportAtOpen = importAtOpen
+  check(importAtOpen.state === 'running' && importAtOpen.total === bibles.length, 'Console ouverte pendant l’import des Bibles embarquées')
+  await expect.poll(() => operator.evaluate(async () => (await window.api.bible.importStatus()).state), { timeout: 300_000 }).toBe('done')
+  check(true, 'Import des Bibles terminé par le worker chargé depuis app.asar')
   const initial = await operator.evaluate(async () => {
     const versions = await window.api.bible.versions()
     const lsg = versions.find(item => item.code === 'LSG')

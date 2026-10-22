@@ -3,7 +3,7 @@
 > Document de passation. Il résume l'état du projet pour reprendre le travail dans une prochaine session (humain ou Claude) sans perte de contexte.
 
 **Projet :** ImpactParoleLive — application desktop de projection pour église (versets, chants, médias, génération d'images IA, IA audio, sondages, minuteurs, captation/enregistrement).
-**Dernière mise à jour :** 2026-10-20
+**Dernière mise à jour :** 2026-10-21 — branche `develop_v2` (ACT-123 à ACT-127, non poussée)
 **Artefact principal :** [docs/cahier_des_charges_ImpactParoleLive.md](docs/cahier_des_charges_ImpactParoleLive.md)
 **Stade :** **V2 `2.0.0-alpha.5` en cours**, construite sur le socle V1 fonctionnel. L’IA Audio propose le classement explicable, l’historique SQLite et un prototype OpenAI Realtime/WebRTC avec VAD local et mesure p50/p95 (ACT-093/094). Les sondages participants P1 fonctionnent sur Wi-Fi local (ACT-095). Le Text to Speech utilise par défaut Chatterbox Multilingual V3 en local : les MP3/WAV importés deviennent des modèles vocaux privés, sans clé ElevenLabs ni téléversement, avec confirmation obligatoire des droits ; ElevenLabs reste optionnel. Un assistant OpenAI améliore désormais le texte dans un aperçu réversible et adapte la mise en forme au moteur choisi (ACT-096/097). Restent notamment : qualification de la qualité et des temps de génération sur le poste cible, validations audio/réseau sur site réel, qualité cloud et extensions avancées de l’atelier visuels, démarrage, recette pilote et packaging signé. Le noyau de l’atelier visuels, les posters vidéo et le ZIP portable sont livrés et vérifiés dans le lot ACT-113 à 117 ci-dessous.
 
@@ -44,6 +44,35 @@ Le document compte **37 sections** + front matter (historique des versions, tabl
 ---
 
 ## 3. Ce qui a été fait (par session)
+
+### Lot du 2026-10-22 — passe d'optimisation (ACT-127) et identité de l'église (ACT-126)
+
+- **ACT-126** : Paramètres › Identité de l'église (nom, logo, thème du mois) ; `shared/churchBrand.ts`, `ChurchBrandMark`, `BrandImagePicker`, colonne `church_brand`, relais `projection:churchBrand`.
+- **ACT-127** : audit vérifié puis 6 lots en worktrees (régie, base/médias, erreurs, design, accessibilité, tests) et nettoyages après fusion. Points d'attention pour la suite : l'index plein texte des profils existants migre dans le worker au premier lancement (version par version, ancien index conservé en cas d'échec) ; Vitest tourne en threads avec une couverture par glob sur `src/` ; le mock `node:sqlite` est dans `test/setup.ts` ; `LiveStatus` porte les régions d'annonce.
+- **Décisions ouvertes** : base de l'utilisateur endommagée (table `song_collection_items`), BL-002 à juger sur le poste cible, mode d'enregistrement de Paramètres. Détail au [livrable 14](docs/livrables/14-revue-code-design-v2.md).
+- **Validation** : 1 540 tests / 138 fichiers, 78 goldens (stables sur deux exécutions), 6 E2E Electron.
+
+### Lot du 2026-10-21 — thèmes, référence et horloge personnalisables (ACT-125)
+
+- **Thèmes** : thème généré depuis un fond (palette OKLCH d'une image ou d'un poster vidéo, lue par le main via `media:imageData`, contrastes réparés en AA), fond le plus utilisé proposé d'emblée, 13 modèles, thèmes personnels `custom:<id>` et éditeur (Paramètres › Thèmes) ; variables résolues relayées aux sorties (`projection:theme`). Habillages Contraste/Studio Vert portés par `data-theme-skin`.
+- **Styles des sorties** : référence biblique (7 styles, `projection:referenceStyle`), horloge et minuteur pasteur (7 styles, `projection:timerStyle`), compte à rebours (4 styles, onglet masqué tant qu'aucun émetteur) ; enregistrement en direct (`useLiveStyle`) et restitution à la réouverture des écrans.
+- **Validation** : revue transversale (9 constats corrigés), 1 320 tests / 123 fichiers, 61 goldens stables sur deux exécutions, 6 E2E Electron. Détail au [livrable 14](docs/livrables/14-revue-code-design-v2.md).
+
+### Lot du 2026-10-21 — vague 2 de `develop_v2` (ACT-124)
+
+- **Premier lancement** : import des 14 Bibles dans un `worker_threads` (une transaction par version, reprise si interrompue, ignore une version importée entre-temps par l'utilisateur) ; console visible en 3,5 s au lieu de 34 s ; bandeau de progression dans l'écran Bible, recherche et navigateur relus sans perdre la position. Worker chargé depuis `app.asar` (vérifié en paquet).
+- **Main** : `index.ts` 949 → 80 lignes (`windows.ts`, `mediaProtocol.ts`, `ipc/<domaine>.ts`), 94 canaux comparés par script, arguments validés (`ipc/validate.ts`), contrat `window.api` dans `src/shared/api.ts` (plus de types Node dans le renderer, `qrcode/lib/browser` typé à part), preload restreint pour projection/retour.
+- **Renderer** : écrans IA découpés en hooks/panneaux (DOM identique sur 58 états) ; entête, accueil de recherche Bible (exemples dans la langue de la Bible active, historique local), thème mémorisé appliqué avant rendu, vague de Captation pilotée par le micro, libellés sans jargon.
+- **Validation** : 1 036 tests / 105 fichiers, 50 goldens (stables sur deux exécutions), 6 E2E Electron. Reports dans le [livrable 14](docs/livrables/14-revue-code-design-v2.md).
+
+### Lot du 2026-10-21 — revue du code et du design, branche `develop_v2` (ACT-123)
+
+- **Démarche** : audit parallèle de 9 zones, chaque constat vérifié par un relecteur chargé de le réfuter (129 retenus) ; 9 lots implémentés en worktrees isolés, relus, puis fusionnés dans `develop_v2` avec raccords inter-lots ; revue finale du résultat fusionné (14 constats confirmés, corrigés).
+- **Direct** : restauration de sauvegarde validée puis appliquée base fermée avec redémarrage ; écran de projection débranché masqué puis restauré ; reprise après plantage des sorties ; instance unique ; moniteurs fidèles (noir/vide/accueil, fonds du déroulé) ; badge pasteur « Non assigné » ; déroulé Bible sans écrasement, suppression annulable ; sondages conservés entre onglets et non revotables à la réouverture ; minuteurs (saisie, confirmation, heure cible).
+- **Sécurité/robustesse** : sandbox, garde de navigation, CSP de build, serveurs LAN bornés, délais réseau IA, TTS local arrêté à la fermeture, Electron 41.10.7 (0 vulnérabilité en production). BL-047 (chants accentués) livré.
+- **Design** : la police Archivo n'était jamais chargée (nom de famille erroné) — corrigé ; jetons AA dans les 7 thèmes, focus visible, cascade nettoyée, dock des sorties repliable, troncatures corrigées, icône d'application.
+- **Outillage** : tests/e2e/goldens typés (`tsconfig.test.json` dans `npm run typecheck`), options TS strictes, Vitest ESM, couverture élargie, asar allégé, contrat Node 22.16+ / 24.
+- **Validation** : typage 3 configs ; **839 tests / 88 fichiers** (98 % lignes) ; **50 goldens** régénérés après inspection (références de `main` en partie périmées) ; **5 E2E Electron**. Reports (licences des 7 Bibles `licensed` embarquées, premier lancement ~41 s, découpage de `index.ts`, outillage majeur) : [livrable 14](docs/livrables/14-revue-code-design-v2.md).
 
 ### Lot du 2026-10-20 — design des treize menus (ACT-122)
 

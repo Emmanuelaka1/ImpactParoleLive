@@ -3,6 +3,7 @@ import type { CountdownPreset } from '@shared/types'
 import { api } from '@/lib/api'
 import { useT } from '@/lib/i18n'
 import { useTimer, type TimerType } from '@/lib/timer'
+import { LiveStatus } from '../LiveStatus'
 
 const TYPES: { id: TimerType; icon: string }[] = [
   { id: 'clock', icon: 'ti-clock' },
@@ -31,13 +32,17 @@ export default function MinuteursScreen(): JSX.Element {
   const [savingPreset, setSavingPreset] = useState(false)
   const [presetError, setPresetError] = useState('')
   const [presetNotice, setPresetNotice] = useState('')
-  const [activePresetId, setActivePresetId] = useState<number | null>(null)
+  // Saisie libre de la durée personnalisée : le champ peut être vidé ou retapé sans être réécrit.
+  const [durationDraft, setDurationDraft] = useState<string | null>(null)
   // L'état/le tic du minuteur vit dans <TimerProvider> (toujours monté) → continue de tourner hors onglet.
   const {
     type, setType, total, setRemaining, running, setRunning,
     targetHM, setTargetHM, threshold, setThreshold, speaker, setSpeaker,
-    onReturn, setOnReturn, display, alert, reset, setDuration, isCountdown
+    onReturn, setOnReturn, activePresetId, setActivePresetId, display, alert, reset, setDuration, isCountdown
   } = useTimer()
+
+  // Un minuteur en cours affiché au pasteur ne se remplace pas d'un clic : confirmation explicite.
+  const confirmInterrupt = (): boolean => !(running && onReturn) || window.confirm(tr('timer.interruptConfirm'))
 
   useEffect(() => {
     let mounted = true
@@ -57,7 +62,8 @@ export default function MinuteursScreen(): JSX.Element {
     setFormOpen(true)
   }
 
-  const activatePreset = (preset: CountdownPreset, start: boolean): void => {
+  const activatePreset = (preset: CountdownPreset, start: boolean): boolean => {
+    if (!confirmInterrupt()) return false
     setType('countdown')
     setDuration(preset.durationSeconds / 60)
     setThreshold(preset.warningThresholdSeconds)
@@ -66,6 +72,17 @@ export default function MinuteursScreen(): JSX.Element {
     setRunning(start)
     setPresetError('')
     setPresetNotice(start ? tr('timer.presetStarted') : tr('timer.presetLoaded'))
+    return true
+  }
+
+  const changeCustomDuration = (raw: string): void => {
+    setDurationDraft(raw)
+    const minutes = Number(raw)
+    // Même borne que les préréglages : seule une durée entière de 1 à 600 min s'applique.
+    if (!raw.trim() || !Number.isInteger(minutes) || minutes < 1 || minutes > 600 || minutes * 60 === total) return
+    if (!confirmInterrupt()) { setDurationDraft(null); return }
+    setDuration(minutes)
+    setActivePresetId(null)
   }
 
   const createPreset = async (event: FormEvent): Promise<void> => {
@@ -90,8 +107,8 @@ export default function MinuteursScreen(): JSX.Element {
       })
       setPresets((items) => [created, ...items])
       setFormOpen(false)
-      activatePreset(created, false)
-      setPresetNotice(tr('timer.presetCreated'))
+      const loaded = activatePreset(created, false)
+      setPresetNotice(tr(loaded ? 'timer.presetCreated' : 'timer.presetSaved'))
     } catch (error) {
       setPresetError(error instanceof Error ? error.message : tr('timer.presetCreateError'))
     } finally {
@@ -100,7 +117,7 @@ export default function MinuteursScreen(): JSX.Element {
   }
 
   const removePreset = async (preset: CountdownPreset): Promise<void> => {
-    if (!window.confirm(tr('timer.deleteConfirm').replace('{name}', preset.name))) return
+    if (!window.confirm(tr('timer.deleteConfirm', { name: preset.name }))) return
     try {
       const removed = await api.timers.remove(preset.id)
       if (!removed) throw new Error(tr('timer.deleteError'))
@@ -120,7 +137,7 @@ export default function MinuteursScreen(): JSX.Element {
           <div className="ch"><i aria-hidden="true" className="ti ti-clock-hour-4" /> {tr('timer.type')}</div>
           {TYPES.map((ty) => (
             <button type="button" key={ty.id} className={`row${type === ty.id ? ' on' : ''}`} aria-pressed={type === ty.id} onClick={() => {
-              if (type === ty.id) return
+              if (type === ty.id || !confirmInterrupt()) return
               setType(ty.id)
               setRunning(false)
               setActivePresetId(null)
@@ -131,8 +148,14 @@ export default function MinuteursScreen(): JSX.Element {
         </div>
 
         <div className={`card timer-console-card${running ? ' running' : ''}`}>
-          <div className="ch"><i aria-hidden="true" className="ti ti-adjustments" /> {tr(`timer.${type}`)}</div>
-          <div className="big-timer" style={alert === 'over' ? { color: 'var(--danger, #e24b4a)' } : alert === 'warn' ? { color: 'var(--warn, #f5c84b)' } : undefined}>{display}</div>
+          <div className="ch">
+            <i aria-hidden="true" className="ti ti-adjustments" /> {tr(`timer.${type}`)}
+            {/* L'alerte n'est pas portée par la seule couleur (WCAG 1.4.1) : badge texte annoncé, hors de .big-timer. */}
+            <span className="timer-alert" role="status">
+              {alert && <span className={`timer-alert-badge ${alert}`}><i aria-hidden="true" className={`ti ${alert === 'over' ? 'ti-alarm' : 'ti-alert-triangle'}`} /> {tr(alert === 'over' ? 'timer.alertOver' : 'timer.alertWarn')}</span>}
+            </span>
+          </div>
+          <div className={`big-timer${alert ? ` ${alert}` : ''}`}>{display}</div>
 
           <div className="timer-ctrls">
             {type !== 'clock' && type !== 'target' && (
@@ -143,7 +166,7 @@ export default function MinuteursScreen(): JSX.Element {
                 <button type="button" className="btn" onClick={reset}><i aria-hidden="true" className="ti ti-refresh" /> {tr('timer.reset')}</button>
               </>
             )}
-            {isCountdown && (<><button type="button" className="btn" onClick={() => setRemaining((r) => r + 60)}>+1 min</button><button type="button" className="btn" onClick={() => setRemaining((r) => r + 300)}>+5 min</button></>)}
+            {isCountdown && (<><button type="button" className="btn" onClick={() => setRemaining((r) => r + 60)}>{tr('timer.addMinutes', { n: 1 })}</button><button type="button" className="btn" onClick={() => setRemaining((r) => r + 300)}>{tr('timer.addMinutes', { n: 5 })}</button></>)}
             <button type="button" className={`btn timer-return-toggle${onReturn ? ' primary' : ''}`} aria-pressed={onReturn} onClick={() => setOnReturn((v) => !v)}>
               <i aria-hidden="true" className="ti ti-device-tv" /> {onReturn ? tr('timer.onReturnOn') : tr('timer.onReturnOff')}
             </button>
@@ -151,16 +174,22 @@ export default function MinuteursScreen(): JSX.Element {
 
           {isCountdown && (
             <div className="frow"><div className="lb">{tr('timer.duration')}</div>
-              <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                <select className="fselect" value={total / 60} onChange={(e) => { setDuration(Number(e.target.value)); setActivePresetId(null) }}>
-                  {DURATIONS.map((d) => <option key={d} value={d}>{d} min</option>)}
-                  {!DURATIONS.includes(total / 60) && <option value={total / 60}>{total / 60} min</option>}
+              <span className="timer-duration-field">
+                <select className="fselect timer-duration-select" aria-label={tr('timer.duration')} value={total / 60} onChange={(e) => {
+                  if (!confirmInterrupt()) return
+                  setDuration(Number(e.target.value))
+                  setDurationDraft(null)
+                  setActivePresetId(null)
+                }}>
+                  {DURATIONS.map((d) => <option key={d} value={d}>{tr('timer.minutes', { n: d })}</option>)}
+                  {!DURATIONS.includes(total / 60) && <option value={total / 60}>{tr('timer.minutes', { n: total / 60 })}</option>}
                 </select>
-                <input className="finput" type="number" min={1} max={600} step={1} style={{ maxWidth: 78 }}
-                  value={Math.round(total / 60)}
-                  onChange={(e) => { const m = Math.floor(Number(e.target.value)); if (m >= 1) { setDuration(m); setActivePresetId(null) } }}
+                <input className="finput timer-duration-input" type="number" min={1} max={600} step={1}
+                  value={durationDraft ?? String(Math.round(total / 60))}
+                  onChange={(e) => changeCustomDuration(e.target.value)}
+                  onBlur={() => setDurationDraft(null)}
                   title={tr('timer.customDuration')} aria-label={tr('timer.customDuration')} />
-                <span className="meta">min</span>
+                <span className="meta">{tr('timer.minutesUnit')}</span>
               </span>
             </div>
           )}
@@ -171,13 +200,13 @@ export default function MinuteursScreen(): JSX.Element {
           )}
           {isCountdown && (
             <div className="frow"><div className="lb">{tr('timer.speakerLabel')}</div>
-              <input className="finput" style={{ maxWidth: 220, fontFamily: 'var(--font)' }} aria-label={tr('timer.speakerLabel')} value={speaker} onChange={(e) => { setSpeaker(e.target.value); setActivePresetId(null) }} />
+              <input className="finput timer-speaker-input" aria-label={tr('timer.speakerLabel')} value={speaker} onChange={(e) => { setSpeaker(e.target.value); setActivePresetId(null) }} />
             </div>
           )}
           {(isCountdown || type === 'target') && (
             <div className="frow"><div className="lb">{tr('timer.warningLabel')}</div>
               <select className="fselect" aria-label={tr('timer.warningLabel')} value={threshold / 60} onChange={(e) => { setThreshold(Number(e.target.value) * 60); setActivePresetId(null) }}>
-                {THRESHOLDS.map((m) => <option key={m} value={m}>{m} min</option>)}
+                {THRESHOLDS.map((m) => <option key={m} value={m}>{tr('timer.minutes', { n: m })}</option>)}
               </select>
             </div>
           )}
@@ -209,13 +238,13 @@ export default function MinuteursScreen(): JSX.Element {
               <span>{tr('timer.presetDuration')}</span>
               <span className="timer-number-field">
                 <input id="timer-preset-duration" className="finput" type="number" min={1} max={600} step={1} value={draftMinutes} onChange={(event) => setDraftMinutes(Number(event.target.value))} />
-                <small>min</small>
+                <small>{tr('timer.minutesUnit')}</small>
               </span>
             </label>
             <label htmlFor="timer-preset-threshold">
               <span>{tr('timer.presetThreshold')}</span>
               <select id="timer-preset-threshold" className="fselect" value={draftThresholdMinutes} onChange={(event) => setDraftThresholdMinutes(Number(event.target.value))}>
-                {THRESHOLDS.map((minutes) => <option key={minutes} value={minutes}>{minutes} min</option>)}
+                {THRESHOLDS.map((minutes) => <option key={minutes} value={minutes}>{tr('timer.minutes', { n: minutes })}</option>)}
               </select>
             </label>
             <div className="timer-preset-form-actions">
@@ -228,7 +257,7 @@ export default function MinuteursScreen(): JSX.Element {
         )}
 
         {presetError && <div className="hintline danger" role="alert"><i aria-hidden="true" className="ti ti-alert-triangle" /> {presetError}</div>}
-        {presetNotice && !presetError && <div className="flashline" role="status"><i aria-hidden="true" className="ti ti-check" /> {presetNotice}</div>}
+        <LiveStatus className="flashline">{presetNotice && !presetError && <><i aria-hidden="true" className="ti ti-check" /> {presetNotice}</>}</LiveStatus>
 
         {presetsLoading ? (
           <div className="timer-library-state"><i aria-hidden="true" className="ti ti-loader-2 spin" /> {tr('timer.loadingPresets')}</div>
@@ -240,11 +269,11 @@ export default function MinuteursScreen(): JSX.Element {
             <button type="button" className="btn" onClick={openCreateForm} disabled={formOpen}><i aria-hidden="true" className="ti ti-plus" /> {tr('timer.createFirst')}</button>
           </div>
         ) : (
-          <div className="timer-preset-list" aria-label={tr('timer.library')}>
+          <div className="timer-preset-list" role="list" aria-label={tr('timer.library')}>
             {presets.map((preset) => {
               const isActive = activePresetId === preset.id
               return (
-                <article className={`timer-preset-row${isActive ? ' active' : ''}`} key={preset.id}>
+                <article className={`timer-preset-row${isActive ? ' active' : ''}`} role="listitem" key={preset.id}>
                   <div className="timer-preset-icon"><i aria-hidden="true" className="ti ti-hourglass-high" /></div>
                   <div className="timer-preset-copy">
                     <div><strong>{preset.name}</strong>{isActive && <span className="timer-active-badge">{tr('timer.active')}</span>}</div>

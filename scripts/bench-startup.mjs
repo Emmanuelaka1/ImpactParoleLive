@@ -49,7 +49,7 @@ const report = {
   methodology: {
     clock: 'Electron Browser process creationTime to Chromium performance.timeOrigin + performance.now. Launcher wall time is retained separately; no debugger or CDP attachment.',
     uiReady: 'At dom-ready, the wrapper installs a MutationObserver. Readiness requires active Bible version, enabled search input, current service header, and rendered service rows/count matching the real IPC document. Then fonts.ready and two requestAnimationFrame callbacks. The document IPC check is one extra read per launch, identical in both phases.',
-    validation: 'After UI-ready timestamp, each bundled Bible must answer Jean/John 3:16 via real preload IPC, and the service document must remain available. These checks are excluded from the UI-ready latency.',
+    validation: 'After UI-ready timestamp, each bundled Bible must answer Jean/John 3:16 via real preload IPC, and the service document must remain available. These checks are excluded from the UI-ready latency. Builds that import bundled Bibles in a background worker open the console first: the probe then polls bible.importStatus until done and records biblesReadyMs separately, before the corpus check.',
     startupKinds: 'First launch on an empty profile includes schema and all bundled Bible imports and is reported separately. With --seed-db, only a previously generated synthetic fixture is copied into a new private profile; its first launch is explicitly marked seeded and is not a fresh import. Repeated process starts reuse this profile and OS caches; they are not cold OS/disk-cache measurements.',
     fixture: 'After the first launch timing/checks, the wrapper writes 13 synthetic announcement items only to its private profile. Every measured repeated launch requires those 13 rows to render.',
     comparison: 'If --baseline-bundle-dir is supplied, baseline and candidate use exactly the same profile, corpus, fixtures, Electron executable and wrapper. Each pair alternates AB then BA to reduce ordering/cache bias. No concurrent launches. --fresh-profiles additionally measures first import on a separate empty candidate profile. It is not randomized or an installed-package benchmark.',
@@ -68,8 +68,8 @@ const stats = values => {
 function save() {
   writeFileSync(join(output, 'report.json'), `${JSON.stringify(report, null, 2)}\n`)
   const rows = report.phases.filter(phase => phase.summary).map(phase => `| ${phase.name} | ${phase.summary.count} | ${phase.summary.p50.toFixed(1)} | ${phase.summary.p95.toFixed(1)} | ${phase.summary.p95 < 5000 ? 'PASS_LOCAL' : 'FAIL_LOCAL'} |`).join('\n')
-  const candidateInitial = report.candidateFirstLaunch ? `\nPremier lancement candidat, profil neuf distinct : ${report.candidateFirstLaunch.uiReadyMs.toFixed(1)} ms.\n` : ''
-  writeFileSync(join(output, 'report.md'), `# Démarrage Electron sans débogueur\n\n${report.startedAt} · ${report.status}\n\n| Version | n | p50 ms | p95 ms | Cible p95 < 5000 ms |\n|---|---:|---:|---:|---|\n${rows}\n\nPremier lancement ${args.has('--seed-db') ? 'avec copie de la base synthétique (sans import initial)' : 'avec import complet'} : ${report.firstLaunch ? `${report.firstLaunch.uiReadyMs.toFixed(1)} ms` : 'en attente'}.\n${candidateInitial}\n${Object.entries(report.methodology).map(([key, value]) => `- **${key}** : ${value}`).join('\n')}\n\nDétails, étapes, empreintes des bundles et échantillons : report.json.\n`)
+  const candidateInitial = report.candidateFirstLaunch ? `\nPremier lancement candidat, profil neuf distinct : ${report.candidateFirstLaunch.uiReadyMs.toFixed(1)} ms${report.candidateFirstLaunch.biblesReadyMs != null ? ` (Bibles prêtes à ${report.candidateFirstLaunch.biblesReadyMs.toFixed(1)} ms)` : ''}.\n` : ''
+  writeFileSync(join(output, 'report.md'), `# Démarrage Electron sans débogueur\n\n${report.startedAt} · ${report.status}\n\n| Version | n | p50 ms | p95 ms | Cible p95 < 5000 ms |\n|---|---:|---:|---:|---|\n${rows}\n\nPremier lancement ${args.has('--seed-db') ? 'avec copie de la base synthétique (sans import initial)' : 'avec import complet'} : ${report.firstLaunch ? `${report.firstLaunch.uiReadyMs.toFixed(1)} ms${report.firstLaunch.biblesReadyMs != null ? ` (Bibles prêtes à ${report.firstLaunch.biblesReadyMs.toFixed(1)} ms)` : ''}` : 'en attente'}.\n${candidateInitial}\n${Object.entries(report.methodology).map(([key, value]) => `- **${key}** : ${value}`).join('\n')}\n\nDétails, étapes, empreintes des bundles et échantillons : report.json.\n`)
 }
 function filesUnder(directory) {
   return readdirSync(directory, { withFileTypes: true }).flatMap(entry => entry.isDirectory() ? filesUnder(join(directory, entry.name)) : [join(directory, entry.name)])
@@ -126,6 +126,19 @@ async function rendererProbe(expected, populateFixture) {
   const fontsAt = now()
   await new Promise(resolveReady => requestAnimationFrame(() => requestAnimationFrame(resolveReady)))
   const uiReadyAt = now()
+  // Builds with a background Bible import open the console first: wait for the import
+  // (outside UI-ready latency) before checking the corpus. Older builds have no such API.
+  let bibleImport = null
+  if (typeof window.api.bible.importStatus === 'function') {
+    const initial = await window.api.bible.importStatus()
+    let status = initial
+    while (status.state === 'running') {
+      await new Promise(resolveWait => setTimeout(resolveWait, 100))
+      status = await window.api.bible.importStatus()
+    }
+    if (status.state !== 'done') throw new Error(`Bundled Bible import ended in state ${status.state}`)
+    bibleImport = { initial, final: status, doneAt: now() }
+  }
   const versions = await window.api.bible.versions()
   const bibleChecks = []
   for (const code of expected) {
@@ -146,7 +159,7 @@ async function rendererProbe(expected, populateFixture) {
     navigationTiming: performance.getEntriesByType('navigation').map(entry => entry.toJSON()),
     paintTiming: performance.getEntriesByType('paint').map(entry => entry.toJSON()),
     resourceTiming: performance.getEntriesByType('resource').map(entry => entry.toJSON()),
-    bibleChecks, serviceId: documentData.id, serviceItemCount: documentData.items.length
+    bibleChecks, bibleImport, serviceId: documentData.id, serviceItemCount: documentData.items.length
   }
 }
 
@@ -285,6 +298,7 @@ async function launch(phase, number, populateFixture = false, activeProfile = pr
     ipcTimings: markers.filter(marker => marker.name === 'ipc').map(({ channel, ms, at }) => ({ channel, ms, sinceCreationMs: at - identity.creationTime })),
     outputReadyMs: data.outputs.map(item => ({ ...item, readyMs: item.readyAt - identity.creationTime })),
     verifiedMs: data.validatedAt - identity.creationTime,
+    biblesReadyMs: data.bibleImport ? data.bibleImport.doneAt - identity.creationTime : null,
     launcherToReadyMs: data.uiReadyAt - spawnedAt, launcherThroughExitMs: Date.now() - spawnedAt,
     creationTime: identity.creationTime, ...data, markers: relative(output, events), log: relative(output, log)
   }
@@ -319,7 +333,7 @@ try {
   report.firstLaunch.kind = args.has('--seed-db') ? 'seeded-profile-first-launch' : 'fresh-profile-full-import'
   report.firstLaunch.bundleDirectory = relative(root, firstPhase.directory)
   report.firstLaunch.profileBeforeLaunch = firstProfileState
-  console.log(`First launch UI ready ${report.firstLaunch.uiReadyMs.toFixed(1)} ms; corpus checked and private 13-item fixture saved`)
+  console.log(`First launch UI ready ${report.firstLaunch.uiReadyMs.toFixed(1)} ms${report.firstLaunch.biblesReadyMs != null ? `, Bibles ready ${report.firstLaunch.biblesReadyMs.toFixed(1)} ms` : ''}; corpus checked and private 13-item fixture saved`)
   save()
   if (args.has('--fresh-profiles') && phases.length > 1) {
     const candidateProfile = join(temporary, 'candidate-fresh-profile')
@@ -330,7 +344,7 @@ try {
     report.candidateFirstLaunch.kind = 'fresh-profile-full-import'
     report.candidateFirstLaunch.bundleDirectory = relative(root, phases[1].directory)
     report.candidateFirstLaunch.profileBeforeLaunch = candidateState
-    console.log(`Candidate first launch UI ready ${report.candidateFirstLaunch.uiReadyMs.toFixed(1)} ms; separate empty profile`)
+    console.log(`Candidate first launch UI ready ${report.candidateFirstLaunch.uiReadyMs.toFixed(1)} ms${report.candidateFirstLaunch.biblesReadyMs != null ? `, Bibles ready ${report.candidateFirstLaunch.biblesReadyMs.toFixed(1)} ms` : ''}; separate empty profile`)
     save()
   }
   for (const phase of phases) report.phases.push({ name: phase.name, bundleDirectory: relative(root, phase.directory), bundleFiles: fingerprint(phase.directory), samples: [] })

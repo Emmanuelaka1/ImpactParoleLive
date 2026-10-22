@@ -1,15 +1,14 @@
 import { Fragment, useEffect, useRef, useState, type FormEvent } from 'react'
 import type { DerouleDocument, DerouleItem, DerouleLibrary, DerouleTemplateSummary, MediaItem } from '@shared/types'
 import { api } from '@/lib/api'
+import { setProjectionBackground } from '@/lib/outputBackgrounds'
+import { derouleIcon, mediaBackground, type PerPage } from '@/lib/derouleUi'
 import { useT } from '@/lib/i18n'
 import { previewDerouleItem, projectDerouleItem, type Stage } from '../stage'
+import { PerPageSelect } from '../PerPageSelect'
+import { LiveStatus } from '../LiveStatus'
 
 type DType = DerouleItem['type']
-type PerPage = number | 'auto'
-const ICON: Record<DType, string> = {
-  verse: 'ti-book', song: 'ti-music', image: 'ti-photo', video: 'ti-video',
-  announcement: 'ti-speakerphone', timer: 'ti-hourglass', black: 'ti-square-x'
-}
 const ADD: { type: DType; labelKey: string }[] = [
   { type: 'verse', labelKey: 'deroule.newVerse' },
   { type: 'song', labelKey: 'songs.newTitle' },
@@ -19,7 +18,19 @@ const ADD: { type: DType; labelKey: string }[] = [
   { type: 'timer', labelKey: 'deroule.countdown' },
   { type: 'black', labelKey: 'deroule.black' }
 ]
-const PER_PAGE_OPTIONS: PerPage[] = ['auto', 1, 2, 3, 4, 5, 6]
+/** Durée d'affichage du bandeau « Annuler », suspendue tant qu'il a le focus ou le survol. */
+export const UNDO_DELAY_MS = 6000
+
+/** Suppression annulable : l'élément, sa place et son état (en direct / actif) au moment de la suppression. */
+interface RemovedEntry { serviceId: number; item: DerouleItem; index: number; wasProjected: boolean; wasActive: boolean }
+
+/** Ctrl+Z (ou Cmd+Z) seul, hors des zones de saisie : leur propre annulation reste prioritaire. */
+function isUndoShortcut(event: KeyboardEvent): boolean {
+  if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || event.repeat) return false
+  if (event.key.toLowerCase() !== 'z') return false
+  return !event.composedPath().some((target) => target instanceof HTMLElement
+    && (/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) || target.isContentEditable))
+}
 
 export default function DerouleScreen({
   stage,
@@ -68,13 +79,43 @@ export default function DerouleScreen({
   const [fonds, setFonds] = useState<MediaItem[]>([])
   const [bgPickFor, setBgPickFor] = useState<number | null>(null)
   const [contextMenu, setContextMenu] = useState<{ id: number; x: number; y: number } | null>(null)
+  // Dernière suppression annulable : liée au déroulé où elle a eu lieu.
+  const [removed, setRemoved] = useState<RemovedEntry | null>(null)
+  const undoTimer = useRef<ReturnType<typeof setTimeout>>()
+  useEffect(() => () => clearTimeout(undoTimer.current), [])
+  // Le bandeau « Annuler » reste affiché tant qu'il a le focus ou le survol (délai réglable, WCAG 2.2.1).
+  const undoHold = useRef({ focus: false, hover: false })
+  const undoBannerRef = useRef<HTMLDivElement>(null)
+  const undoButtonRef = useRef<HTMLButtonElement>(null)
+  // Annonce de la suppression, posée une seule fois par armUndo et distincte du bandeau visible :
+  // celui-ci est masqué pendant chaque enregistrement puis réaffiché, et sa réinsertion dans la
+  // région live ferait répéter « … retiré du déroulé » après un simple déplacement.
+  // La clé change à chaque armement : une nouvelle suppression est annoncée même à libellé identique.
+  const [undoAnnouncement, setUndoAnnouncement] = useState<{ key: number; text: string } | null>(null)
+  const undoAnnouncementSeq = useRef(0)
+  // Après une suppression ou une annulation, le focus va sur le bouton « Supprimer » de cet élément
+  // (ou sur « Ajouter » s'il n'en reste aucun) plutôt que de retomber sur la page, où Entrée projetterait.
+  // Pas sur la ligne elle-même : son focus la sélectionnerait, et Entrée la projetterait.
+  // Si l'annulation échoue, il revient sur « Annuler », réaffiché pour un nouvel essai.
+  const [pendingFocus, setPendingFocus] = useState<{ id: number | null; undo?: boolean } | null>(null)
+  const removeButtons = useRef(new Map<number, HTMLButtonElement>())
+  const addButtonRef = useRef<HTMLButtonElement>(null)
 
   const enqueue = <T,>(action: () => Promise<T>): Promise<T> => {
     const pending = operationQueue.current.then(action)
     operationQueue.current = pending.catch(() => undefined)
     return pending
   }
+  const expireUndo = (): void => {
+    setRemoved(null)
+    setUndoAnnouncement(null)
+  }
+  const clearUndo = (): void => {
+    clearTimeout(undoTimer.current)
+    expireUndo()
+  }
   const resetServiceSelection = (): void => {
+    clearUndo()
     setActive(null)
     setProjected(null)
     projectedRef.current = null
@@ -177,16 +218,38 @@ export default function DerouleScreen({
 
   /** Affecte (ou retire) un fond propre à un élément du déroulé. */
   const setItemBg = async (d: DerouleItem, m: MediaItem | null): Promise<void> => {
-    const background = m ? { src: m.src, mediaType: m.type === 'video' ? ('video' as const) : ('image' as const), scrim: 0.45 } : undefined
+    const background = m ? mediaBackground(m) : undefined
     if (!await commit(items.map((it) => (it.id === d.id ? { ...it, background } : it)))) return
     if (projectedRef.current === d.id && background) {
-      try { await api.projection.setBackground(background) }
+      try { await setProjectionBackground(background) }
       catch { setBackgroundApplyError(true) }
     }
     setBgPickFor(null)
   }
 
   const mutationDisabled = loading || saving || loadError || needsReload || !library
+  const undoVisible = !!removed && !loading && !saving
+  // Focus différé : la ligne visée n'est rendue (et son bouton réactivé) qu'après l'enregistrement.
+  useEffect(() => {
+    const target = pendingFocus
+    if (!target || mutationDisabled) return
+    setPendingFocus(null)
+    const button = target.undo ? undoButtonRef.current
+      : target.id == null ? addButtonRef.current : removeButtons.current.get(target.id)
+    ;(button ?? addButtonRef.current)?.focus()
+  }, [pendingFocus, items, mutationDisabled])
+  // Ctrl+Z annule la dernière suppression tant que le bandeau est visible.
+  const undoRef = useRef<() => void>(() => undefined)
+  useEffect(() => {
+    if (!undoVisible || mutationDisabled) return undefined
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.defaultPrevented || !isUndoShortcut(event)) return
+      event.preventDefault()
+      undoRef.current()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [undoVisible, mutationDisabled])
   const mutate = async (action: (serviceId: number) => Promise<void>, errorKey: string): Promise<boolean> => {
     const expectedServiceId = serviceIdRef.current
     if (loadingRef.current || loadError || needsReload || savingRef.current || expectedServiceId == null) return false
@@ -242,7 +305,7 @@ export default function DerouleScreen({
       }
     })
     resetServiceSelection()
-    setNotice(t('deroule.serviceOpened').replace('{name}', document.title))
+    setNotice(t('deroule.serviceOpened', { name: document.title }))
     onServiceChangeRef.current?.()
   }
   const selectService = (id: number): void => {
@@ -269,7 +332,7 @@ export default function DerouleScreen({
       const template = await api.deroule.saveTemplate(name)
       setLibrary((previous) => previous && ({ ...previous, templates: [...previous.templates, template] }))
       setTemplateName('')
-      setNotice(t('deroule.templateSaved').replace('{name}', template.name))
+      setNotice(t('deroule.templateSaved', { name: template.name }))
     }, 'deroule.templateSaveError')
   }
   const removeTemplate = (id: number): void => {
@@ -289,7 +352,73 @@ export default function DerouleScreen({
     ;[next[i], next[j]] = [next[j], next[i]]
     void commit(next)
   }
-  const remove = (id: number): void => { void commit(items.filter((it) => it.id !== id)) }
+  const startUndoTimer = (): void => {
+    clearTimeout(undoTimer.current)
+    undoTimer.current = setTimeout(expireUndo, UNDO_DELAY_MS)
+  }
+  const armUndo = (entry: RemovedEntry): void => {
+    undoHold.current = { focus: false, hover: false }
+    setRemoved(entry)
+    undoAnnouncementSeq.current += 1
+    setUndoAnnouncement({ key: undoAnnouncementSeq.current, text: t('deroule.itemRemoved', { label: entry.item.label }) })
+    startUndoTimer()
+  }
+  /** Focus ou survol du bandeau : le délai est suspendu, puis repart en entier quand les deux cessent. */
+  const holdUndo = (reason: 'focus' | 'hover', held: boolean): void => {
+    undoHold.current[reason] = held
+    if (held) clearTimeout(undoTimer.current)
+    else if (!undoHold.current.focus && !undoHold.current.hover) startUndoTimer()
+  }
+  const remove = (id: number): void => {
+    const index = items.findIndex((it) => it.id === id)
+    const item = items[index]
+    const serviceId = serviceIdRef.current
+    // Mémorisés avant l'écriture : une fois l'élément retiré de la liste, l'effet de nettoyage les remet à zéro.
+    const wasProjected = projectedRef.current === id
+    const wasActive = active === id
+    // Ligne suivante, ou précédente pour la dernière ; « Ajouter » si la liste devient vide.
+    const neighbour = items[index + 1] ?? items[index - 1]
+    void commit(items.filter((it) => it.id !== id)).then((saved) => {
+      if (!saved || !item || serviceId == null || serviceIdRef.current !== serviceId) return
+      setPendingFocus({ id: neighbour?.id ?? null })
+      armUndo({ serviceId, item, index, wasProjected, wasActive })
+    })
+  }
+  /** Réinsère l'élément dans la liste COURANTE (déplacements et ajouts faits entre-temps conservés). */
+  const undoRemove = (): void => {
+    const pending = removed
+    // « Annuler » va disparaître avec le bandeau : le focus suivra l'élément restauré.
+    const focusInBanner = !!undoBannerRef.current?.contains(document.activeElement)
+    clearUndo()
+    if (!pending || serviceIdRef.current !== pending.serviceId) return
+    // Un ajout fait entre-temps a pu reprendre l'identifiant libéré.
+    const item = items.some((it) => it.id === pending.item.id)
+      ? { ...pending.item, id: Math.max(0, ...items.map((x) => x.id)) + 1 }
+      : pending.item
+    const next = items.slice()
+    next.splice(Math.min(pending.index, next.length), 0, item)
+    // Échec de l'enregistrement : l'annulation reste proposée, sinon l'élément serait perdu.
+    void commit(next).then((saved) => {
+      if (!saved) {
+        if (serviceIdRef.current === pending.serviceId) {
+          armUndo(pending)
+          // Le bouton qui avait le focus a disparu pendant l'enregistrement : sans cela le focus
+          // resterait sur la page, et Entrée (pour réessayer) projetterait l'aperçu.
+          if (focusInBanner) setPendingFocus({ id: null, undo: true })
+        }
+        return
+      }
+      if (focusInBanner) setPendingFocus({ id: item.id })
+      // L'élément revient avec son état EN DIRECT / actif (sous son nouvel id en cas de collision),
+      // sans écraser un autre élément projeté ou sélectionné entre-temps.
+      if (pending.wasProjected && projectedRef.current == null) {
+        projectedRef.current = item.id
+        setProjected(item.id)
+      }
+      if (pending.wasActive) setActive((current) => current ?? item.id)
+    })
+  }
+  undoRef.current = undoRemove
   const duplicate = (it: DerouleItem): void => {
     const i = items.findIndex((x) => x.id === it.id)
     const copy = { ...it, id: Math.max(0, ...items.map((x) => x.id)) + 1 }
@@ -400,7 +529,7 @@ export default function DerouleScreen({
   const projectTarget = activeItem ?? items[0]
   const projectedIndex = projected == null ? -1 : items.findIndex((item) => item.id === projected)
   const currentService = library?.services.find((service) => service.id === library.currentServiceId)
-  const itemCountLabel = (count: number): string => t(count === 1 ? 'deroule.oneItem' : 'deroule.itemCount').replace('{count}', String(count))
+  const itemCountLabel = (count: number): string => t(count === 1 ? 'deroule.oneItem' : 'deroule.itemCount', { count })
   const serviceForm = serviceDraft && (
     <form className="deroule-name-form" onSubmit={createService} aria-label={t(serviceDraft.template ? 'deroule.fromTemplate' : 'deroule.duplicateService')}>
       <label className="deroule-field" htmlFor="deroule-new-title">
@@ -419,7 +548,7 @@ export default function DerouleScreen({
         <span className="ch-main"><i aria-hidden="true" className="ti ti-list-check" /> {t('deroule.heading')}</span>
         <span className="deroule-count" title={t('core.itemCount')}>{items.length}</span>
         <span className="ch-r">
-          <button className="btn" onClick={() => activeItem && duplicate(activeItem)} disabled={!activeItem || mutationDisabled}><i aria-hidden="true" className="ti ti-copy" /> {t('deroule.duplicate')}</button>
+          <button className="btn" onClick={() => activeItem && duplicate(activeItem)} disabled={!activeItem || mutationDisabled} title={t(activeItem ? 'deroule.duplicateHint' : 'deroule.duplicateNeedsSelection')}><i aria-hidden="true" className="ti ti-copy" /> {t('deroule.duplicate')}</button>
           <button className="btn primary" onClick={() => projectTarget && projectItem(projectTarget)} disabled={!projectTarget}><i aria-hidden="true" className="ti ti-device-tv" /> {t('btn.project')}</button>
         </span>
       </div>
@@ -440,13 +569,33 @@ export default function DerouleScreen({
           <i aria-hidden="true" className="ti ti-template" /> {t('deroule.templates')} <span className="deroule-template-count">{library?.templates.length ?? 0}</span>
         </button>
       </div>
-      {loading && <div className="hintline" role="status">{t('deroule.loading')}</div>}
-      {saving && <div className="hintline" role="status">{t('deroule.saving')}</div>}
+      <LiveStatus className="hintline">{loading && t('deroule.loading')}</LiveStatus>
+      <LiveStatus className="hintline">{saving && t('deroule.saving')}</LiveStatus>
       {loadError && <div className="hintline danger" role="alert">{t('deroule.loadError')} <button className="btn" onClick={() => setReload((value) => value + 1)}>{t('deroule.retry')}</button></div>}
       {saveError && <div className="hintline danger" role="alert">{t('deroule.saveError')}</div>}
       {operationError && <div className="hintline danger" role="alert">{t(operationError)} {needsReload && <button className="btn" onClick={() => setReload((value) => value + 1)}>{t('deroule.reload')}</button>}</div>}
       {backgroundApplyError && <div className="hintline danger" role="alert">{t('deroule.backgroundApplyError')}</div>}
-      {notice && !loading && !saving && <div className="flashline" role="status"><i aria-hidden="true" className="ti ti-check" /> {notice}</div>}
+      <LiveStatus className="flashline">{notice && !loading && !saving && <><i aria-hidden="true" className="ti ti-check" /> {notice}</>}</LiveStatus>
+      {/* Région d'annonce montée en permanence et masquée visuellement : un texte inséré dans une
+          région déjà présente est annoncé de façon fiable. Elle ne dépend que de l'armement de
+          l'annulation, pas des enregistrements qui masquent temporairement le bandeau ci-dessous. */}
+      <div className="deroule-undo-live sr-only" role="status">
+        {undoAnnouncement && <span key={undoAnnouncement.key}>{undoAnnouncement.text}</span>}
+      </div>
+      {undoVisible && removed && (
+        <div
+          ref={undoBannerRef}
+          className="flashline deroule-undo"
+          onFocus={() => holdUndo('focus', true)}
+          onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) holdUndo('focus', false) }}
+          onMouseEnter={() => holdUndo('hover', true)}
+          onMouseLeave={() => holdUndo('hover', false)}
+        >
+          {/* Texte déjà exposé par la région d'annonce juste avant : masqué ici pour ne pas le lire deux fois. */}
+          <i aria-hidden="true" className="ti ti-check" /><span aria-hidden="true">{t('deroule.itemRemoved', { label: removed.item.label })}</span>
+          <button ref={undoButtonRef} className="btn" disabled={mutationDisabled} onClick={undoRemove}><i aria-hidden="true" className="ti ti-arrow-back-up" /> {t('deroule.undo')}</button>
+        </div>
+      )}
       {serviceDraft?.template === null && serviceForm}
       {templatesOpen && library && (
         <section id="deroule-templates" className="deroule-templates" aria-label={t('deroule.templates')}>
@@ -474,7 +623,7 @@ export default function DerouleScreen({
                   {serviceDraft?.template?.id === template.id && serviceForm}
                   {deleteTemplateId === template.id && (
                     <div className="deroule-template-confirm" role="group" aria-label={t('deroule.confirmRemoval')}>
-                      <p>{t('deroule.removeTemplateConfirm').replace('{name}', template.name)}</p>
+                      <p>{t('deroule.removeTemplateConfirm', { name: template.name })}</p>
                       <button className="btn" autoFocus disabled={saving} onClick={() => setDeleteTemplateId(null)}>{t('deroule.cancel')}</button>
                       <button className="btn danger" disabled={mutationDisabled} onClick={() => removeTemplate(template.id)}>{t('deroule.removeTemplate')}</button>
                     </div>
@@ -500,7 +649,7 @@ export default function DerouleScreen({
                 <i aria-hidden="true" className="ti ti-grip-vertical grip" draggable={!mutationDisabled} onDragStart={onDragStart(i)} onDragEnd={onDragEnd} title={t('deroule.dragHint')} />
                 <span className="n">{d.order}</span>
                 <button className="lab" onClick={() => projectItem(d)} onFocus={() => setActive(d.id)} onKeyDown={onItemKeyDown(d, i)} aria-label={`${t('btn.project')} ${d.label}`} title={d.label}>
-                  <i aria-hidden="true" className={`ti ${ICON[d.type]}`} /> <span>{d.label}</span>
+                  <i aria-hidden="true" className={`ti ${derouleIcon(d.type)}`} /> <span>{d.label}</span>
                   {projected === d.id && <span className="dstate live"><i aria-hidden="true" className="ti ti-broadcast" /> {t('deroule.live')}</span>}
                   {(projectedIndex < 0 ? i === 0 : i === projectedIndex + 1) && <span className="dstate next">{t('deroule.next')}</span>}
                 </button>
@@ -513,7 +662,7 @@ export default function DerouleScreen({
                   )}
                   <button className="iconbtn" onClick={() => move(i, -1)} disabled={mutationDisabled || i === 0} aria-label={t('core.moveUp')} title={t('deroule.moveUpHint')}><i aria-hidden="true" className="ti ti-chevron-up" /></button>
                   <button className="iconbtn" onClick={() => move(i, 1)} disabled={mutationDisabled || i === items.length - 1} aria-label={t('core.moveDown')} title={t('deroule.moveDownHint')}><i aria-hidden="true" className="ti ti-chevron-down" /></button>
-                  <button className="iconbtn" onClick={() => remove(d.id)} disabled={mutationDisabled} aria-label={t('core.delete')}><i aria-hidden="true" className="ti ti-trash" /></button>
+                  <button className="iconbtn" ref={(button) => { if (button) removeButtons.current.set(d.id, button); else removeButtons.current.delete(d.id) }} onClick={() => remove(d.id)} disabled={mutationDisabled} aria-label={t('core.delete')} title={t('core.delete')}><i aria-hidden="true" className="ti ti-trash" /></button>
                 </span>
               </div>
               {bgPickFor === d.id && (
@@ -522,7 +671,10 @@ export default function DerouleScreen({
                   <button className={`bgmini none${!d.background ? ' on' : ''}`} disabled={mutationDisabled} onClick={() => { void setItemBg(d, null) }} title={t('core.noOwnBackground')}><i aria-hidden="true" className="ti ti-ban" /></button>
                   {fonds.map((m) => (
                     <button key={m.id} className={`bgmini${d.background?.src === m.src ? ' on' : ''}`} disabled={mutationDisabled} onClick={() => { void setItemBg(d, m) }} title={m.title}>
-                      {m.type === 'video' ? <video src={m.src} poster={m.poster} muted preload="metadata" /> : <img src={m.src} alt={m.title} />}
+                      {m.type === 'video'
+                        // Aucun lecteur vidéo par vignette : poster persistant ou icône de repli.
+                        ? m.poster ? <img src={m.poster} alt={m.title} loading="lazy" decoding="async" /> : <i aria-hidden="true" className="ti ti-video" />
+                        : <img src={m.src} alt={m.title} loading="lazy" decoding="async" />}
                     </button>
                   ))}
                 </div>
@@ -535,7 +687,7 @@ export default function DerouleScreen({
         <select className="fselect" aria-label={t('deroule.addType')} value={newType} disabled={mutationDisabled} onChange={(e) => setNewType(e.target.value as DType)}>
           {ADD.map((a) => <option key={a.type} value={a.type}>{t(a.labelKey)}</option>)}
         </select>
-        <button className="btn" onClick={add} disabled={mutationDisabled}><i aria-hidden="true" className="ti ti-plus" /> {t('deroule.addItem')}</button>
+        <button ref={addButtonRef} className="btn" onClick={add} disabled={mutationDisabled}><i aria-hidden="true" className="ti ti-plus" /> {t('deroule.addItem')}</button>
       </div>
       {contextMenu && menuItem && (
         <div
@@ -553,16 +705,7 @@ export default function DerouleScreen({
           <button role="menuitem" className="primary" onClick={() => runContextAction(() => projectItem(menuItem))}><i aria-hidden="true" className="ti ti-device-tv" /> {t('core.project')}</button>
           <div className="ctx-select-row">
             <label htmlFor={`deroule-per-page-${menuItem.id}`}><i aria-hidden="true" className="ti ti-layout-rows" /> {t('core.versesPerPageShort')}</label>
-            <select
-              id={`deroule-per-page-${menuItem.id}`}
-              value={String(perPage)}
-              onChange={(e) => onPerPageChange(e.target.value === 'auto' ? 'auto' : Number(e.target.value))}
-              aria-label={t('core.versesPerPage')}
-            >
-              {PER_PAGE_OPTIONS.map((value) => (
-                <option key={String(value)} value={value}>{value === 'auto' ? 'Auto' : `${value}/page`}</option>
-              ))}
-            </select>
+            <PerPageSelect id={`deroule-per-page-${menuItem.id}`} value={perPage} onChange={onPerPageChange} />
           </div>
           <button role="menuitem" disabled={!menuCanEdit} onClick={() => runContextAction(() => editEmphasis(menuItem))}><i aria-hidden="true" className="ti ti-highlight" /> {t('core.editEmphasis')}</button>
           <button role="menuitem" onClick={() => runContextAction(() => setBgPickFor(bgPickFor === menuItem.id ? null : menuItem.id))}><i aria-hidden="true" className="ti ti-photo" /> {t('core.ownBackground')}</button>

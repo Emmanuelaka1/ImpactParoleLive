@@ -9,7 +9,7 @@ vi.mock('@/lib/api', () => ({ api: {
   media: { list: vi.fn(), import: vi.fn() }
 } }))
 vi.mock('@/lib/imageComposition', () => ({ composeImage: vi.fn() }))
-vi.mock('@/lib/deroule', () => ({ addToDeroule: vi.fn() }))
+vi.mock('@/lib/deroule', async (importOriginal) => ({ ...await importOriginal<typeof import('@/lib/deroule')>(), addToDeroule: vi.fn() }))
 import { api } from '@/lib/api'
 import { composeImage } from '@/lib/imageComposition'
 import { addToDeroule } from '@/lib/deroule'
@@ -27,7 +27,7 @@ const open = async (history: AiImageResult[] = []): Promise<void> => {
   render(<LangContext.Provider value="en"><IAImagesScreen stage={stage} /></LangContext.Provider>)
   await waitFor(() => expect(screen.getByRole('button', { name: 'Generate' })).toBeEnabled())
 }
-const selectOriginal = (): void => fireEvent.click(screen.getByRole('button', { name: /Lever du jour.*gpt-image/ }))
+const selectOriginal = (): void => { fireEvent.click(screen.getByRole('button', { name: /Lever du jour.*gpt-image/ })) }
 
 beforeEach(() => {
   vi.resetAllMocks()
@@ -47,14 +47,14 @@ describe('studio de visuels', () => {
     await open()
     const prompt = screen.getByRole('textbox', { name: 'Visual description' })
     fireEvent.change(prompt, { target: { value: 'Ma description personnalisée' } })
-    fireEvent.change(screen.getByRole('combobox', { name: 'Ratio', exact: true }), { target: { value: '9:16' } })
+    fireEvent.change(screen.getByRole('combobox', { name: 'Ratio' }), { target: { value: '9:16' } })
     fireEvent.click(screen.getByText('Prompt templates', { selector: 'summary' }))
-    fireEvent.change(screen.getByRole('combobox', { name: 'Template', exact: true }), { target: { value: 'announcement' } })
+    fireEvent.change(screen.getByRole('combobox', { name: 'Template' }), { target: { value: 'announcement' } })
     expect(prompt).toHaveValue('Ma description personnalisée')
 
     fireEvent.click(screen.getByRole('button', { name: 'Apply this template' }))
     expect((prompt as HTMLTextAreaElement).value).toContain('An event announcement visual')
-    expect(screen.getByRole('combobox', { name: 'Ratio', exact: true })).toHaveValue('1:1')
+    expect(screen.getByRole('combobox', { name: 'Ratio' })).toHaveValue('1:1')
     expect(screen.getByRole('button', { name: 'Abstract' })).toHaveAttribute('aria-pressed', 'true')
     expect(prompt).toHaveFocus()
     expect(api.ai.generateImages).not.toHaveBeenCalled()
@@ -63,7 +63,7 @@ describe('studio de visuels', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Restore my description' }))
     expect(prompt).toHaveValue('Ma description personnalisée')
-    expect(screen.getByRole('combobox', { name: 'Ratio', exact: true })).toHaveValue('9:16')
+    expect(screen.getByRole('combobox', { name: 'Ratio' })).toHaveValue('9:16')
     expect(screen.getByRole('button', { name: 'Minimal' })).toHaveAttribute('aria-pressed', 'true')
   })
 
@@ -77,7 +77,7 @@ describe('studio de visuels', () => {
 
     view.rerender(<LangContext.Provider value="en"><IAImagesScreen stage={stage} /></LangContext.Provider>)
     expect(screen.getByRole('textbox', { name: 'Visual description' })).toHaveValue(promptFr)
-    fireEvent.change(screen.getByRole('combobox', { name: 'Template', exact: true }), { target: { value: 'sermon' } })
+    fireEvent.change(screen.getByRole('combobox', { name: 'Template' }), { target: { value: 'sermon' } })
     fireEvent.click(screen.getByRole('button', { name: 'Apply this template' }))
     expect((screen.getByRole('textbox', { name: 'Visual description' }) as HTMLTextAreaElement).value).toContain('A restrained sermon background')
     fireEvent.click(screen.getByRole('button', { name: 'Restore my description' }))
@@ -118,18 +118,51 @@ describe('studio de visuels', () => {
 
   it('prévisualise, ajoute au déroulé et projette le fichier sélectionné sans le modifier', async () => {
     await open([original]); selectOriginal()
-    fireEvent.click(screen.getByRole('button', { name: 'Preview', exact: true }))
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }))
     expect(stage.preview).toHaveBeenCalledWith(expect.objectContaining({ title: original.prompt, media: { src: original.src, type: 'image' } }), expect.objectContaining({ kind: 'image', src: original.src }))
     fireEvent.click(screen.getByRole('button', { name: 'Add to service plan' }))
     await waitFor(() => expect(addToDeroule).toHaveBeenCalledWith(original.prompt, 'image', expect.objectContaining({ kind: 'image', src: original.src })))
-    fireEvent.click(screen.getByRole('button', { name: 'Project', exact: true }))
+    fireEvent.click(screen.getByRole('button', { name: 'Project' }))
     expect(stage.go).toHaveBeenCalledWith(expect.objectContaining({ kind: 'image', src: original.src }), expect.objectContaining({ title: original.prompt }))
     expect(api.ai.saveImage).not.toHaveBeenCalled()
   })
 
+  it('traduit « le déroulé a changé » au lieu d’afficher le code interne quand l’ajout au déroulé est refusé', async () => {
+    vi.mocked(addToDeroule).mockRejectedValueOnce(new Error('service-changed'))
+    await open([original]); selectOriginal()
+    fireEvent.click(screen.getByRole('button', { name: 'Add to service plan' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('The current service plan has changed. Reload it before editing its content.')
+    expect(document.body.textContent).not.toContain('service-changed')
+    expect(screen.queryByText('Error details')).not.toBeInTheDocument()
+    expect(screen.queryByText('Unable to add to the service plan.')).not.toBeInTheDocument()
+    expect(screen.queryByText('Visual added to service plan.')).not.toBeInTheDocument()
+  })
+
+  it('affiche le même message en français, toujours sans le code interne', async () => {
+    vi.mocked(addToDeroule).mockRejectedValueOnce(new Error('service-changed'))
+    vi.mocked(api.ai.imageHistory).mockResolvedValue([original])
+    render(<LangContext.Provider value="fr"><IAImagesScreen stage={stage} /></LangContext.Provider>)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Générer' })).toBeEnabled())
+    selectOriginal()
+    fireEvent.click(screen.getByRole('button', { name: 'Ajouter au déroulé' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Le déroulé courant a changé. Recharge-le avant de modifier son contenu.')
+    expect(document.body.textContent).not.toContain('service-changed')
+    expect(screen.queryByText('Détail de l’erreur')).not.toBeInTheDocument()
+  })
+
+  it('garde le message générique et le détail de l’erreur pour les autres échecs d’ajout au déroulé', async () => {
+    vi.mocked(addToDeroule).mockRejectedValueOnce(new Error('disk full'))
+    await open([original]); selectOriginal()
+    fireEvent.click(screen.getByRole('button', { name: 'Add to service plan' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Unable to add to the service plan.')
+    expect(screen.queryByText(/The current service plan has changed/)).not.toBeInTheDocument()
+    fireEvent.click(screen.getByText('Error details'))
+    expect(screen.getByText('disk full')).toBeInTheDocument()
+  })
+
   it('rend la cause du refus et recharge les variantes déjà enregistrées sans relancer le cloud', async () => {
     vi.mocked(api.ai.status).mockResolvedValue({ configured: true, imageModel: 'gpt-image', textModel: '', transcriptionModel: '', realtimeTranscriptionModel: '' })
-    vi.mocked(api.ai.generateImages).mockRejectedValue(new Error("Error invoking remote method 'ai:generate-images': Error: quota exhausted <retry>"))
+    vi.mocked(api.ai.generateImages).mockRejectedValue(new Error('quota exhausted <retry>'))
     await open()
     vi.mocked(api.ai.imageHistory).mockResolvedValue([original])
     fireEvent.click(screen.getByRole('button', { name: 'Generate' }))
@@ -187,7 +220,7 @@ describe('studio de visuels', () => {
   it('archive uniquement après confirmation et conserve le visuel si l’API échoue', async () => {
     vi.mocked(api.ai.archiveImage).mockRejectedValueOnce(new Error('disk full'))
     await open([original]); selectOriginal()
-    fireEvent.click(screen.getByRole('button', { name: 'Archive', exact: true }))
+    fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
     const group = screen.getByRole('group', { name: 'Archive this visual' })
     expect(group).toHaveTextContent('Its file and media entry are kept for service plans that use it.')
     expect(api.ai.archiveImage).not.toHaveBeenCalled()

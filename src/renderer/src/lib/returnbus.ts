@@ -1,4 +1,8 @@
 import type { ReturnTimer } from '@shared/types'
+import { createLatestBus } from './latestBus'
+
+// Bus générique, dans son propre module (les styles d'affichage s'en servent aussi).
+export { createLatestBus, type LatestBus } from './latestBus'
 
 /**
  * Bus interne au process renderer opérateur pour le décompteur « écran de retour pasteur ».
@@ -10,23 +14,19 @@ import type { ReturnTimer } from '@shared/types'
  */
 type Timer = ReturnTimer | null
 
-let current: Timer = null
-const subs = new Set<(t: Timer) => void>()
+const timerBus = createLatestBus<Timer>(null)
 
 /** Publie l'état courant du décompteur pasteur (null = rien à afficher). */
 export function publishReturnTimer(t: Timer): void {
-  current = t
-  for (const cb of subs) cb(t)
+  timerBus.publish(t)
 }
 
 /** Dernier état connu (pour amorcer un abonné qui arrive après coup). */
 export function getReturnTimer(): Timer {
-  return current
+  return timerBus.get()
 }
 
 /** S'abonne au décompteur pasteur ; rappelle aussitôt avec l'état courant. Renvoie le désabonnement. */
 export function subscribeReturnTimer(cb: (t: Timer) => void): () => void {
-  subs.add(cb)
-  cb(current)
-  return () => { subs.delete(cb) }
+  return timerBus.subscribe(cb)
 }

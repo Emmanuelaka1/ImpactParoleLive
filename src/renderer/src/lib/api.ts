@@ -32,6 +32,10 @@ import type {
   TtsStatus,
   TtsVoice,
   TtsVoiceSample,
+  ThemePayload,
+  ReferenceStyle,
+  TimerDisplayStyle,
+  ProjectedChurchBrand,
   VideoControl,
   ReturnTimer,
   DerouleItem,
@@ -39,15 +43,24 @@ import type {
   CountdownPresetDraft,
   AppSettingsView
 } from '@shared/types'
+// Contrat de l'API exposée par le preload (src/shared/api.ts, sans import d'electron),
+// déclaré sur `window.api` par src/preload/index.d.ts.
+import type { Api } from '@shared/api'
 import { BIBLE_VERSION_CATALOG } from '@shared/bibleCatalog'
 import { normalizeBibleBookLookup } from '@shared/bibleReferences'
+import { DEFAULT_REFERENCE_STYLE } from '@shared/referenceStyle'
+import { normalizeTimerStyle } from '@shared/timerStyle'
+import { DEFAULT_CHURCH_BRAND } from '@shared/churchBrand'
+import { MONTH_THEME_DEMO_SRC } from './demoMonthTheme'
 import {
   DEFAULT_BACKGROUND_ASSETS,
   DEFAULT_BACKGROUND_LICENSE,
-  defaultBackgroundPublicUrl
+  defaultBackgroundPublicUrl,
+  defaultBackgroundThumbPublicUrl
 } from '@shared/defaultBackgrounds'
 import { buildMockVisual } from './visuals'
 import { createMockDerouleRepository } from './derouleMock'
+import { createMockSettings, mockMostUsedBackground } from './settingsMock'
 
 /** Canal de diffusion mock (navigateur) opérateur ↔ projection — factorise control/fond/thème. */
 function mkChannel<T>(name: string): { send: (m: T) => Promise<void>; on: (cb: (m: T) => void) => () => void } {
@@ -62,8 +75,6 @@ function mkChannel<T>(name: string): { send: (m: T) => Promise<void>; on: (cb: (
   }
 }
 
-// Type de l'API exposée par le preload (déclarée globalement dans src/preload/index.d.ts)
-type Api = Window['api']
 const DEMO_REALTIME = typeof window !== 'undefined'
   && new URLSearchParams(window.location.search).get('demoRealtime') === '1'
 
@@ -137,6 +148,8 @@ const MEDIA: MediaItem[] = (
       category: 'Fonds',
       color: '#14324a',
       src: defaultBackgroundPublicUrl(bg.fileName),
+      // Comme l'application : la grille affiche la vignette WebP, l'aperçu le PNG entier.
+      thumb: defaultBackgroundThumbPublicUrl(bg.fileName),
       usageRights: DEFAULT_BACKGROUND_LICENSE,
       tags: bg.tags
     })),
@@ -147,7 +160,9 @@ const MEDIA: MediaItem[] = (
     { id: 5, type: 'video', title: 'Témoignage', category: 'Prédication', color: '#26384a' },
     { id: 6, type: 'logo', title: 'Logo église', category: 'Logos', color: '#1e1e28', src: `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><circle cx="100" cy="100" r="96" fill="#e5bf75"/><path d="M89 45h22v43h38v22h-38v45H89v-45H51V88h38z" fill="#172033"/></svg>')}`, usageRights: 'Exemple graphique local de démonstration' },
     { id: 7, type: 'image', title: 'Soirée prière', category: 'Événements', color: '#34253a' },
-    { id: 8, type: 'image', title: 'Fond sobre', category: 'Fonds', color: '#22323a' }
+    { id: 8, type: 'image', title: 'Fond sobre', category: 'Fonds', color: '#22323a' },
+    // Thème du mois de démonstration : typographie sur fond turquoise, plus large que haute (1,4:1).
+    { id: 9, type: 'image', title: 'Thème du mois', category: 'Annonces', color: '#128f8f', src: MONTH_THEME_DEMO_SRC, usageRights: 'Exemple graphique local de démonstration', tags: ['thème', 'mois'] }
   ] as MediaItem[]
 ).map((m) => ({ ...m, src: m.src ?? svgThumb(m.color, m.title), ...(m.type === 'video' ? { poster: m.poster ?? svgThumb(m.color, m.title) } : {}) }))
 
@@ -210,7 +225,10 @@ const SETTINGS: AppSettingsView = {
   defaultReturnHomeBackgroundId: null,
   defaultReturnHomeScrim: 0.45,
   verseLineBreak: false,
-  mediaFolder: '…/ImpactParoleLive/medias'
+  mediaFolder: '…/ImpactParoleLive/medias',
+  referenceStyle: { ...DEFAULT_REFERENCE_STYLE },
+  timerStyle: normalizeTimerStyle(null),
+  churchBrand: { ...DEFAULT_CHURCH_BRAND }
 }
 
 // Catalogue des 66 livres (nom FR + nombre de chapitres), pour le navigateur en mode navigateur.
@@ -325,11 +343,15 @@ function createBrowserMock(): Api {
   const storage = (() => { try { return typeof window !== 'undefined' ? window.localStorage : undefined } catch { return undefined } })()
   const deroule = createMockDerouleRepository(DEROULE, storage)
   const imageStudio = createImageStudioMock(MEDIA, storage)
+  const settings = createMockSettings(SETTINGS, storage)
   const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('ipl-projection') : null
   const ctrl = mkChannel<VideoControl>('ipl-control')
   const bgc = mkChannel<ProjectionBackground>('ipl-bg')
   const rbgc = mkChannel<ProjectionBackground>('ipl-return-bg')
-  const thc = mkChannel<string>('ipl-theme')
+  const thc = mkChannel<ThemePayload>('ipl-theme')
+  const rsc = mkChannel<ReferenceStyle>('ipl-reference-style')
+  const tsc = mkChannel<TimerDisplayStyle>('ipl-timer-style')
+  const cbc = mkChannel<ProjectedChurchBrand>('ipl-church-brand')
   const ret = mkChannel<ReturnTimer>('ipl-return')
   const retc = mkChannel<ProjectionPayload | null>('ipl-return-content')
   return {
@@ -352,7 +374,10 @@ function createBrowserMock(): Api {
         }
         return out
       },
-      import: async () => ({ ok: false, message: "Import de Bible disponible dans l'app Electron (fichier OSIS/Zefania/JSON)." })
+      import: async () => ({ ok: false, message: "Import de Bible disponible dans l'app Electron (fichier OSIS/Zefania/JSON)." }),
+      // Le jeu de démo est en mémoire : rien à préparer.
+      importStatus: async () => ({ state: 'done', done: 0, total: 0, current: null, revision: 0 }),
+      onImportStatus: () => () => {}
     },
     service: {
       current: async () => deroule.currentService()
@@ -474,6 +499,17 @@ function createBrowserMock(): Api {
         if (i < 0) return false
         MEDIA.splice(i, 1)
         return true
+      },
+      mostUsedBackground: async (): Promise<MediaItem | null> => mockMostUsedBackground(MEDIA, SETTINGS),
+      // Vignettes de démonstration : data: URL SVG, lisibles dans un canvas comme le PNG du main.
+      posterData: async (id: number): Promise<string | null> => {
+        const item = MEDIA.find((media) => media.id === id)
+        return item?.type === 'video' ? item.poster ?? null : null
+      },
+      // Images de démonstration servies par la même origine : le canvas les lit sans data: URL.
+      imageData: async (id: number): Promise<string | null> => {
+        const item = MEDIA.find((media) => media.id === id)
+        return item?.type === 'image' ? item.src ?? null : null
       }
     },
     ai: {
@@ -619,6 +655,13 @@ function createBrowserMock(): Api {
         MOCK_POLL_SERVER.open = false
         return structuredClone(MOCK_POLL_SERVER)
       },
+      reopen: async (): Promise<PollServerState> => {
+        if (MOCK_POLL_SERVER.active) {
+          MOCK_POLL_SERVER.open = true
+          MOCK_POLL_SERVER.archivePath = undefined
+        }
+        return structuredClone(MOCK_POLL_SERVER)
+      },
       stop: async (): Promise<void> => {
         MOCK_POLL_SERVER = {
           active: false,
@@ -694,11 +737,9 @@ function createBrowserMock(): Api {
       }
     },
     settings: {
-      get: async (): Promise<AppSettingsView> => SETTINGS,
-      save: async (patch: Partial<AppSettingsView>): Promise<AppSettingsView> => {
-        Object.assign(SETTINGS, patch)
-        return SETTINGS
-      }
+      // Thèmes de l'utilisateur mémorisés dans le navigateur ; le reste des réglages en mémoire.
+      get: settings.get,
+      save: settings.save
     },
     projection: {
       show: async (payload: ProjectionPayload) => {
@@ -722,7 +763,13 @@ function createBrowserMock(): Api {
       setBackground: bgc.send,
       onBackground: bgc.on,
       setTheme: thc.send,
-      onTheme: thc.on
+      onTheme: thc.on,
+      setReferenceStyle: rsc.send,
+      onReferenceStyle: rsc.on,
+      setTimerStyle: tsc.send,
+      onTimerStyle: tsc.on,
+      setChurchBrand: cbc.send,
+      onChurchBrand: cbc.on
     },
     returnScreen: {
       setTimer: ret.send,

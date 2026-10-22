@@ -26,6 +26,26 @@ Ce livrable couvre BL-003 : produire, installer et valider un paquet distribuabl
 | Package metadata | `package.json` | Nom/version coherents. |
 | Installateur Windows | `dist/*.exe` ou cible NSIS | Installation interactive possible. |
 
+## Résultat local du 22 octobre 2026
+
+Branche `develop_v2` (ACT-127, commit `1418f27`), version **2.0.0-alpha.5**, `npm run preflight`
+à 0 FAIL (1 WARN : clé ElevenLabs absente).
+
+- **Installateur NSIS construit** par `npm run dist:unsigned` (electron-builder 25.1.8,
+  Electron 41.10.7) : `dist/ImpactParoleLive Setup 2.0.0-alpha.5.exe`, **153 435 835 octets**,
+  avec son `.blockmap` et `latest.yml`. Le désinstalleur, en échec le 19 octobre
+  (`spawn UNKNOWN`), est cette fois généré. Paquet **non signé**.
+- SHA-256 : `0a9d2ee530f8abfa316f86556cac9ec94744f0f56f783eb07f5dfa2578c7d189`.
+- Contenu contrôlé dans `dist/win-unpacked` : 14 Bibles, 4 scripts SQL, 20 fonds et leurs
+  20 vignettes WebP, icône, worker TTS ; `app.asar` de 52 fichiers (main, preload, renderer) ;
+  aucun `.env`, aucune base, aucun certificat.
+- **`npm run test:packaged` : PASS, 46 contrôles sur 46** (exécutable packagé, profil
+  temporaire) : 14 corpus complets, recherches FR/EN, index FTS cohérent, projection dans une
+  fenêtre distincte, persistance après redémarrage. Device Guard n'a pas bloqué l'exécution.
+- **Non validé** : installation et désinstallation de l'installateur (non exécuté sur ce
+  poste), machine vierge, signature. BL-003 reste ouvert pour ces points.
+- Les installateurs plus anciens de `dist/` (`0.1.0`, `2.1.0`) ne correspondent pas à ce lot.
+
 ## Résultat local du 19 octobre 2026
 
 Version **2.0.0-alpha.5**, modifications locales non commitées. Le build de
