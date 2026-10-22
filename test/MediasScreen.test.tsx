@@ -378,3 +378,35 @@ describe('MediasScreen — erreurs, langue et chargement des images', () => {
     expect(img).toHaveAttribute('decoding', 'async')
   })
 })
+
+describe('MediasScreen — vignettes des fonds intégrés', () => {
+  const BACKGROUND: MediaItem = {
+    id: 7, type: 'image', title: 'Onde Turquoise', category: 'Fonds', color: '#14324a', src: 'media://m/7', thumb: 'media://thumb/7'
+  }
+
+  it("affiche la vignette réduite dans la grille et garde l'image entière pour l'aperçu et la projection", async () => {
+    mediaList.mockResolvedValue([BACKGROUND])
+    const stage = fakeStage()
+    render(<MediasScreen stage={stage} />)
+    const tile = await screen.findByTitle('Onde Turquoise')
+    expect(tile.querySelector('img')).toHaveAttribute('src', 'media://thumb/7')
+    expect(tile.querySelector('img')).toHaveAttribute('loading', 'lazy')
+    fireEvent.click(tile)
+    expect(document.querySelector('.mpreview img')).toHaveAttribute('src', 'media://m/7')
+    fireEvent.click(screen.getByRole('button', { name: 'Aperçu moniteur' }))
+    expect(stage.preview).toHaveBeenCalledWith(
+      expect.objectContaining({ media: expect.objectContaining({ src: 'media://m/7' }) }),
+      expect.objectContaining({ src: 'media://m/7' })
+    )
+  })
+
+  it("retombe sur l'image entière quand la vignette ne se charge pas, sans boucler", async () => {
+    mediaList.mockResolvedValue([BACKGROUND])
+    render(<MediasScreen stage={fakeStage()} />)
+    const tile = await screen.findByTitle('Onde Turquoise')
+    fireEvent.error(tile.querySelector('img')!)
+    expect(tile.querySelector('img')).toHaveAttribute('src', 'media://m/7')
+    fireEvent.error(tile.querySelector('img')!)
+    expect(tile.querySelector('img')).toHaveAttribute('src', 'media://m/7')
+  })
+})

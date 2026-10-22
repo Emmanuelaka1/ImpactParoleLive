@@ -101,6 +101,7 @@ export interface MediaItem {
   category: string
   color: string // couleur de repli si pas de visuel
   src?: string // URL du fichier (protocole media://) pour l'aperçu réel
+  thumb?: string // vignette réduite pour la grille (fonds intégrés) ; src reste l'image pleine taille
   poster?: string // image d'aperçu (vidéos)
   posterStatus?: 'ready' | 'unavailable' // cache local ; absence = vignette à générer
   tags?: string[] // mots-clés libres (§9.1)

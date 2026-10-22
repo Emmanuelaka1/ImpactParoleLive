@@ -21,6 +21,8 @@ extraResources:
     to: default-backgrounds
     filter:
       - "**/*.png"
+      # Vignettes de la grille des médias (scripts/build-background-thumbs.mjs).
+      - "**/*.webp"
   - from: scripts/local-tts-worker.py
     to: local-tts-worker.py
   # Icône de fenêtre : dist:unsigned et dist:portable (signAndEditExecutable=false) ne

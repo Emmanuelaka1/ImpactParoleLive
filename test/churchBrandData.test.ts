@@ -113,9 +113,9 @@ describe('identité de l’église : persistance', () => {
 
     expect(removeMedia(logo.id)).toBe(true)
     expect(getSettingsView().churchBrand).toEqual({ ...grace, logoMediaId: null })
-    // SQLite réattribue l'id le plus élevé : l'annonce importée ensuite reprend celui du logo.
+    // L'id du logo n'est jamais réattribué (plafond des ids) : l'annonce importée ensuite en reçoit un autre.
     const [announcement] = insertMedia([image('annonce.png')])
-    expect(announcement.id).toBe(logo.id)
+    expect(announcement.id).not.toBe(logo.id)
     reopen()
     expect(projectChurchBrand(getSettingsView().churchBrand, listMedia()).logoSrc).toBeUndefined()
   })
@@ -156,9 +156,9 @@ describe('identité de l’église : persistance', () => {
     // Thème supprimé : le thème est oublié (ses autres réglages restent), le logo reste.
     expect(removeMedia(theme.id)).toBe(true)
     expect(getSettingsView().churchBrand).toEqual({ ...grace, logoMediaId: logo.id, monthTheme: { ...monthTheme, mediaId: null } })
-    // L'image importée ensuite reprend l'id du thème sans devenir le thème.
+    // L'image importée ensuite ne reprend pas l'id du thème et ne devient pas le thème.
     const [poster] = insertMedia([image('affiche.png')])
-    expect(poster.id).toBe(theme.id)
+    expect(poster.id).not.toBe(theme.id)
     expect(projectChurchBrand(getSettingsView().churchBrand, listMedia()).monthThemeSrc).toBeUndefined()
 
     // Puis le logo : le thème choisi depuis reste.

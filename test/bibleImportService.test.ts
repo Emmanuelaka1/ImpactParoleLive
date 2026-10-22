@@ -42,6 +42,20 @@ describe('import des Bibles en tâche de fond (processus principal)', () => {
     return expect(controller.stop()).resolves.toBeUndefined()
   })
 
+  it('starts the worker for an old full-text index even with no version to import, without showing an import', () => {
+    const controller = createBibleImportController({ ...plan, codes: [], migrateFts: true }, createWorker)
+    expect(controller.status()).toEqual({ state: 'done', done: 0, total: 0, current: null, revision: 0 })
+    controller.start()
+    controller.start()
+    expect(createWorker).toHaveBeenCalledTimes(1)
+    expect(received).toMatchObject({ codes: [], migrateFts: true })
+    worker.emit('message', { type: 'done' })
+    worker.emit('exit', 0)
+    // Une tâche de fond invisible : ni erreur ni progression signalées à l'interface.
+    expect(controller.status()).toMatchObject({ state: 'done', done: 0, total: 0 })
+    expect(console.error).not.toHaveBeenCalled()
+  })
+
   it('reports the progress of each version, then the end, to every subscriber', () => {
     const controller = createBibleImportController(plan, createWorker)
     expect(controller.status()).toMatchObject({ state: 'running', done: 0, total: 2, current: null })

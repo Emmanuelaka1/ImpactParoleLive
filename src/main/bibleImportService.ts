@@ -13,7 +13,7 @@ export interface BibleImportController {
   /** État courant, exposé au renderer (bible:importStatus). */
   status(): BibleImportStatus
   subscribe(listener: (status: BibleImportStatus) => void): () => void
-  /** Lance le worker s'il reste des versions à importer (une seule fois). */
+  /** Lance le worker s'il reste des versions à importer ou un index à migrer (une seule fois). */
   start(): void
   /**
    * Demande l'arrêt après la version en cours (sa transaction se termine normalement) et
@@ -85,7 +85,9 @@ export function createBibleImportController(
       return () => { listeners.delete(listener) }
     },
     start() {
-      if (started || status.state !== 'running') return
+      // Ancien index plein texte : le worker le migre même quand aucune version n'est à importer
+      // (état « done » : rien à signaler à l'interface pendant cette tâche de fond).
+      if (started || (status.state !== 'running' && !plan.migrateFts)) return
       started = true
       let created: BibleImportWorker
       try {
