@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AppSettingsView } from '../src/shared/types'
 import { DEFAULT_MONTH_THEME } from '../src/shared/churchBrand'
@@ -525,6 +528,52 @@ describe('processus principal : sauvegarde et restauration', () => {
     expect(db.installStagedBackup).toHaveBeenCalled()
     expect(fake.app.relaunch).not.toHaveBeenCalled()
     expect(fake.app.exit).toHaveBeenCalledWith(0)
+  })
+})
+
+describe('processus principal : import OpenLyrics', () => {
+  let dir = ''
+  const file = (name: string, content: string): string => {
+    const path = join(dir, name)
+    writeFileSync(path, content, 'utf8')
+    return path
+  }
+  const choose = (path: string): void => { fake.dialog.showOpenDialog.mockResolvedValue({ canceled: false, filePaths: [path] }) }
+  const OPENLYRICS = '<song><properties><titles><title>Grâce infinie</title></titles></properties><lyrics><verse name="v1"><lines>Ta grâce</lines></verse></lyrics></song>'
+
+  beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'ipl-openlyrics-')) })
+  afterEach(() => { rmSync(dir, { recursive: true, force: true }) })
+
+  it('renvoie null pour une annulation, sans lire de fichier ni toucher la base', async () => {
+    const db = await boot()
+    fake.dialog.showOpenDialog.mockResolvedValue({ canceled: true, filePaths: [] })
+    await expect(invoke('songs:importFile')).resolves.toBeNull()
+    expect(db.importSong).not.toHaveBeenCalled()
+  })
+
+  it('importe un fichier reconnu', async () => {
+    const db = await boot()
+    const imported = { id: 7, title: 'Grâce infinie', author: null, language: null, ccli: null, sections: [] }
+    vi.mocked(db.importSong).mockReturnValue(imported)
+    choose(file('chant.xml', OPENLYRICS))
+    await expect(invoke('songs:importFile')).resolves.toEqual(imported)
+    expect(db.importSong).toHaveBeenCalledWith(expect.objectContaining({ title: 'Grâce infinie' }))
+  })
+
+  it('lève une erreur française pour un fichier non reconnu au lieu de se faire passer pour une annulation', async () => {
+    const db = await boot()
+    choose(file('notes.xml', '<?xml version="1.0"?><notes><note>Pas un chant</note></notes>'))
+    await expect(invoke('songs:importFile')).rejects.toThrow('Fichier OpenLyrics non reconnu : aucun chant (titre ou couplet) trouvé.')
+    expect(db.importSong).not.toHaveBeenCalled()
+  })
+
+  it('remonte en français une erreur de lecture ou de la base', async () => {
+    const db = await boot()
+    choose(join(dir, 'absent.xml'))
+    await expect(invoke('songs:importFile')).rejects.toThrow(/^Lecture du fichier impossible : /)
+    vi.mocked(db.importSong).mockImplementation(() => { throw new Error('database is locked') })
+    choose(file('chant.xml', OPENLYRICS))
+    await expect(invoke('songs:importFile')).rejects.toThrow('Enregistrement du chant impossible : database is locked')
   })
 })
 

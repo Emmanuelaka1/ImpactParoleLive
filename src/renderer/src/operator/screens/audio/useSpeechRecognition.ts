@@ -45,14 +45,18 @@ export interface SpeechRecognition {
 }
 
 /**
- * Écoute continue en français par Web Speech. Les rappels sont ceux du rendu où
- * l'écoute a démarré. L'écoute s'arrête à la fermeture de l'écran.
+ * Écoute continue en français par Web Speech. Les rappels sont lus au moment de
+ * l'événement, dans le dernier rendu (et non celui où l'écoute a démarré) : la bascule
+ * vers OpenAI voit ainsi le statut IA arrivé après le clic. L'écoute s'arrête à la
+ * fermeture de l'écran.
  */
 export function useSpeechRecognition(options: SpeechRecognitionOptions): SpeechRecognition {
   const t = useT()
   const [listening, setListening] = useState(false)
   const [error, setError] = useState('')
   const recognition = useRef<SpeechRecognitionLike | null>(null)
+  const latest = useRef(options)
+  latest.current = options
 
   useEffect(() => () => { recognition.current?.stop() }, [])
 
@@ -64,7 +68,7 @@ export function useSpeechRecognition(options: SpeechRecognitionOptions): SpeechR
     r.onresult = (e): void => {
       let s = ''
       for (let i = e.resultIndex; i < e.results.length; i++) s += e.results[i][0].transcript
-      options.onText(s)
+      latest.current.onText(s)
     }
     r.onend = (): void => setListening(false)
     r.onerror = (e): void => {
@@ -74,7 +78,7 @@ export function useSpeechRecognition(options: SpeechRecognitionOptions): SpeechR
       setError(code)
       // Electron peut exposer Web Speech alors que son service réseau n'est pas
       // utilisable. Continuer avec OpenAI évite un arrêt immédiat trompeur.
-      if (code === 'network') options.onNetworkError()
+      if (code === 'network') latest.current.onNetworkError()
     }
     try {
       r.start(); recognition.current = r; setListening(true)

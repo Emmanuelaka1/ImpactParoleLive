@@ -184,12 +184,14 @@ describe('serveur local de sondage', () => {
 
     const json = pollExportContent('json')
     const csv = pollExportContent('csv')
+    expect(Object.keys(JSON.parse(json.content))).toEqual(['question', 'options', 'total', 'startedAt', 'exportedAt', 'anonymous'])
     expect(JSON.parse(json.content)).toMatchObject({ total: 5, anonymous: true })
     expect(csv.content).toContain('"Choisir ""A"" ou B ?"')
     expect(csv.content).toContain('"A, prioritaire"')
 
     const closed = closePollServerSession()
     const archive = readFileSync(closed.archivePath!, 'utf8')
+    expect(Object.keys(JSON.parse(archive))).toEqual(['question', 'options', 'total', 'startedAt', 'closedAt', 'anonymous'])
     expect(JSON.parse(archive)).toMatchObject({ total: 5, anonymous: true })
     expect(archive).not.toContain('ipl_voter')
     expect(archive).not.toContain('voterId')
@@ -319,6 +321,36 @@ describe('serveur local de sondage', () => {
     expect(error).toHaveBeenCalled()
     expect(getPollServerState().active).toBe(false)
     await expect(fetch(apiUrl(state.url!, 'poll'))).rejects.toThrow()
+    error.mockRestore()
+  })
+
+  it('ferme le sondage et prévient les téléphones même si l\'archive ne peut pas être écrite', async () => {
+    const blocked = join(archiveDir, 'fichier-et-non-dossier')
+    writeFileSync(blocked, 'x')
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const state = await startPollServer(twoOptions(), blocked)
+    const events: string[] = []
+    const stream = new Promise<void>((resolve, reject) => {
+      const req = request(loopback(state.eventsUrl!), (res) => {
+        res.setEncoding('utf8')
+        res.on('data', (chunk: string) => { events.push(chunk) })
+        res.on('close', () => resolve())
+      })
+      req.on('error', reject)
+      req.end()
+    })
+    await vi.waitFor(() => expect(events.join('')).toContain('"open":true'))
+
+    let closed: ReturnType<typeof closePollServerSession> | undefined
+    expect(() => { closed = closePollServerSession() }).not.toThrow()
+    expect(closed).toMatchObject({ active: true, open: false })
+    expect(closed!.archivePath).toBeUndefined()
+    expect(error).toHaveBeenCalledWith('[sondage] archive impossible :', expect.any(Error))
+    await vi.waitFor(() => expect(events.join('').trim().split('\n\n').at(-1)).toContain('"open":false'))
+    expect(events.join('').trim().split('\n\n').at(-1)).toContain('"active":true')
+
+    await stopPollServer(false)
+    await stream
     error.mockRestore()
   })
 

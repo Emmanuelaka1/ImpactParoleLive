@@ -42,7 +42,7 @@ describe('client HTTP du processus principal', () => {
     await expect(transcribeOpenAIAudio({
       audioBase64: Buffer.from('audio-test').toString('base64'),
       mimeType: 'audio/webm'
-    })).rejects.toThrow('OpenAI audio/transcriptions : délai de 600 s dépassé')
+    })).rejects.toThrow('OpenAI /audio/transcriptions : délai de 600 s dépassé')
     await expect(generateElevenLabsSpeech({
       provider: 'elevenlabs',
       text: 'Bienvenue.',

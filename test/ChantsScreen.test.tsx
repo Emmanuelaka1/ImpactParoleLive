@@ -655,3 +655,39 @@ describe('ChantsScreen — interface anglaise', () => {
     expect(screen.getByRole('alert')).not.toHaveTextContent('service-changed')
   })
 })
+
+describe('ChantsScreen — import OpenLyrics', () => {
+  const importButton = (): HTMLElement => screen.getByRole('button', { name: 'Importer (OpenLyrics)' })
+
+  it('ne signale rien quand l’opérateur annule la boîte de dialogue', async () => {
+    await open()
+    vi.mocked(api.songs.importFile).mockResolvedValueOnce(null)
+    fireEvent.click(importButton())
+    await flush()
+    expect(api.songs.importFile).toHaveBeenCalledOnce()
+    expect(document.querySelector('.flashline')).toBeNull()
+    expect(screen.queryByText(/Import annulé/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('affiche en rouge l’échec d’un fichier non reconnu avec le détail français du main', async () => {
+    await open()
+    vi.mocked(api.songs.importFile).mockRejectedValueOnce(new Error('Fichier OpenLyrics non reconnu : aucun chant (titre ou couplet) trouvé.'))
+    fireEvent.click(importButton())
+    await flush()
+    const alert = screen.getByRole('alert')
+    expect(alert).toHaveTextContent('Impossible d’importer le chant. Vérifie le fichier OpenLyrics et réessaie.')
+    expect(alert).toHaveTextContent('(Fichier OpenLyrics non reconnu : aucun chant (titre ou couplet) trouvé.)')
+    expect(screen.queryByText(/Import annulé/)).not.toBeInTheDocument()
+  })
+
+  it('sélectionne et confirme un chant importé', async () => {
+    await open()
+    const imported: SongDetail = { ...second, id: 9, title: 'Grâce infinie' }
+    vi.mocked(api.songs.importFile).mockResolvedValueOnce(imported)
+    fireEvent.click(importButton())
+    await flush()
+    expect(screen.getByText('Chant importé : Grâce infinie')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+})

@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { subscribeLatest } from '../src/preload/subscribeLatest'
 import type { Api, OutputApi } from '../src/shared/api'
@@ -200,6 +202,47 @@ describe('state channels exposed by the real preload', () => {
     api.projection.onUpdate(remounted)
     api.returnScreen.onContent(remounted)
     expect(remounted).toHaveBeenLastCalledWith(null)
+  })
+})
+
+describe('erreurs IPC transmises par le preload', () => {
+  let api: Api
+
+  beforeEach(async () => {
+    vi.resetModules()
+    bridge.listeners.clear()
+    bridge.expose.mockClear()
+    bridge.invoke.mockReset()
+    bridge.invoke.mockResolvedValue(undefined)
+    await import('../src/preload')
+    api = bridge.expose.mock.calls[0][1] as Api
+  })
+
+  it('retire l’enveloppe anglaise d’Electron et garde le message français du main', async () => {
+    bridge.invoke.mockRejectedValueOnce(new Error("Error invoking remote method 'polls:start': Error: La question du sondage est vide."))
+    const rejet = api.polls.start({ question: '', options: [] } as never)
+    await expect(rejet).rejects.toThrow(Error)
+    await expect(rejet).rejects.toHaveProperty('message', 'La question du sondage est vide.')
+    expect(bridge.invoke).toHaveBeenCalledWith('polls:start', { question: '', options: [] })
+  })
+
+  it('retire aussi l’enveloppe sans préfixe « Error: », sur les émetteurs de projection', async () => {
+    bridge.invoke.mockRejectedValueOnce(new Error("Error invoking remote method 'projection:theme': Thème inconnu."))
+    await expect(api.projection.setTheme({ name: 'x', vars: {} })).rejects.toHaveProperty('message', 'Thème inconnu.')
+  })
+
+  it('relance une Error même quand le rejet est une simple chaîne, et laisse passer les succès', async () => {
+    bridge.invoke.mockRejectedValueOnce('disque plein')
+    const rejet = api.settings.get()
+    await expect(rejet).rejects.toBeInstanceOf(Error)
+    await expect(rejet).rejects.toHaveProperty('message', 'disque plein')
+    bridge.invoke.mockResolvedValueOnce([{ id: 1 }])
+    await expect(api.bible.versions()).resolves.toEqual([{ id: 1 }])
+  })
+
+  it('ne garde qu’un seul appel direct à ipcRenderer.invoke dans le preload', () => {
+    const source = readFileSync(resolve(__dirname, '../src/preload/index.ts'), 'utf8')
+    expect(source.match(/ipcRenderer\.invoke\(/g)).toHaveLength(1)
   })
 })
 

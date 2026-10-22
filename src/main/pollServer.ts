@@ -255,6 +255,18 @@ function listen(httpServer: Server): Promise<number> {
   })
 }
 
+/** Instantané anonyme des résultats, commun à l'archive (closedAt) et à l'export JSON (exportedAt). */
+function resultsSnapshot(state: PollServerState, moment: { closedAt: string } | { exportedAt: string }): string {
+  return JSON.stringify({
+    question: state.question,
+    options: state.options,
+    total: state.total,
+    startedAt: state.startedAt,
+    ...moment,
+    anonymous: true
+  }, null, 2)
+}
+
 function archiveCurrent(): string | undefined {
   if (!session) return undefined
   if (session.archiveSuppressed) return undefined
@@ -262,15 +274,7 @@ function archiveCurrent(): string | undefined {
   mkdirSync(session.archiveDir, { recursive: true })
   const stamp = session.startedAt.replace(/[:.]/g, '-')
   const file = join(session.archiveDir, `${stamp}-${session.token.slice(0, 8)}.json`)
-  const state = getPollServerState()
-  writeFileSync(file, JSON.stringify({
-    question: state.question,
-    options: state.options,
-    total: state.total,
-    startedAt: state.startedAt,
-    closedAt: new Date().toISOString(),
-    anonymous: true
-  }, null, 2))
+  writeFileSync(file, resultsSnapshot(getPollServerState(), { closedAt: new Date().toISOString() }))
   session.archivePath = file
   return file
 }
@@ -330,8 +334,15 @@ export function startPollServer(request: PollServerStartRequest, archiveDir: str
 export function closePollServerSession(): PollServerState {
   if (!session) return emptyState()
   session.open = false
-  archiveCurrent()
+  // Les téléphones apprennent la fermeture avant l'écriture de l'archive : un échec disque ne
+  // doit pas leur laisser des boutons de vote actifs alors que le serveur refuse les votes.
   broadcast()
+  try {
+    archiveCurrent()
+  } catch (error) {
+    // Disque plein ou dossier en lecture seule : la fermeture aboutit quand même (état sans archivePath).
+    console.error('[sondage] archive impossible :', error)
+  }
   return getPollServerState()
 }
 
@@ -372,19 +383,7 @@ export function resetPollVotes(): PollServerState {
 export function pollExportContent(format: 'json' | 'csv'): { content: string; extension: 'json' | 'csv' } {
   const state = getPollServerState()
   if (!state.active) throw new Error('Aucun sondage participant actif.')
-  if (format === 'json') {
-    return {
-      extension: 'json',
-      content: JSON.stringify({
-        question: state.question,
-        options: state.options,
-        total: state.total,
-        startedAt: state.startedAt,
-        exportedAt: new Date().toISOString(),
-        anonymous: true
-      }, null, 2)
-    }
-  }
+  if (format === 'json') return { extension: 'json', content: resultsSnapshot(state, { exportedAt: new Date().toISOString() }) }
   const quote = (value: unknown): string => `"${String(value ?? '').replace(/"/g, '""')}"`
   const rows = [
     ['question', 'option', 'votes'],

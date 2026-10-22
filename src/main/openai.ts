@@ -82,16 +82,21 @@ export function getOpenAIStatus(): AiStatus {
   }
 }
 
-async function postJson<T>(path: string, body: unknown, timeoutMs: number): Promise<T> {
+/**
+ * Seul échange HTTP authentifié avec OpenAI : clé, en-tête Authorization, délai maximal et erreurs
+ * lisibles. Un corps FormData part en multipart (fetch pose lui-même la frontière) ; tout autre
+ * corps est sérialisé en JSON avec son Content-Type.
+ */
+async function postOpenAI<T>(path: string, body: object | FormData, timeoutMs: number): Promise<T> {
   const key = openAIKey()
+  const multipart = body instanceof FormData
+  const headers: Record<string, string> = { Authorization: `Bearer ${key}` }
+  if (!multipart) headers['Content-Type'] = 'application/json'
   return withTimeout(`OpenAI ${path}`, timeoutMs, async (signal) => {
     const res = await fetch(`${API_BASE}${path}`, {
       method: 'POST',
-      headers: {
-        Authorization: `Bearer ${key}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify(body),
+      headers,
+      body: multipart ? body : JSON.stringify(body),
       signal
     })
     if (!res.ok) throw new Error(`OpenAI ${path} : ${await readApiError(res)}`)
@@ -155,7 +160,7 @@ export async function enhanceTtsText(req: AiTtsEnhanceRequest): Promise<AiTtsEnh
         'The target speech engine may read bracketed tags aloud.'
       ].join(' ')
 
-  const response = await postJson<ResponsesApiResult>('/responses', {
+  const response = await postOpenAI<ResponsesApiResult>('/responses', {
     model: TEXT_MODEL,
     store: false,
     reasoning: { effort: 'low' },
@@ -246,24 +251,15 @@ export async function generateOpenAIImages(request: AiImageRequest, inputs: Open
     output_format: 'png',
     n: req.count!
   }
-  const key = openAIKey()
-  const path = inputs.length ? '/images/edits' : '/images/generations'
-  const response = await withTimeout(`OpenAI ${path}`, IMAGE_TIMEOUT_MS, async (signal) => {
-    let res: Response
-    if (inputs.length) {
-      const form = new FormData()
-      for (const [name, value] of Object.entries(params)) form.append(name, String(value))
-      for (const input of inputs) form.append('image[]', new Blob([new Uint8Array(input.bytes)], { type: input.mimeType }), input.name)
-      res = await fetch(`${API_BASE}${path}`, { method: 'POST', headers: { Authorization: `Bearer ${key}` }, body: form, signal })
-    } else {
-      res = await fetch(`${API_BASE}${path}`, {
-        method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify(params), signal
-      })
-    }
-    if (!res.ok) throw new Error(`OpenAI ${path} : ${await readApiError(res)}`)
-    return await res.json() as ImageGenerationResponse
-  })
+  let body: object | FormData = params
+  if (inputs.length) {
+    // Retouche ou références : multipart, les images partant comme fichiers.
+    const form = new FormData()
+    for (const [name, value] of Object.entries(params)) form.append(name, String(value))
+    for (const input of inputs) form.append('image[]', new Blob([new Uint8Array(input.bytes)], { type: input.mimeType }), input.name)
+    body = form
+  }
+  const response = await postOpenAI<ImageGenerationResponse>(inputs.length ? '/images/edits' : '/images/generations', body, IMAGE_TIMEOUT_MS)
   if (!response.data?.length || response.data.some(item => !item.b64_json)) throw new Error("OpenAI n'a pas renvoyé d'image encodée.")
   if (response.data.length !== req.count) throw new Error(`OpenAI a renvoyé ${response.data.length} image(s) au lieu de ${req.count}. Aucune variante incomplète n'a été enregistrée.`)
   return response.data.map(item => ({
@@ -300,17 +296,7 @@ export async function transcribeOpenAIAudio(req: AiTranscriptionRequest): Promis
   form.append('response_format', 'json')
   form.append('prompt', req.prompt?.trim() || 'Transcris fidèlement cet audio en français. Conserve les noms propres, les références bibliques, les numéros de chapitres et de versets.')
 
-  const key = openAIKey()
-  const json = await withTimeout('OpenAI audio/transcriptions', TRANSCRIPTION_TIMEOUT_MS, async (signal) => {
-    const res = await fetch(`${API_BASE}/audio/transcriptions`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${key}` },
-      body: form,
-      signal
-    })
-    if (!res.ok) throw new Error(`OpenAI audio/transcriptions : ${await readApiError(res)}`)
-    return (await res.json()) as TranscriptionResponse
-  })
+  const json = await postOpenAI<TranscriptionResponse>('/audio/transcriptions', form, TRANSCRIPTION_TIMEOUT_MS)
   const text = (json.text ?? '').trim()
   if (!text) throw new Error("OpenAI n'a détecté aucune parole dans l'enregistrement. Vérifie que le vumètre bouge, parle quelques secondes, puis réessaie.")
   return { text, model: TRANSCRIPTION_MODEL }
@@ -326,7 +312,7 @@ export async function createRealtimeTranscriptionToken(
 ): Promise<AiRealtimeTranscriptionToken> {
   const language = /^[a-z]{2}(?:-[A-Z]{2})?$/.test(req.language ?? '') ? req.language : 'fr'
   const delay = req.delay ?? 'low'
-  const response = await postJson<RealtimeClientSecretResponse>('/realtime/client_secrets', {
+  const response = await postOpenAI<RealtimeClientSecretResponse>('/realtime/client_secrets', {
     expires_after: { anchor: 'created_at', seconds: 600 },
     session: {
       type: 'transcription',

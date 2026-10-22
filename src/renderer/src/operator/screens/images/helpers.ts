@@ -29,9 +29,7 @@ export function styleLabel(t: Translator, style: string): string {
   return t(styleKey(style)) === styleKey(style) ? style : t(styleKey(style))
 }
 
-/** Détail lisible d'une erreur, sans l'enveloppe IPC d'Electron, borné à 2 000 caractères. */
+/** Détail lisible d'une erreur, borné à 2 000 caractères (le preload retire déjà l'enveloppe IPC d'Electron). */
 export function errorDetail(reason: unknown): string {
-  return (reason instanceof Error ? reason.message : String(reason))
-    .replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/, '')
-    .slice(0, 2000)
+  return (reason instanceof Error ? reason.message : String(reason)).slice(0, 2000)
 }

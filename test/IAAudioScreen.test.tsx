@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { Stage } from '@/operator/stage'
 import { addToDeroule } from '@/lib/deroule'
 import { LangContext } from '@/lib/i18n'
@@ -45,13 +45,18 @@ vi.mock('@/lib/deroule', async (importOriginal) => ({ ...await importOriginal<ty
 class NetworkSpeechRecognition {
   // Code d'erreur Web Speech simulé (la classe est lue une seule fois à l'import de l'écran).
   static error = 'network'
+  // En mode manuel, l'échec n'arrive qu'à l'appel de fail() : le test fixe l'ordre des événements.
+  static manual = false
+  static last: NetworkSpeechRecognition | null = null
   onerror?: (event: { error: string }) => void
   onend?: () => void
   start(): void {
-    setTimeout(() => {
-      this.onerror?.({ error: NetworkSpeechRecognition.error })
-      this.onend?.()
-    }, 0)
+    NetworkSpeechRecognition.last = this
+    if (!NetworkSpeechRecognition.manual) setTimeout(() => this.fail(), 0)
+  }
+  fail(): void {
+    this.onerror?.({ error: NetworkSpeechRecognition.error })
+    this.onend?.()
   }
   stop(): void {}
 }
@@ -92,13 +97,24 @@ describe('IAAudioScreen', () => {
   // Web Speech est lu à l'import de l'écran, il doit donc être simulé avant.
   beforeAll(async () => {
     Object.defineProperty(window, 'webkitSpeechRecognition', { configurable: true, value: NetworkSpeechRecognition })
-    await import('@/operator/screens/IAAudioScreen')
+    const { default: IAAudioScreen } = await import('@/operator/screens/IAAudioScreen')
+    // Premier rendu complet (jsdom, styles, arbre d'accessibilité) fait ici aussi : il ne pèse
+    // plus sur le premier test, qui n'a ainsi besoin d'aucun délai particulier.
+    installFakes()
+    render(<IAAudioScreen stage={{ preview: vi.fn(), go: vi.fn(), loadForEdit: vi.fn() }} />)
+    await screen.findByRole('button', { name: 'Enregistrer OpenAI' }, { timeout: 30_000 })
+    cleanup()
+    vi.restoreAllMocks()
   }, 60_000)
 
-  beforeEach(() => {
+  beforeEach(installFakes)
+
+  function installFakes(): void {
     vi.clearAllMocks()
     FakeMediaRecorder.instances = []
     NetworkSpeechRecognition.error = 'network'
+    NetworkSpeechRecognition.manual = false
+    NetworkSpeechRecognition.last = null
     h.status.mockResolvedValue({
       configured: true,
       textModel: 'gpt-5.6-terra',
@@ -172,23 +188,43 @@ describe('IAAudioScreen', () => {
     })
     vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(1)
     vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => undefined)
-  })
+  }
 
   it('bascule automatiquement vers OpenAI quand Web Speech échoue avec network', async () => {
     const { default: IAAudioScreen } = await import('@/operator/screens/IAAudioScreen')
     const stage: Stage = { preview: vi.fn(), go: vi.fn(), loadForEdit: vi.fn() }
     render(<IAAudioScreen stage={stage} />)
 
-    fireEvent.click(await screen.findByRole('button', { name: "Démarrer l'écoute" }))
+    // Le statut IA est attendu avant de démarrer : la bascule ne dépend pas de sa vitesse.
+    await screen.findByRole('button', { name: 'Enregistrer OpenAI' })
+    fireEvent.click(screen.getByRole('button', { name: "Démarrer l'écoute" }))
 
-    // Bascule asynchrone (erreur Web Speech, puis micro et enregistreur OpenAI) : sous la charge de
-    // la suite complète, elle dépasse parfois le délai par défaut d'une seconde.
-    expect(await screen.findByRole('button', { name: 'Arrêter OpenAI' }, { timeout: 5_000 })).toBeVisible()
+    expect(await screen.findByRole('button', { name: 'Arrêter OpenAI' })).toBeVisible()
     expect(screen.queryByText(/Écoute navigateur indisponible/)).not.toBeInTheDocument()
-    await waitFor(() => expect(h.mediaRecorderStart).toHaveBeenCalledOnce(), { timeout: 5_000 })
+    await waitFor(() => expect(h.mediaRecorderStart).toHaveBeenCalledOnce())
     expect(h.getUserMedia).toHaveBeenCalled()
     expect(screen.getByText('40%')).toBeVisible()
-  }, 10_000)
+  })
+
+  it('bascule vers OpenAI même si le statut IA arrive après le démarrage de l’écoute (statut IA lent)', async () => {
+    const { default: IAAudioScreen } = await import('@/operator/screens/IAAudioScreen')
+    const configured = await h.status()
+    h.status.mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve(configured), 60)))
+    NetworkSpeechRecognition.manual = true
+    const stage: Stage = { preview: vi.fn(), go: vi.fn(), loadForEdit: vi.fn() }
+    render(<IAAudioScreen stage={stage} />)
+
+    // Clic avant la réponse du statut (60 ms) : l'écoute démarre avec ai.configured encore faux.
+    fireEvent.click(await screen.findByRole('button', { name: "Démarrer l'écoute" }))
+    expect(screen.queryByRole('button', { name: 'Enregistrer OpenAI' })).not.toBeInTheDocument()
+    // Le statut arrive, puis seulement ensuite l'échec réseau de Web Speech.
+    await screen.findByRole('button', { name: 'Enregistrer OpenAI' })
+    act(() => NetworkSpeechRecognition.last!.fail())
+
+    expect(await screen.findByRole('button', { name: 'Arrêter OpenAI' })).toBeVisible()
+    expect(screen.queryByText(/Écoute navigateur indisponible/)).not.toBeInTheDocument()
+    await waitFor(() => expect(h.mediaRecorderStart).toHaveBeenCalledOnce())
+  })
 
   it('explique, historise et projette une suggestion classée', async () => {
     h.status.mockResolvedValue({
