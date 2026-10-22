@@ -4,10 +4,8 @@ import { errorDetail, PROMPT_TEMPLATES, styleLabel } from '@/operator/screens/im
 import { VISUAL_STYLES } from '@/lib/visuals'
 
 describe('studio de visuels — logique pure', () => {
-  it('retire l’enveloppe IPC d’Electron du détail d’erreur', () => {
-    expect(errorDetail(new Error("Error invoking remote method 'ai:generate-images': Error: quota exhausted")))
-      .toBe('quota exhausted')
-    expect(errorDetail(new Error("Error invoking remote method 'ai:save': disque plein"))).toBe('disque plein')
+  it('rend le message tel que le preload le transmet (enveloppe IPC déjà retirée)', () => {
+    expect(errorDetail(new Error('quota exhausted'))).toBe('quota exhausted')
     expect(errorDetail('refus brut')).toBe('refus brut')
   })
 

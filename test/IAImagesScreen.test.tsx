@@ -162,7 +162,7 @@ describe('studio de visuels', () => {
 
   it('rend la cause du refus et recharge les variantes déjà enregistrées sans relancer le cloud', async () => {
     vi.mocked(api.ai.status).mockResolvedValue({ configured: true, imageModel: 'gpt-image', textModel: '', transcriptionModel: '', realtimeTranscriptionModel: '' })
-    vi.mocked(api.ai.generateImages).mockRejectedValue(new Error("Error invoking remote method 'ai:generate-images': Error: quota exhausted <retry>"))
+    vi.mocked(api.ai.generateImages).mockRejectedValue(new Error('quota exhausted <retry>'))
     await open()
     vi.mocked(api.ai.imageHistory).mockResolvedValue([original])
     fireEvent.click(screen.getByRole('button', { name: 'Generate' }))

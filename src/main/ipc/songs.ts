@@ -60,14 +60,25 @@ export function registerSongsIpc(): void {
   ipcMain.handle('songs:create', (_e, songTitle: unknown) => createSong(title(songTitle, 'Titre du chant')))
   ipcMain.handle('songs:save', (_e, song: unknown) => saveSong(songDetail(song, 'Chant')))
   ipcMain.handle('songs:remove', (_e, id: unknown) => removeSong(positiveId(id, 'Identifiant du chant')))
+  /**
+   * null signifie uniquement que l'opérateur a annulé la boîte de dialogue. Un fichier illisible,
+   * non reconnu ou refusé par la base lève une erreur en français, affichée en rouge par la régie.
+   */
   ipcMain.handle('songs:importFile', async (): Promise<SongDetail | null> => {
     const res = await dialog.showOpenDialog({ title: 'Importer un chant (OpenLyrics)', properties: ['openFile'], filters: [{ name: 'OpenLyrics', extensions: ['xml'] }] })
     if (res.canceled || !res.filePaths[0]) return null
+    let xml: string
     try {
-      const parsed = parseOpenLyrics(readFileSync(res.filePaths[0], 'utf8'))
-      return parsed ? importSong(parsed) : null
-    } catch {
-      return null
+      xml = readFileSync(res.filePaths[0], 'utf8')
+    } catch (error) {
+      throw new Error(`Lecture du fichier impossible : ${(error as Error).message}`)
+    }
+    const parsed = parseOpenLyrics(xml)
+    if (!parsed) throw new Error('Fichier OpenLyrics non reconnu : aucun chant (titre ou couplet) trouvé.')
+    try {
+      return importSong(parsed)
+    } catch (error) {
+      throw new Error(`Enregistrement du chant impossible : ${(error as Error).message}`)
     }
   })
   ipcMain.handle('songs:exportFile', async (_e, id: unknown): Promise<ActionResult> => {

@@ -66,6 +66,21 @@ describe('useSpeechRecognition — écoute Web Speech', () => {
     expect(view.onNetworkError).toHaveBeenCalledOnce()
   })
 
+  it('appelle les rappels du dernier rendu, pas ceux du rendu où l’écoute a démarré', () => {
+    const before: SpeechRecognitionOptions = { onText: vi.fn(), onNetworkError: vi.fn() }
+    const after: SpeechRecognitionOptions = { onText: vi.fn(), onNetworkError: vi.fn() }
+    const view = renderHook((options: SpeechRecognitionOptions) => useSpeechRecognition(options), { initialProps: before })
+    act(() => view.result.current.start())
+    // Nouveau rendu pendant l'écoute (par exemple le statut IA arrivé après le clic).
+    view.rerender(after)
+    act(() => lastRecognition().onresult?.({ resultIndex: 0, results: [[{ transcript: 'Psaume 23' }]] }))
+    act(() => lastRecognition().onerror?.({ error: 'network' }))
+    expect(after.onText).toHaveBeenCalledWith('Psaume 23')
+    expect(after.onNetworkError).toHaveBeenCalledOnce()
+    expect(before.onText).not.toHaveBeenCalled()
+    expect(before.onNetworkError).not.toHaveBeenCalled()
+  })
+
   it('affiche un message générique pour une erreur sans code', () => {
     const view = setup()
     act(() => view.result.current.start())

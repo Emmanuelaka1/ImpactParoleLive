@@ -7,6 +7,7 @@ import { parseStructuredSongText, sectionsToStructuredSongText, splitSongSection
 import { sameSongContent, updateSongDraftSession, useSongDraftSession } from '@/lib/songDraftSession'
 import { paginateSongItem } from '@/lib/songPagination'
 import type { Stage, SongNavigator } from '../stage'
+import { errorDetail } from './images/helpers'
 
 const clone = (s: SongDetail): SongDetail => ({ ...s, sections: s.sections.map((x) => ({ ...x })) })
 const withOrders = (sections: SongSection[]): SongSection[] => sections.map((section, i) => ({ ...section, order: i + 1 }))
@@ -69,12 +70,13 @@ export default function ChantsScreen({ stage }: { stage: Stage }): JSX.Element {
     clearTimeout(flashTimer.current)
   }, [])
 
-  const run = async (message: string, action: () => Promise<void>): Promise<void> => {
+  /** Exécute une action exclusive ; en cas d'échec, affiche `message` en rouge, suivi du détail venu du main si demandé. */
+  const run = async (message: string, action: () => Promise<void>, withDetail = false): Promise<void> => {
     if (busyRef.current) return
     busyRef.current = true
     updateSongDraftSession({ working: true })
     setError('')
-    try { await action() } catch { setError(message) }
+    try { await action() } catch (reason) { setError(withDetail ? `${message} (${errorDetail(reason)})` : message) }
     finally { busyRef.current = false; updateSongDraftSession({ working: false }) }
   }
   const addDer = (title: string, lyrics: string): void => {
@@ -238,13 +240,14 @@ export default function ChantsScreen({ stage }: { stage: Stage }): JSX.Element {
     if (!canLeaveDraft()) return
     await run(t('songs.importError'), async () => {
       const s = await api.songs.importFile()
-      if (!s) { notify(t('songs.importCancelled')); return }
+      // null = boîte de dialogue annulée : rien à signaler. Un échec lève une erreur (message rouge).
+      if (!s) return
       songRequest.current++
       selectedId.current = s.id
       updateSongDraftSession({ song: splitSong(s), draft: null, structuredText: '', saveIssue: null })
       await refresh()
       notify(t('songs.imported', { title: s.title }))
-    })
+    }, true)
   }
   const exportFile = async (): Promise<void> => {
     if (!song) return
