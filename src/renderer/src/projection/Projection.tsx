@@ -7,6 +7,7 @@ import { DEFAULT_EMPHASIS_COLOR, emphasisSet, renderEmphasis as renderVerse } fr
 import { translate, type Translator } from '@/lib/i18n'
 import { useOutputSettings } from '@/lib/useOutputSettings'
 import { useOutputTextFit } from '@/lib/useOutputTextFit'
+import { verseLayoutClass, verseLineBreakOf } from '@/lib/verseLayout'
 import { VerseReference } from '@/components/VerseReference'
 import { VerseRows } from '@/components/OutputLayers'
 import { ProjectedCountdown } from '@/components/TimerDisplay'
@@ -19,7 +20,7 @@ export default function Projection(): JSX.Element {
   const t: Translator = (key, params) => translate(lang, key, params)
   useEffect(() => api.projection.onUpdate(setPayload), [])
   const isVersePayload = payload?.kind === 'verse'
-  const effectiveVerseLineBreak = isVersePayload ? payload.verseLineBreak ?? verseLineBreak : verseLineBreak
+  const effectiveVerseLineBreak = verseLineBreakOf(payload, verseLineBreak)
   // Place de la référence dans le cadre du verset (le bandeau impose le bas, le classique suit le texte).
   const referencePosition = effectiveReferencePosition(referenceStyle)
   // Identité de l'église : le texte ajusté lui laisse son bord (styles/churchBrand.css).
@@ -80,8 +81,7 @@ export default function Projection(): JSX.Element {
   )
 
   const kind = payload?.kind ?? 'welcome'
-  const verseLayoutClass = isVersePayload ? (effectiveVerseLineBreak ? ' verse-lines' : ' verse-inline') : ''
-  const cls = `${kind === 'black' ? 'pscreen black' : kind === 'blank' ? 'pscreen blank' : kind === 'home' ? 'pscreen home' : 'pscreen'}${verseLayoutClass}`
+  const cls = `${kind === 'black' ? 'pscreen black' : kind === 'blank' ? 'pscreen blank' : kind === 'home' ? 'pscreen home' : 'pscreen'}${verseLayoutClass(payload, verseLineBreak)}`
   const showScrim = kind !== 'black' && kind !== 'blank' && kind !== 'image' && kind !== 'liveCapture'
   const effectiveBg = payload?.kind === 'home' && payload.background ? payload.background : bg
   const hasTextBg = !!effectiveBg.src && showScrim // fond d'image derrière le texte / accueil (§15.1)

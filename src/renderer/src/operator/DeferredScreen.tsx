@@ -1,4 +1,4 @@
-import { Suspense, lazy, useState, type ComponentType, type ReactNode } from 'react'
+import { Suspense, lazy, memo, useState, type ComponentType, type ReactNode } from 'react'
 import { useT } from '@/lib/i18n'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
 
@@ -28,13 +28,15 @@ export function ScreenBoundary({ children }: { children: ReactNode }): JSX.Eleme
 }
 
 /** Load secondary screens only when selected. The surrounding controls remain mounted
- * during loading or failure; retry replaces React.lazy's cached rejection, not the app. */
+ * during loading or failure; retry replaces React.lazy's cached rejection, not the app.
+ * L'écran est mémoïsé : un changement d'état de la coquille ne le re-rend que si ses props
+ * changent (la coquille lui passe des rappels stables). */
 export function deferredScreen<Props extends object>(load: () => Promise<{ default: ComponentType<Props> }>): ComponentType<Props> {
   // These screen components receive ordinary props, never a forwarded ref.
   const createScreen = (): ComponentType<Props> => lazy(load) as unknown as ComponentType<Props>
   let cached = createScreen()
 
-  return function DeferredScreen(props: Props): JSX.Element {
+  return memo(function DeferredScreen(props: Props): JSX.Element {
     const [{ Screen, attempt }, setScreen] = useState(() => ({ Screen: cached, attempt: 0 }))
     const retry = (): void => {
       cached = createScreen()
@@ -46,5 +48,5 @@ export function deferredScreen<Props extends object>(load: () => Promise<{ defau
         <Suspense fallback={<ScreenLoading />}><Screen {...props} /></Suspense>
       </ErrorBoundary>
     )
-  }
+  })
 }

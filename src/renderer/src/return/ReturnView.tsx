@@ -5,6 +5,7 @@ import { returnContentOf } from '@/lib/returncontent'
 import { DEFAULT_EMPHASIS_COLOR, emphasisSet, renderEmphasis } from '@/lib/emphasis'
 import { useOutputSettings } from '@/lib/useOutputSettings'
 import { useOutputTextFit } from '@/lib/useOutputTextFit'
+import { verseLayoutClass, verseLineBreakOf } from '@/lib/verseLayout'
 import { VerseReference } from '@/components/VerseReference'
 import { BackgroundLayer, TimerOrClock, VerseRows } from '@/components/OutputLayers'
 
@@ -28,8 +29,7 @@ export default function ReturnView(): JSX.Element {
   const effectiveBg = isHome && payload.background ? payload.background : bg
   const emph = emphasisSet(content?.emphasis)
   const isVerse = payload?.kind === 'verse'
-  const effectiveVerseLineBreak = isVerse ? payload.verseLineBreak ?? verseLineBreak : verseLineBreak
-  const verseLayoutClass = isVerse ? (effectiveVerseLineBreak ? ' verse-lines' : ' verse-inline') : ''
+  const effectiveVerseLineBreak = verseLineBreakOf(payload, verseLineBreak)
   const { frameRef, textRef, titleRef } = useOutputTextFit({
     enabled: content !== null,
     content: payload,
@@ -38,7 +38,7 @@ export default function ReturnView(): JSX.Element {
   })
   if (payload?.kind === 'black') return <div className="rscreen black" style={{ background: '#000' }} />
   return (
-    <div className={`rscreen${isVerse ? ' verse-mode' : ''}${verseLayoutClass}`} style={{ '--emph': content?.emphasisColor ?? DEFAULT_EMPHASIS_COLOR } as React.CSSProperties}>
+    <div className={`rscreen${isVerse ? ' verse-mode' : ''}${verseLayoutClass(payload, verseLineBreak)}`} style={{ '--emph': content?.emphasisColor ?? DEFAULT_EMPHASIS_COLOR } as React.CSSProperties}>
       <BackgroundLayer bg={effectiveBg} className="rbg" scrimClassName="rscrim" />
       <div className="rheader">
         {/* Même style que la salle (taille, version, casse, couleurs) ; la place reste l'en-tête. */}

@@ -5,13 +5,15 @@ import type { AppSettingsView, DerouleItem, MediaItem, ProjectionPayload } from 
 import type { Slide, Stage } from '@/operator/stage'
 
 // Écran Bible simulé : chaque bouton déclenche un flux de la coquille via `stage`.
-const h = vi.hoisted(() => ({ saved: null as AppSettingsView | null }))
+const h = vi.hoisted(() => ({ saved: null as AppSettingsView | null, bibleRenders: 0, chantsCommits: 0 }))
 vi.mock('@/operator/screens/BibleScreen', async () => {
   const { projectDerouleItem } = await import('@/operator/stage')
   const passage: ProjectionPayload = {
     kind: 'verse', reference: 'Jean 3:16-18 · LSG', text: 'Premier Deuxième Troisième',
     verses: [{ n: 16, text: 'Premier' }, { n: 17, text: 'Deuxième' }, { n: 18, text: 'Troisième' }]
   }
+  const longVerses = [{ n: 16, text: 'Car Dieu a tant aimé le monde' }, { n: 17, text: 'qu’il a donné son Fils unique' }]
+  const longPassage: ProjectionPayload = { kind: 'verse', reference: 'Jean 3:16-17 · LSG', text: 'Car Dieu…', verses: longVerses }
   const poll: ProjectionPayload = { kind: 'poll', question: 'Quel atelier ?', options: [{ label: 'Audio', votes: 1, pct: 100 }], total: 1, mode: 'live' }
   const media: ProjectionPayload = { kind: 'image', label: 'Fond bleu nuit', src: 'media://bleu', mediaType: 'image' }
   const mediaSlide: Slide = { title: 'Image · Fonds', text: 'Fond bleu nuit', media: { src: 'media://bleu', type: 'image' } }
@@ -22,19 +24,34 @@ vi.mock('@/operator/screens/BibleScreen', async () => {
     background: { src: 'media://deroule', mediaType: 'image', scrim: 0.3 }, payload: { kind: 'text', text: 'Annonce' }
   }
   return {
-    default: ({ stage }: { stage: Stage }) => (
-      <>
-        <button onClick={() => stage.go(passage, { title: 'Passage', text: 'Premier Deuxième Troisième' })}>Charger un passage</button>
-        <button onClick={() => stage.go({ kind: 'verse', reference: 'Jean 3:16', text: 'Car Dieu' }, { title: 'Jean 3:16', text: 'Car Dieu' })}>Projeter un verset</button>
-        <button onClick={() => stage.preview({ title: 'Jean 3:16', text: 'Car Dieu' }, { kind: 'verse', reference: 'Jean 3:16', text: 'Car Dieu' })}>Préparer un verset</button>
-        <button onClick={() => stage.go({ kind: 'black' }, { title: 'Écran noir', text: '' })}>Écran noir</button>
-        <button onClick={() => stage.go({ kind: 'clear' }, { title: 'Masquer', text: '' })}>Masquer</button>
-        <button onClick={() => stage.go(poll, { title: 'Quel atelier ?', text: 'Audio — 100%' })}>Projeter un sondage</button>
-        <button onClick={() => stage.preview(mediaSlide, media)}>Préparer un média</button>
-        <button onClick={() => stage.go(video, videoSlide)}>Projeter une vidéo</button>
-        <button onClick={() => projectDerouleItem(item, stage)}>Élément avec fond</button>
-        <input aria-label="Curseur test" type="range" min={0} max={10} defaultValue={5} />
-      </>
+    default: ({ stage }: { stage: Stage }) => {
+      h.bibleRenders++
+      return (
+        <>
+          <button onClick={() => stage.go(passage, { title: 'Passage', text: 'Premier Deuxième Troisième' })}>Charger un passage</button>
+          <button onClick={() => stage.preview({ title: 'Jean 3:16-17 · LSG', text: 'Car Dieu…', verses: longVerses }, longPassage)}>Préparer un passage</button>
+          <button onClick={() => stage.go({ kind: 'verse', reference: 'Jean 3:16', text: 'Car Dieu' }, { title: 'Jean 3:16', text: 'Car Dieu' })}>Projeter un verset</button>
+          <button onClick={() => stage.preview({ title: 'Jean 3:16', text: 'Car Dieu' }, { kind: 'verse', reference: 'Jean 3:16', text: 'Car Dieu' })}>Préparer un verset</button>
+          <button onClick={() => stage.go({ kind: 'black' }, { title: 'Écran noir', text: '' })}>Écran noir</button>
+          <button onClick={() => stage.go({ kind: 'clear' }, { title: 'Masquer', text: '' })}>Masquer</button>
+          <button onClick={() => stage.go(poll, { title: 'Quel atelier ?', text: 'Audio — 100%' })}>Projeter un sondage</button>
+          <button onClick={() => stage.preview(mediaSlide, media)}>Préparer un média</button>
+          <button onClick={() => stage.go(video, videoSlide)}>Projeter une vidéo</button>
+          <button onClick={() => projectDerouleItem(item, stage)}>Élément avec fond</button>
+          <input aria-label="Curseur test" type="range" min={0} max={10} defaultValue={5} />
+        </>
+      )
+    }
+  }
+})
+// Écran différé simulé : le Profiler compte ses rendus (un par commit qui le traverse).
+vi.mock('@/operator/screens/ChantsScreen', async () => {
+  const { Profiler } = await import('react')
+  return {
+    default: () => (
+      <Profiler id="chants" onRender={() => { h.chantsCommits++ }}>
+        <p>Écran Chants simulé</p>
+      </Profiler>
     )
   }
 })
@@ -477,4 +494,93 @@ describe('thèmes personnalisés dans la régie', () => {
     expect(document.documentElement.dataset.scheme).toBe('light')
     expect(rootVar('--bg')).toBe(THEMES['Lumière']['--bg'])
   }, 15_000)
+})
+
+describe('rendus de l’écran actif pendant les actions de la coquille', () => {
+  const clickWords = (count: number): void => {
+    const words = screen.getAllByRole('button', { name: /^Mettre en valeur « / })
+    expect(words.length).toBeGreaterThanOrEqual(count)
+    for (let i = 0; i < count; i++) fireEvent.click(words[i])
+  }
+
+  it('ne re-rend ni la Bible ni un écran différé pendant 10 clics de mots à mettre en valeur', async () => {
+    await start()
+    fireEvent.click(screen.getByRole('button', { name: 'Préparer un passage' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Mettre en valeur' }))
+
+    const bible = h.bibleRenders
+    clickWords(10)
+    expect(document.querySelectorAll('.monitor-preview .word.hl')).toHaveLength(10)
+    expect(h.bibleRenders - bible).toBeLessThanOrEqual(2)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Chants' }))
+    expect(await screen.findByText('Écran Chants simulé', {}, { timeout: 5000 })).toBeInTheDocument()
+    const chants = h.chantsCommits
+    clickWords(10)
+    fireEvent.click(screen.getByRole('tab', { name: /Pasteur/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Replier les sorties' }))
+    expect(h.chantsCommits - chants).toBeLessThanOrEqual(2)
+  }, 15_000)
+})
+
+describe('moniteurs et mise en page des versets', () => {
+  it('garde au direct la mise en page réellement projetée, et applique le nouveau réglage à l’aperçu', async () => {
+    const { show } = await start()
+    fireEvent.click(screen.getByRole('button', { name: 'Charger un passage' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Préparer un passage' }))
+    const liveFrame = (): Element => liveAssembly().querySelector('.slidebox') as Element
+    const previewFrame = (): Element => document.querySelector('.monitor-assembly .monitor-preview .slidebox') as Element
+    const pastorPreview = (): Element => document.querySelector('.monitor-pastor .monitor-preview .rprev') as Element
+    const pastorLive = (): Element => livePastor().querySelector('.rprev') as Element
+    for (const frame of [liveFrame(), previewFrame(), pastorPreview(), pastorLive()]) expect(frame).toHaveClass('verse-inline')
+
+    // « Un verset par ligne » enregistré sans renvoi du passage en direct : la salle garde l'ancien envoi.
+    fireEvent.click(screen.getByRole('button', { name: 'Paramètres' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Enregistrer les réglages simulés' }, { timeout: 5000 }))
+    expect(show).toHaveBeenCalledTimes(1)
+    expect(show).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'verse', verseLineBreak: false }))
+    expect(liveFrame()).toHaveClass('verse-inline')
+    expect(liveFrame()).not.toHaveClass('verse-lines')
+    expect(pastorLive()).toHaveClass('verse-inline')
+    // L'aperçu montre ce que le prochain envoi appliquera.
+    expect(previewFrame()).toHaveClass('verse-lines')
+    expect(pastorPreview()).toHaveClass('verse-lines')
+  }, 15_000)
+})
+
+describe('accessibilité du dock des sorties', () => {
+  it('parcourt les onglets Assemblée/Pasteur aux flèches, avec un seul onglet tabulable', async () => {
+    await start()
+    const assembly = screen.getByRole('tab', { name: /Assemblée/ })
+    const pastor = screen.getByRole('tab', { name: /Pasteur/ })
+    expect(assembly).toHaveAttribute('tabindex', '0')
+    expect(pastor).toHaveAttribute('tabindex', '-1')
+
+    fireEvent.keyDown(assembly, { key: 'ArrowRight' })
+    expect(pastor).toHaveAttribute('aria-selected', 'true')
+    expect(pastor).toHaveFocus()
+    expect(pastor).toHaveAttribute('tabindex', '0')
+    expect(assembly).toHaveAttribute('tabindex', '-1')
+    expect(document.getElementById('monitor-panel-pastor')).toBeVisible()
+
+    fireEvent.keyDown(pastor, { key: 'ArrowLeft' })
+    expect(assembly).toHaveAttribute('aria-selected', 'true')
+    expect(assembly).toHaveFocus()
+    expect(screen.getAllByRole('tab').filter((tab) => tab.getAttribute('tabindex') === '0')).toEqual([assembly])
+  })
+
+  it('nomme les couleurs du surlignage et signale celle qui est choisie', async () => {
+    await start()
+    fireEvent.click(screen.getByRole('button', { name: 'Préparer un passage' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Mettre en valeur' }))
+    const group = screen.getByRole('group', { name: 'Couleur du surlignage' })
+    const swatches = Array.from(group.querySelectorAll('button'))
+    expect(swatches.map((swatch) => swatch.getAttribute('aria-label'))).toEqual(['Or', 'Bleu', 'Turquoise', 'Corail', 'Vert', 'Blanc'])
+    for (const swatch of swatches) expect(swatch.getAttribute('aria-label')).not.toMatch(/#/)
+    expect(swatches.map((swatch) => swatch.getAttribute('aria-pressed'))).toEqual(['true', 'false', 'false', 'false', 'false', 'false'])
+
+    fireEvent.click(screen.getByRole('button', { name: 'Bleu' }))
+    expect(screen.getByRole('button', { name: 'Bleu' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'Or' })).toHaveAttribute('aria-pressed', 'false')
+  })
 })

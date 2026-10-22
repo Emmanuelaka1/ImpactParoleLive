@@ -11,6 +11,7 @@ import { useTimerStyle } from '@/lib/timerStyleBus'
 import { useChurchBrand } from '@/lib/churchBrandBus'
 import { ChurchBrandMark } from '@/components/ChurchBrandMark'
 import type { ChurchBrandScreen } from '@shared/churchBrand'
+import { verseLayoutClass, type VerseLayoutSource } from '@/lib/verseLayout'
 import type { Slide } from './stage'
 
 /**
@@ -59,10 +60,43 @@ function siblingsHeight(el: HTMLElement, box: HTMLElement | null): number {
   return total
 }
 
+/**
+ * Plus grand pas `0…steps` pour lequel `fits` est vrai (0 si aucun) : le résultat de l'ancienne
+ * boucle descendante, pour un ajustement monotone (une police plus petite ne prend pas plus de place).
+ * Part de `start`, la dernière taille trouvée : 2 essais quand elle ne change pas (redimensionnement),
+ * puis dichotomie au-dessus ou au-dessous (au plus 7 essais, contre 19 pour la boucle).
+ */
+export function largestFittingStep(fits: (step: number) => boolean, steps: number, start: number): number {
+  /** Plus grand pas qui tient dans [low, high], sinon low − 1. */
+  const search = (low: number, high: number): number => {
+    let best = low - 1
+    while (low <= high) {
+      const mid = (low + high) >> 1
+      if (fits(mid)) {
+        best = mid
+        low = mid + 1
+      } else {
+        high = mid - 1
+      }
+    }
+    return best
+  }
+  const from = Math.min(steps, Math.max(0, start))
+  if (fits(from)) {
+    if (from === steps || !fits(from + 1)) return from
+    return search(from + 2, steps)
+  }
+  if (from === 0) return 0
+  if (fits(from - 1)) return from - 1
+  return Math.max(0, search(0, from - 2))
+}
+
 /** Ajuste la taille du texte d'un moniteur à sa cellule (pas de 0,5 px entre `max` et `min`). */
 function useAutoFitFont<T extends HTMLElement>(active: boolean, watchKey: string, max = 16, min = 7): { ref: React.RefObject<T>; style: React.CSSProperties | undefined } {
   const ref = useRef<T>(null)
   const [fontSize, setFontSize] = useState(max)
+  // Dernier pas trouvé (0 = `min`), point de départ de l'ajustement suivant.
+  const lastStep = useRef(Math.round((max - min) * 2))
 
   useEffect(() => {
     if (!active) {
@@ -84,16 +118,16 @@ function useAutoFitFont<T extends HTMLElement>(active: boolean, watchKey: string
       if (!availableHeight || !availableWidth) return
 
       const previousFontSize = el.style.fontSize
-      let next = min
-      for (let size = max; size >= min; size -= 0.5) {
-        el.style.fontSize = `${size}px`
-        if (el.scrollHeight <= availableHeight + 1 && el.scrollWidth <= availableWidth + 1) {
-          next = size
-          break
-        }
+      // Chaque essai écrit la taille puis lit la mise en page (un layout forcé) : on en fait le moins possible.
+      const sizeAt = (step: number): number => min + step / 2
+      const fits = (step: number): boolean => {
+        el.style.fontSize = `${sizeAt(step)}px`
+        return el.scrollHeight <= availableHeight + 1 && el.scrollWidth <= availableWidth + 1
       }
+      const step = largestFittingStep(fits, Math.round((max - min) * 2), lastStep.current)
+      lastStep.current = step
       el.style.fontSize = previousFontSize
-      setFontSize(next)
+      setFontSize(sizeAt(step))
     }
     const schedule = (): void => {
       if (frame) cancelAnimationFrame(frame)
@@ -198,10 +232,16 @@ export function slideContent(slide: Slide | null): ReturnContent | null {
  * (surlignage des mots compris), décompteur de parole en bas — la mise en page de la fenêtre de retour.
  * L'horloge et le décompteur sont lus ici : leurs mises à jour ne re-rendent pas toute la régie.
  */
-export function ReturnPreview({ content, background, black = false, verseLineBreak = false, reference }: {
+export function ReturnPreview({ content, background, black = false, layout = null, verseLineBreak = false, reference }: {
   content: ReturnContent | null
   background?: ProjectionBackground
   black?: boolean
+  /**
+   * Contenu montré, pour la mise en page des versets : en direct, le payload reçu par l'écran pasteur
+   * (son réglage figé à l'envoi) ; en aperçu, un verset sans réglage, qui suit `verseLineBreak`.
+   */
+  layout?: VerseLayoutSource | null
+  /** Réglage courant « un verset par ligne », appliqué faute de réglage dans `layout`. */
   verseLineBreak?: boolean
   /** Verset affiché : sa référence en miniature dans l'en-tête, comme sur l'écran pasteur. */
   reference?: string
@@ -211,12 +251,12 @@ export function ReturnPreview({ content, background, black = false, verseLineBre
   const timerStyle = useTimerStyle()
   const timer = useSyncExternalStore(subscribeReturnTimer, getReturnTimer)
   const emph = emphasisSet(content?.emphasis)
-  const verseLayoutClass = content?.verses?.length ? (verseLineBreak ? ' verse-lines' : ' verse-inline') : ''
+  const layoutClass = content ? verseLayoutClass(layout, verseLineBreak) : ''
   const fitKey = content ? `${content.ref ?? ''}|${content.text}|${content.verses?.map((v) => `${v.n}:${v.text}`).join('|') ?? ''}` : ''
   const fit = useAutoFitFont<HTMLDivElement>(!!content, fitKey)
   if (black) return <div className="rprev black" style={{ background: '#000' }} />
   return (
-    <div className={`rprev${verseLayoutClass}`} style={{ '--emph': content?.emphasisColor ?? DEFAULT_EMPHASIS_COLOR } as React.CSSProperties}>
+    <div className={`rprev${layoutClass}`} style={{ '--emph': content?.emphasisColor ?? DEFAULT_EMPHASIS_COLOR } as React.CSSProperties}>
       <BackgroundLayer bg={background} className="rprev-bg" scrimClassName="rprev-scrim" />
       {/* En haut à droite : le décompteur s'il est actif, sinon l'horloge (comme la vraie fenêtre pasteur). */}
       <TimerOrClock timer={timer} prefix="rprev-" lang={lang} style={timerStyle} />

@@ -94,6 +94,25 @@ describe('moniteurs de la régie', () => {
     expect(container.querySelector('.mref')).toBeNull()
   })
 
+  it('met en page les versets de la miniature pasteur comme la fenêtre de retour', () => {
+    const content = { ref: 'Jean 3:16-17', text: 'A B', verses: [{ n: 16, text: 'Car Dieu' }, { n: 17, text: 'En effet' }] }
+    const rprev = (container: HTMLElement): Element => container.querySelector('.rprev') as Element
+    // En direct : le réglage figé dans le payload reçu l'emporte sur le réglage courant.
+    const live = render(<ReturnPreview content={content} layout={{ kind: 'verse', verseLineBreak: false }} verseLineBreak />)
+    expect(rprev(live.container)).toHaveClass('verse-inline')
+    expect(rprev(live.container)).not.toHaveClass('verse-lines')
+    live.unmount()
+    // En aperçu : un verset sans réglage suit le réglage courant.
+    const preview = render(<ReturnPreview content={content} layout={{ kind: 'verse' }} verseLineBreak />)
+    expect(rprev(preview.container)).toHaveClass('verse-lines')
+    preview.unmount()
+    // Un chant ou aucun contenu : aucune mise en page de versets.
+    const song = render(<ReturnPreview content={{ ref: 'Grâce infinie', text: 'Refrain' }} layout={{ kind: 'song' }} verseLineBreak />)
+    expect(rprev(song.container).className).toBe('rprev')
+    song.rerender(<ReturnPreview content={null} layout={{ kind: 'verse' }} verseLineBreak />)
+    expect(rprev(song.container).className).toBe('rprev')
+  })
+
   it('n’envoie aucun texte au pasteur pour un média', () => {
     expect(slideContent({ title: 'Vidéo · Fonds', text: 'Boucle', media: { src: 'media://v', type: 'video' } })).toBeNull()
     expect(slideContent({ title: 'Annonce', text: 'Bienvenue' })).toEqual({ ref: 'Annonce', text: 'Bienvenue', verses: undefined, emphasis: undefined, emphasisColor: undefined })
