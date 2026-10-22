@@ -195,8 +195,10 @@ export default function MediasScreen({ stage, live, playing, onPlayingChange, re
     })
   }, [items, category, query])
   const mediaCount = `${visibleItems.length} / ${items.length} ${t('media.count')}`
-  // Le compteur suit la frappe : il n'est annoncé qu'une fois la recherche stable.
-  const settledMediaCount = useSettled(mediaCount)
+  // Le compteur suit la frappe : il n'est annoncé qu'une fois la recherche stable. Le contenu
+  // entier de la région est retenu (conditions comprises) : à la fin d'un chargement, elle ne
+  // reçoit jamais le compte du montage (« 0 / 0 ») ni celui d'avant un rechargement.
+  const announcedMediaCount = useSettled(!loading && !loadError ? mediaCount : '')
   const requestPoster = useCallback(async (media: MediaItem, retry = false): Promise<void> => {
     if (posterPending.current || !media.src) return
     posterPending.current = true
@@ -321,7 +323,7 @@ export default function MediasScreen({ stage, live, playing, onPlayingChange, re
         {loadError && <div className="flashline danger" role="alert"><i aria-hidden="true" className="ti ti-alert-triangle" /> {t('media.loadError')} <button className="btn" onClick={() => void reload()}>{t('media.retry')}</button></div>}
         <LiveStatus className="hintline">{loading && t('media.loading')}</LiveStatus>
         {!loading && !loadError && <div className="hintline">{mediaCount}</div>}
-        <LiveStatus className="sr-only">{!loading && !loadError && settledMediaCount}</LiveStatus>
+        <LiveStatus className="sr-only">{announcedMediaCount}</LiveStatus>
         {!loading && !loadError && visibleItems.length === 0 ? (
           <div className="empty">
             {query.trim() || category !== 'Tous' ? <>{t('media.noResults')} <button className="btn" onClick={() => { setQuery(''); setCategory('Tous') }}>{t('media.resetFilters')}</button></> : t('media.emptyLibrary')}

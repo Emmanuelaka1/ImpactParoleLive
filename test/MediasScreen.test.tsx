@@ -28,6 +28,7 @@ import { getChurchBrand, publishChurchBrand } from '@/lib/churchBrandBus'
 import { LangContext } from '@/lib/i18n'
 import MediasScreen from '@/operator/screens/MediasScreen'
 import type { Stage, Slide } from '@/operator/stage'
+import { recordAnnouncements } from './liveRegion'
 
 const control = api.projection.control as ReturnType<typeof vi.fn>
 const mediaList = api.media.list as ReturnType<typeof vi.fn>
@@ -48,26 +49,34 @@ describe('MediasScreen — régions live', () => {
   it('affiche le compteur à chaque frappe mais ne l’annonce qu’une fois la recherche stable', async () => {
     const IMAGE: MediaItem = { id: 2, type: 'image', title: 'Aube', category: 'Fonds', color: '#000', src: 'media://m/2' }
     mediaList.mockResolvedValue([VIDEO, IMAGE])
-    render(<MediasScreen stage={fakeStage()} />)
-    await screen.findByText('2 / 2 médias')
-    // Le compteur visible n'est pas une région live : seule sa copie retenue l'est.
-    expect(screen.getByText('2 / 2 médias')).not.toHaveAttribute('role')
-    // Annoncé une fois stable après le chargement (copie hors écran du compteur).
-    const counter = await waitFor(() => {
-      const region = screen.getAllByRole('status').find((el) => el.textContent === '2 / 2 médias')
-      expect(region).toBeDefined()
-      return region as HTMLElement
-    })
-    expect(counter).toHaveClass('sr-only')
-
     vi.useFakeTimers()
     try {
+      // Par petits pas : les effets (dont le minuteur de useSettled) s'arment entre deux pas.
+      const wait = async (ms: number): Promise<void> => {
+        for (let elapsed = 0; elapsed < ms; elapsed += 50) await act(async () => { await vi.advanceTimersByTimeAsync(50) })
+      }
+      render(<MediasScreen stage={fakeStage()} />)
+      // Écoutées dès le montage : le compteur retenu pendant le chargement (« 0 / 0 ») ne doit jamais être lu.
+      const recorders = screen.getAllByRole('status').map((region) => ({ region, ...recordAnnouncements(region) }))
+      await wait(50)
+      // Le compteur visible n'est pas une région live : seule sa copie retenue l'est.
+      expect(screen.getByText('2 / 2 médias')).not.toHaveAttribute('role')
+      await wait(700)
+      // Annoncé une fois stable après le chargement (copie hors écran du compteur), sans étape périmée.
+      const counter = recorders.find(({ region }) => region.textContent === '2 / 2 médias')
+      expect(counter).toBeDefined()
+      expect(counter?.region).toHaveClass('sr-only')
+      expect(counter?.announcements).toEqual(['2 / 2 médias'])
+      expect(recorders.flatMap(({ announcements }) => announcements)).not.toContain('0 / 0 médias')
+
       fireEvent.change(screen.getByRole('searchbox', { name: 'Rechercher un titre ou un tag…' }), { target: { value: 'a' } })
       fireEvent.change(screen.getByRole('searchbox', { name: 'Rechercher un titre ou un tag…' }), { target: { value: 'au' } })
       expect(screen.getByText('1 / 2 médias')).toBeInTheDocument()
-      expect(counter).toHaveTextContent('2 / 2 médias')
-      act(() => { vi.advanceTimersByTime(600) })
-      expect(counter).toHaveTextContent('1 / 2 médias')
+      expect(counter?.region).toHaveTextContent('2 / 2 médias')
+      await wait(650)
+      expect(counter?.region).toHaveTextContent('1 / 2 médias')
+      expect(counter?.announcements).toEqual(['2 / 2 médias', '1 / 2 médias'])
+      recorders.forEach(({ stop }) => stop())
     } finally {
       vi.useRealTimers()
     }

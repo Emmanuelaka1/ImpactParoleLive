@@ -22,6 +22,7 @@ import { addToDeroule } from '@/lib/deroule'
 import ChantsScreen from '@/operator/screens/ChantsScreen'
 import { clearSongDraftSession } from '@/lib/songDraftSession'
 import type { Stage } from '@/operator/stage'
+import { recordAnnouncements } from './liveRegion'
 
 const first: SongDetail = {
   id: 1, title: 'À toi la gloire', author: 'Edmond Budry', language: 'fr', ccli: null,
@@ -101,6 +102,32 @@ describe('ChantsScreen — recherche et sélection', () => {
     expect(screen.getByText('How sweet the sound')).toBeInTheDocument()
     expect(screen.queryByText('Saint est le Seigneur')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: third.title })).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('n’annonce le nombre de chants qu’une fois stable, sans compte vide ni périmé', async () => {
+    // Par petits pas : les effets (dont le minuteur de useSettled) s'arment entre deux pas.
+    const wait = async (ms: number): Promise<void> => {
+      for (let elapsed = 0; elapsed < ms; elapsed += 50) await act(async () => { await vi.advanceTimersByTimeAsync(50) })
+    }
+    render(<ChantsScreen stage={stage()} />)
+    // Écoutées dès le montage : ni « 0 chant » (valeur du montage) ni l'ancien total ne doivent être lus.
+    const recorders = screen.getAllByRole('status').map((region) => ({ region, ...recordAnnouncements(region) }))
+    await wait(900)
+    const counter = recorders.find(({ region }) => region.getAttribute('role') === 'status' && region.textContent === '3 chants')
+    expect(counter).toBeDefined()
+    expect(counter?.region).toHaveClass('sr-only')
+    expect(counter?.announcements).toEqual(['3 chants'])
+
+    vi.mocked(api.songs.list).mockResolvedValue([second])
+    fireEvent.change(screen.getByRole('textbox', { name: 'Rechercher un chant' }), { target: { value: 'digne' } })
+    await wait(300)
+    // La liste a répondu : le nouveau compte s'affiche, mais n'est pas encore annoncé.
+    expect(screen.getByText('1 chant trouvé')).toBeInTheDocument()
+    expect(counter?.announcements).toEqual(['3 chants'])
+    await wait(700)
+    expect(counter?.region).toHaveTextContent('1 chant trouvé')
+    expect(counter?.announcements).toEqual(['3 chants', '1 chant trouvé'])
+    recorders.forEach(({ stop }) => stop())
   })
 
   it('propose de relancer une bibliothèque en erreur puis distingue une recherche vide', async () => {

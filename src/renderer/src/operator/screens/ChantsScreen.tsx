@@ -393,8 +393,10 @@ export default function ChantsScreen({ stage }: { stage: Stage }): JSX.Element {
     setRefocusRow(null)
   }, [refocusRow, busy])
   const songCount = t(query.trim() ? (songs.length > 1 ? 'songs.matches' : 'songs.match') : (songs.length > 1 ? 'songs.countMany' : 'songs.countOne'), { count: songs.length })
-  // Le compteur suit la frappe : il n'est annoncé qu'une fois la recherche stable.
-  const settledSongCount = useSettled(songCount)
+  // Le compteur suit la frappe : il n'est annoncé qu'une fois la recherche stable. Le contenu
+  // entier de la région est retenu (conditions comprises) : à la fin d'un chargement, elle ne
+  // reçoit jamais le compte du montage (« 0 chant ») ni celui de la recherche précédente.
+  const announcedSongCount = useSettled(!loading && !listError && songs.length > 0 ? songCount : '')
 
   return (
     <div className="grid2 songs-screen">
@@ -419,7 +421,7 @@ export default function ChantsScreen({ stage }: { stage: Stage }): JSX.Element {
               <button className="btn" disabled={busy || loadingSong} onClick={() => void importFile()}><i className="ti ti-file-import" /> {t('songs.importOL')}</button>
               <button className="btn primary" disabled={busy || loadingSong} onClick={() => void create()}><i className="ti ti-plus" /> {t('songs.newSong')}</button>
             </div>
-            <LiveStatus className="sr-only">{!loading && !listError && songs.length > 0 && settledSongCount}</LiveStatus>
+            <LiveStatus className="sr-only">{announcedSongCount}</LiveStatus>
             <div className="song-library-list" aria-busy={loading}>
               {loading ? <div className="empty" role="status">{t('songs.loading')}</div> : listError ? (
                 <div className="empty"><p role="alert">{listError}</p><button className="btn" onClick={() => void refresh()}>{t('core.retry')}</button></div>

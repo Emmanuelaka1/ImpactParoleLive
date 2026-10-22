@@ -3,6 +3,11 @@ import { useEffect, useState, type ReactNode } from 'react'
 /**
  * Valeur retenue une fois stable pendant `delayMs` : un compteur qui suit la frappe n'est
  * annoncé qu'à la fin de la saisie, et non à chaque touche.
+ *
+ * Pour une région live, retenir son contenu entier, conditions d'affichage comprises
+ * (`useSettled(pret ? compte : '')`) : garder la condition hors du délai ferait apparaître,
+ * quand elle redevient vraie, une valeur retenue périmée (celle du montage, ou d'avant un
+ * rechargement), annoncée avant la bonne.
  */
 export function useSettled<T>(value: T, delayMs = 600): T {
   const [settled, setSettled] = useState(value)
