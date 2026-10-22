@@ -41,3 +41,27 @@ export function defaultBackgroundPublicUrl(fileName: string): string {
 export function defaultBackgroundSource(fileName: string): string {
   return `${DEFAULT_BACKGROUND_SOURCE_PREFIX}${fileName}`
 }
+
+/** Fond intégré désigné par une source `bundled-background:<fichier>` ; undefined sinon. */
+export function defaultBackgroundFromSource(source: string | null | undefined): DefaultBackgroundAsset | undefined {
+  if (!source?.startsWith(DEFAULT_BACKGROUND_SOURCE_PREFIX)) return undefined
+  const fileName = source.slice(DEFAULT_BACKGROUND_SOURCE_PREFIX.length)
+  return DEFAULT_BACKGROUND_ASSETS.find((bg) => bg.fileName === fileName)
+}
+
+/**
+ * Vignettes des fonds intégrés (grille des médias) : WebP 400×225 précalculées par
+ * scripts/build-background-thumbs.mjs et versionnées dans `thumbs/`, à côté des fonds. La grille
+ * n'a plus à décoder vingt PNG de 1672×941 (29 Mo) pour des tuiles d'environ 170 px de large.
+ */
+export const DEFAULT_BACKGROUND_THUMB_DIR = 'thumbs'
+export const DEFAULT_BACKGROUND_THUMB_SIZE = { width: 400, height: 225 } as const
+
+/** Chemin de la vignette, relatif au dossier des fonds : `thumbs/<nom>.webp`. */
+export function defaultBackgroundThumbFileName(fileName: string): string {
+  return `${DEFAULT_BACKGROUND_THUMB_DIR}/${fileName.replace(/\.[^.]+$/, '')}.webp`
+}
+
+export function defaultBackgroundThumbPublicUrl(fileName: string): string {
+  return defaultBackgroundPublicUrl(defaultBackgroundThumbFileName(fileName))
+}

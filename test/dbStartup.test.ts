@@ -119,6 +119,33 @@ describe('database startup', () => {
     expect(searchVerses('amour')).toHaveLength(24)
   })
 
+  it('keeps a single index on bible_verses, drops the former duplicate, and still reads references through it', () => {
+    const first = reopen()
+    // Profil antérieur : idx_bible_verses_ref doublait l'index unique (mêmes colonnes, même ordre).
+    first.exec('CREATE INDEX idx_bible_verses_ref ON bible_verses(version_id, book_id, chapter, verse)')
+    const db = reopen()
+    expect(db.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'bible_verses' ORDER BY name").all())
+      .toEqual([{ name: 'sqlite_autoindex_bible_verses_1' }])
+    const plan = (sql: string, ...params: number[]): string =>
+      (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...params) as { detail: string }[]).map((row) => row.detail).join(' | ')
+    // isBibleVersionLoaded et verseRowidBounds : index unique couvrant, sans lecture de la table.
+    expect(plan('SELECT 1 FROM bible_verses WHERE version_id = ? LIMIT 1 OFFSET 999', 1))
+      .toMatch(/COVERING INDEX sqlite_autoindex_bible_verses_1/)
+    expect(plan('SELECT MIN(id) AS minId, MAX(id) AS maxId FROM bible_verses WHERE version_id = ?', 1))
+      .toMatch(/COVERING INDEX sqlite_autoindex_bible_verses_1/)
+    // listChapterVerses lit aussi le texte : même index, sans être couvrant.
+    expect(plan(`SELECT v.chapter, v.verse, v.text, b.name AS book, ver.code AS code
+       FROM bible_verses v JOIN bible_books b ON b.id = v.book_id
+       JOIN bible_versions ver ON ver.id = v.version_id
+       WHERE v.version_id = ? AND v.book_id = ? AND v.chapter = ?
+       ORDER BY v.verse`, 1, 1, 1)).toMatch(/SEARCH v USING (COVERING )?INDEX sqlite_autoindex_bible_verses_1 \(version_id=\? AND book_id=\? AND chapter=\?\)/)
+    expect(db.prepare('PRAGMA integrity_check').get()).toEqual({ integrity_check: 'ok' })
+    expectHealthyIndex(db)
+    expect(searchReference('Jean 3:16')).toHaveLength(1)
+    // Rien à supprimer au lancement suivant.
+    expect(reopen().prepare('SELECT total_changes() AS count').get()).toEqual({ count: 0 })
+  })
+
   it('still updates changed catalog metadata, moved bundled paths and damaged default tags', () => {
     const first = reopen()
     const background = DEFAULT_BACKGROUND_ASSETS[0]
@@ -419,7 +446,7 @@ describe('database startup', () => {
     expect(() => importBible('LSG', [
       { osis: 'GEN', chapter: 1, verse: 1, text: 'motutilisateurannule' },
       { osis: 'GEN', chapter: 1, verse: 2, text: null as unknown as string }
-    ])).toThrow()
+    ])).toThrow('Verset 2 : texte manquant.')
     expect(db.prepare('SELECT * FROM bible_verses ORDER BY id').all()).toEqual(before)
     expect(matching(db, 'motutilisateurannule')).toBe(0)
     expect(matching(db, 'amour')).toBe(1000)

@@ -4,6 +4,7 @@ import { dirname, join, resolve } from 'path'
 import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmSync } from 'fs'
 import { parseVerseSpec } from './refs'
 import {
+  bibleFtsNeedsMigration,
   pendingBundledBibles,
   replaceBibleVersion,
   requestedBundledBibleCodes,
@@ -51,7 +52,9 @@ import {
   DEFAULT_BACKGROUND_DEV_RESOURCE_DIR,
   DEFAULT_BACKGROUND_LICENSE,
   DEFAULT_BACKGROUND_PACKAGED_RESOURCE_DIR,
-  defaultBackgroundSource
+  defaultBackgroundFromSource,
+  defaultBackgroundSource,
+  defaultBackgroundThumbFileName
 } from '../shared/defaultBackgrounds'
 
 export type { ImportVerse }
@@ -150,14 +153,22 @@ export function initDb(): DatabaseSync {
 /**
  * Bibles embarquées encore à importer (premier lancement : toutes ; ensuite, seulement une
  * version manquante ou interrompue). Le catalogue est déjà synchronisé par initDb.
+ * Un profil créé avec l'ancien index plein texte le fait aussi migrer par le worker, en tâche
+ * de fond : jamais dans initDb, qui tiendrait le verrou d'écriture plusieurs secondes.
  */
 export function bundledBibleImportPlan(): BibleImportPlan {
   const biblesDir = resourcePath('bibles')
-  return { dbFile, biblesDir, codes: pendingBundledBibles(db, biblesDir, requestedBundledBibleCodes()) }
+  const codes = pendingBundledBibles(db, biblesDir, requestedBundledBibleCodes())
+  return bibleFtsNeedsMigration(db) ? { dbFile, biblesDir, codes, migrateFts: true } : { dbFile, biblesDir, codes }
 }
 
 /** Migrations légères et idempotentes pour les bases créées avant une évolution de schéma. */
 function migrate(): void {
+  // Doublon de l'index unique de bible_verses (mêmes colonnes) : il doublait le coût de l'import.
+  db.exec('DROP INDEX IF EXISTS idx_bible_verses_ref')
+  // Plafond des identifiants de médias (voir insertMediaFile), initialisé au plus grand id actuel.
+  db.exec('CREATE TABLE IF NOT EXISTS id_high_water (name TEXT PRIMARY KEY, value INTEGER NOT NULL)')
+  db.exec("INSERT OR IGNORE INTO id_high_water (name, value) SELECT 'media_files', COALESCE(MAX(id), 0) FROM media_files")
   const cols = db.prepare('PRAGMA table_info(service_items)').all() as unknown as { name: string }[]
   if (!cols.some((c) => c.name === 'payload')) db.exec('ALTER TABLE service_items ADD COLUMN payload TEXT')
   // Thème actif (persistance par nom — §15)
@@ -278,6 +289,25 @@ function ensureBibleVersionCatalog(): void {
   })
 }
 
+/**
+ * Insère un média sous un identifiant jamais attribué : au-delà du plus grand id existant ET du
+ * plafond id_high_water. Sans AUTOINCREMENT, SQLite redonnerait l'id du dernier média supprimé, et
+ * les références restées sur l'ancien (media://m/<id> du déroulé, de ses modèles, de l'historique
+ * des visuels) afficheraient le nouveau sans avertissement. À appeler dans une transaction (txn).
+ */
+function insertMediaFile(type: 'image' | 'video', title: string, filePath: string): number {
+  const { id } = db.prepare(
+    `SELECT MAX(COALESCE((SELECT value FROM id_high_water WHERE name = 'media_files'), 0),
+                COALESCE((SELECT MAX(id) FROM media_files), 0)) + 1 AS id`
+  ).get() as { id: number }
+  db.prepare('INSERT INTO media_files (id, type, title, file_path) VALUES (?, ?, ?, ?)').run(id, type, title, filePath)
+  db.prepare(
+    `INSERT INTO id_high_water (name, value) VALUES ('media_files', ?)
+       ON CONFLICT(name) DO UPDATE SET value = MAX(value, excluded.value)`
+  ).run(id)
+  return id
+}
+
 function defaultBackgroundDiskPath(fileName: string): string {
   const dir = app.isPackaged ? DEFAULT_BACKGROUND_PACKAGED_RESOURCE_DIR : DEFAULT_BACKGROUND_DEV_RESOURCE_DIR
   return resourcePath(`${dir}/${fileName}`)
@@ -293,7 +323,6 @@ function seedDefaultBackgrounds(): void {
   )
   const findByPath = db.prepare('SELECT id AS mediaId FROM media_files WHERE file_path = ? LIMIT 1')
   const findAsset = db.prepare('SELECT id AS assetId FROM image_assets WHERE media_file_id = ? LIMIT 1')
-  const insertMediaRow = db.prepare('INSERT INTO media_files (type, title, file_path) VALUES (?, ?, ?)')
   const updateMediaRow = db.prepare(
     `UPDATE media_files
         SET type = 'image',
@@ -356,7 +385,7 @@ function seedDefaultBackgrounds(): void {
           const asset = findAsset.get(mediaId) as { assetId: number } | undefined
           assetId = asset?.assetId ?? ensureAssetRow(mediaId, 'image')
         } else {
-          mediaId = Number(insertMediaRow.run('image', bg.title, filePath).lastInsertRowid)
+          mediaId = insertMediaFile('image', bg.title, filePath)
           assetId = Number(insertAssetRow.run(mediaId, bg.title, description, DEFAULT_BACKGROUND_LICENSE, source).lastInsertRowid)
         }
       }
@@ -809,6 +838,21 @@ interface MediaRow {
   category: string | null
   rights: string | null
   tags: string | null
+  source: string | null
+}
+
+/** Vignette précalculée d'un fond intégré (source `bundled-background:`) présente sur le disque. */
+function bundledThumbPath(source: string | null): string | null {
+  const background = defaultBackgroundFromSource(source)
+  if (!background) return null
+  const path = defaultBackgroundDiskPath(defaultBackgroundThumbFileName(background.fileName))
+  return existsSync(path) ? path : null
+}
+
+/** Vignette d'un média pour la grille (media://thumb/<id>) : seulement les fonds intégrés. */
+export function getMediaThumbPath(id: number): string | null {
+  const row = db.prepare('SELECT source FROM image_assets WHERE media_file_id = ? LIMIT 1').get(id) as { source: string | null } | undefined
+  return bundledThumbPath(row?.source ?? null)
 }
 
 export function listMedia(category?: string): MediaItem[] {
@@ -816,7 +860,7 @@ export function listMedia(category?: string): MediaItem[] {
   const rows = db
     .prepare(
       `SELECT mf.id, mf.type, COALESCE(ia.title, mf.title) AS title, mf.file_path AS filePath, ia.category,
-              ia.license_status AS rights,
+              ia.license_status AS rights, ia.source,
               (SELECT GROUP_CONCAT(t.tag, ',') FROM image_tags t WHERE t.image_asset_id = ia.id) AS tags
        FROM media_files mf LEFT JOIN image_assets ia ON ia.media_file_id = mf.id ${where}
        ORDER BY mf.created_at DESC`
@@ -825,16 +869,19 @@ export function listMedia(category?: string): MediaItem[] {
   return rows.map((r) => {
     const record = r.type === 'video' ? posterStore.get(r.id) : null
     const poster = record ? inspectPoster(record, join(app.getPath('userData'), 'video-posters')) : {}
+    // Un fichier importé peut avoir été déplacé ou supprimé hors de l'application.
+    // Dans ce cas, le renderer affiche sa couleur/icône de repli sans déclencher
+    // une requête media:// vouée à échouer.
+    const src = isLocalMediaPath(r.filePath) && existsSync(r.filePath) ? `media://m/${r.id}` : undefined
     return ({
     id: r.id,
     type: r.type,
     title: r.title ?? 'Sans titre',
     category: r.category ?? (r.type === 'video' ? 'Vidéos' : '—'),
     color: MEDIA_COLORS[r.type] ?? '#1c2e4a',
-    // Un fichier importé peut avoir été déplacé ou supprimé hors de l'application.
-    // Dans ce cas, le renderer affiche sa couleur/icône de repli sans déclencher
-    // une requête media:// vouée à échouer.
-    src: isLocalMediaPath(r.filePath) && existsSync(r.filePath) ? `media://m/${r.id}` : undefined,
+    src,
+    // Grille : vignette réduite d'un fond intégré ; src reste l'image pleine taille (aperçu, sorties).
+    thumb: src && r.type === 'image' && bundledThumbPath(r.source) ? `media://thumb/${r.id}` : undefined,
     poster: poster.path ? `media://poster/${r.id}?v=${record?.sourceKey?.slice(0, 16)}` : undefined,
     posterStatus: poster.status,
     tags: r.tags ? r.tags.split(',').filter(Boolean) : [],
@@ -891,8 +938,8 @@ export function removeMedia(id: number): boolean {
               updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
         WHERE id = 1`
     ).run(id, id, id, id)
-    // Logo de l'église et thème du mois : sans AUTOINCREMENT, SQLite réattribue cet id au prochain
-    // média importé, qui deviendrait le logo (ou le thème) sans qu'on l'ait choisi.
+    // Logo de l'église et thème du mois : l'id n'est plus réattribué (insertMediaFile), mais une
+    // référence vers un média supprimé n'a plus lieu d'être.
     const brandRow = db.prepare('SELECT church_brand AS json FROM app_settings WHERE id = 1').get() as { json: string | null } | undefined
     const brand = parseStoredStyle(brandRow?.json, normalizeChurchBrand)
     if (brand.logoMediaId === id || brand.monthTheme.mediaId === id) {
@@ -1599,8 +1646,7 @@ export function insertMedia(files: { path: string; title: string }[]): MediaItem
   return txn(() =>
     files.map((f) => {
       const type: 'image' | 'video' = VIDEO_EXT.test(f.path) ? 'video' : 'image'
-      const mf = db.prepare('INSERT INTO media_files (type, title, file_path) VALUES (?, ?, ?)').run(type, f.title, f.path)
-      const id = Number(mf.lastInsertRowid)
+      const id = insertMediaFile(type, f.title, f.path)
       // Les catégories vivent dans image_assets (images uniquement).
       if (type === 'image') {
         db.prepare("INSERT INTO image_assets (media_file_id, title, category, asset_origin) VALUES (?, ?, 'Fonds', 'imported')").run(id, f.title)

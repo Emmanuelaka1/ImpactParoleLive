@@ -26,6 +26,24 @@ interface Props {
   registerPilotVideo?: (el: HTMLVideoElement | null) => void
 }
 
+/**
+ * Image de la grille : la vignette réduite quand le média en a une (fonds intégrés, 400×225),
+ * sinon l'image entière. Une vignette illisible retombe sur l'image entière.
+ */
+function ImageThumb({ m }: { m: MediaItem }): JSX.Element {
+  const [thumbFailed, setThumbFailed] = useState(false)
+  const useThumb = !!m.thumb && !thumbFailed
+  return (
+    <img
+      src={useThumb ? m.thumb : m.src}
+      alt={m.title}
+      loading="lazy"
+      decoding="async"
+      onError={useThumb ? () => setThumbFailed(true) : undefined}
+    />
+  )
+}
+
 /** La grille ne monte aucun lecteur vidéo : poster persistant ou icône de repli. */
 function Thumb({ m, onPosterError }: { m: MediaItem; onPosterError: () => void }): JSX.Element {
   if (m.type === 'video') {
@@ -36,7 +54,7 @@ function Thumb({ m, onPosterError }: { m: MediaItem; onPosterError: () => void }
       </>
     )
   }
-  if (m.src) return <img src={m.src} alt={m.title} loading="lazy" decoding="async" />
+  if (m.src) return <ImageThumb key={`${m.thumb ?? ''}|${m.src ?? ''}`} m={m} />
   return <i className={`ti ${ICON[m.type]}`} />
 }
 

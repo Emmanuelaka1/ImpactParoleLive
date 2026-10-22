@@ -55,7 +55,8 @@ import { MONTH_THEME_DEMO_SRC } from './demoMonthTheme'
 import {
   DEFAULT_BACKGROUND_ASSETS,
   DEFAULT_BACKGROUND_LICENSE,
-  defaultBackgroundPublicUrl
+  defaultBackgroundPublicUrl,
+  defaultBackgroundThumbPublicUrl
 } from '@shared/defaultBackgrounds'
 import { buildMockVisual } from './visuals'
 import { createMockDerouleRepository } from './derouleMock'
@@ -147,6 +148,8 @@ const MEDIA: MediaItem[] = (
       category: 'Fonds',
       color: '#14324a',
       src: defaultBackgroundPublicUrl(bg.fileName),
+      // Comme l'application : la grille affiche la vignette WebP, l'aperçu le PNG entier.
+      thumb: defaultBackgroundThumbPublicUrl(bg.fileName),
       usageRights: DEFAULT_BACKGROUND_LICENSE,
       tags: bg.tags
     })),

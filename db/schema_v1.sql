@@ -96,31 +96,35 @@ CREATE TABLE bible_verses (
   normalized_text TEXT    NOT NULL,            -- minuscule, sans accents/ponctuation (§20.1)
   UNIQUE (version_id, book_id, chapter, verse)
 );
-CREATE INDEX idx_bible_verses_ref ON bible_verses(version_id, book_id, chapter, verse);
+-- L'index unique ci-dessus (sqlite_autoindex_bible_verses_1) sert toutes les lectures par
+-- référence : pas d'index supplémentaire sur les mêmes colonnes (il doublait le coût de l'import).
 
--- 5b. Index plein texte FTS5 (contenu externe, §19.4)
+-- 5b. Index plein texte FTS5 (contenu externe, §19.4). Seule normalized_text est indexée : les
+-- requêtes sont normalisées de la même façon (minuscules ASCII), la colonne text n'ajoutait aucun
+-- résultat. Tokenizer « remove_diacritics 2 » : recherche insensible aux accents.
+-- Mêmes définitions que ftsTableSql / BIBLE_FTS_TRIGGERS_SQL (src/main/bibleImport.ts),
+-- qui migrent les profils créés avec l'ancien index à deux colonnes.
 CREATE VIRTUAL TABLE bible_verses_fts USING fts5(
-  text,
   normalized_text,
   content      = 'bible_verses',
   content_rowid= 'id',
-  tokenize     = "unicode61 remove_diacritics 2"   -- recherche insensible aux accents
+  tokenize     = "unicode61 remove_diacritics 2"
 );
 
 -- 5c. Triggers de synchronisation FTS
 CREATE TRIGGER bible_verses_ai AFTER INSERT ON bible_verses BEGIN
-  INSERT INTO bible_verses_fts(rowid, text, normalized_text)
-  VALUES (new.id, new.text, new.normalized_text);
+  INSERT INTO bible_verses_fts(rowid, normalized_text)
+  VALUES (new.id, new.normalized_text);
 END;
 CREATE TRIGGER bible_verses_ad AFTER DELETE ON bible_verses BEGIN
-  INSERT INTO bible_verses_fts(bible_verses_fts, rowid, text, normalized_text)
-  VALUES ('delete', old.id, old.text, old.normalized_text);
+  INSERT INTO bible_verses_fts(bible_verses_fts, rowid, normalized_text)
+  VALUES ('delete', old.id, old.normalized_text);
 END;
 CREATE TRIGGER bible_verses_au AFTER UPDATE ON bible_verses BEGIN
-  INSERT INTO bible_verses_fts(bible_verses_fts, rowid, text, normalized_text)
-  VALUES ('delete', old.id, old.text, old.normalized_text);
-  INSERT INTO bible_verses_fts(rowid, text, normalized_text)
-  VALUES (new.id, new.text, new.normalized_text);
+  INSERT INTO bible_verses_fts(bible_verses_fts, rowid, normalized_text)
+  VALUES ('delete', old.id, old.normalized_text);
+  INSERT INTO bible_verses_fts(rowid, normalized_text)
+  VALUES (new.id, new.normalized_text);
 END;
 
 -- ---------------------------------------------------------------------
@@ -155,6 +159,13 @@ CREATE TABLE media_files (
   created_at     TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 CREATE INDEX idx_media_type ON media_files(type);
+-- Plafond des identifiants déjà attribués (« media_files » : plus grand id jamais donné à un média).
+-- media_files.id n'a pas AUTOINCREMENT : sans ce plafond, SQLite réattribuerait l'id du dernier
+-- média supprimé, et un élément du déroulé (media://m/<id>) projetterait une autre image.
+CREATE TABLE id_high_water (
+  name  TEXT    PRIMARY KEY,
+  value INTEGER NOT NULL
+);
 
 -- ---------------------------------------------------------------------
 -- 8. Logos (§19.8)

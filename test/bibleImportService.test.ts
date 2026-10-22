@@ -42,6 +42,65 @@ describe('import des Bibles en tâche de fond (processus principal)', () => {
     return expect(controller.stop()).resolves.toBeUndefined()
   })
 
+  it('starts the worker for an old full-text index even with no version to import, without showing an import', () => {
+    const controller = createBibleImportController({ ...plan, codes: [], migrateFts: true }, createWorker)
+    expect(controller.status()).toEqual({ state: 'done', done: 0, total: 0, current: null, revision: 0 })
+    controller.start()
+    controller.start()
+    expect(createWorker).toHaveBeenCalledTimes(1)
+    expect(received).toMatchObject({ codes: [], migrateFts: true })
+    worker.emit('message', { type: 'done' })
+    worker.emit('exit', 0)
+    // Une tâche de fond invisible : ni erreur ni progression signalées à l'interface.
+    expect(controller.status()).toMatchObject({ state: 'done', done: 0, total: 0 })
+    expect(console.error).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['a worker error', (target: FakeWorker) => target.emit('error', new Error('base verrouillée'))],
+    ['an unexpected worker exit', (target: FakeWorker) => target.emit('exit', 1)]
+  ])('logs a full-text index migration cut short by %s, without showing an error', (_label, fail) => {
+    const controller = createBibleImportController({ ...plan, codes: [], migrateFts: true }, createWorker)
+    controller.start()
+    fail(worker)
+    // Une sortie qui suit l'erreur ne produit pas de seconde trace.
+    worker.emit('exit', 1)
+    expect(console.error).toHaveBeenCalledTimes(1)
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining('migration'), expect.any(Error))
+    expect(controller.status()).toEqual({ state: 'done', done: 0, total: 0, current: null, revision: 0 })
+  })
+
+  it('logs a full-text index migration whose worker cannot be created', () => {
+    const controller = createBibleImportController({ ...plan, codes: [], migrateFts: true }, () => {
+      throw new Error('fichier du worker absent')
+    })
+    controller.start()
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining('migration'), expect.any(Error))
+    expect(controller.status()).toMatchObject({ state: 'done', revision: 0 })
+  })
+
+  it('only warns when a requested stop cuts a full-text index migration short', async () => {
+    vi.useFakeTimers()
+    const controller = createBibleImportController({ ...plan, codes: [], migrateFts: true }, createWorker, { stopTimeoutMs: 1000 })
+    controller.start()
+    const stopping = controller.stop()
+    await vi.advanceTimersByTimeAsync(1000)
+    await stopping
+    expect(worker.terminate).toHaveBeenCalledTimes(1)
+    expect(console.error).not.toHaveBeenCalled()
+    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('migration'), expect.any(Error))
+    expect(controller.status().state).toBe('done')
+  })
+
+  it('logs nothing when the application quits during a full-text index migration', () => {
+    const controller = createBibleImportController({ ...plan, codes: [], migrateFts: true }, createWorker)
+    controller.start()
+    controller.terminate()
+    expect(worker.terminate).toHaveBeenCalledTimes(1)
+    expect(console.error).not.toHaveBeenCalled()
+    expect(console.warn).not.toHaveBeenCalled()
+  })
+
   it('reports the progress of each version, then the end, to every subscriber', () => {
     const controller = createBibleImportController(plan, createWorker)
     expect(controller.status()).toMatchObject({ state: 'running', done: 0, total: 2, current: null })
