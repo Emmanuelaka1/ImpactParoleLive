@@ -26,6 +26,7 @@ import { VerseReference } from '@/components/VerseReference'
 import { BrandImagePicker, brandImageCandidates } from './BrandImagePicker'
 import { RadioChoices } from './RadioChoices'
 import { useLiveStyle } from './useLiveStyle'
+import { LiveStyleStatus } from './LiveStyleStatus'
 import './referenceStyleSettings.css'
 import './churchBrandSettings.css'
 
@@ -120,7 +121,7 @@ export function ChurchBrandSettings({ initial, media }: { initial?: ChurchBrand;
 
   return (
     <section className="card settings-section refstyle brandset" aria-labelledby="settings-brand-title">
-      <div className="sectitle" id="settings-brand-title"><i className="ti ti-building-church" aria-hidden="true" /> {t('brand.title')}</div>
+      <h2 className="sectitle" id="settings-brand-title"><i className="ti ti-building-church" aria-hidden="true" /> {t('brand.title')}</h2>
       <p className="refstyle-intro">{t('brand.hint')}</p>
 
       <div className="refstyle-body">
@@ -274,9 +275,7 @@ export function ChurchBrandSettings({ initial, media }: { initial?: ChurchBrand;
             <button type="button" className="btn" onClick={() => changeTheme({ ...DEFAULT_MONTH_THEME }, true)}>
               <i className="ti ti-calendar-x" aria-hidden="true" /> {t('brand.theme.reset')}
             </button>
-            <p className="refstyle-status" aria-live="polite">
-              {status === 'saving' ? t('refstyle.saving') : status === 'saved' ? <><i className="ti ti-check" aria-hidden="true" /> {t('refstyle.saved')}</> : null}
-            </p>
+            <LiveStyleStatus status={status} savingLabel={t('refstyle.saving')} savedLabel={t('refstyle.saved')} />
           </div>
           {error && <div className="flashline danger" role="alert">{error}</div>}
         </div>

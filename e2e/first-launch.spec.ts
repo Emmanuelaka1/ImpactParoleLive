@@ -46,7 +46,7 @@ test('premier lancement : la console s’ouvre pendant l’import des Bibles, pu
     await expect(banner.getByRole('progressbar')).toBeVisible()
 
     // ASV est importée en dernier : la recherche saisie maintenant ne trouve rien encore…
-    await operator.locator('.content-bible .bible-head').getByRole('button', { name: 'ASV', exact: true }).click()
+    await operator.locator('.content-bible .bible-head').getByRole('radio', { name: 'ASV', exact: true }).click()
     const search = operator.getByRole('combobox', { name: /Jean 3:16/ })
     await expect(search).toBeEnabled()
     await search.fill('John 3:16')

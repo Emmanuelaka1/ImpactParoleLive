@@ -252,7 +252,7 @@ export default function ParametresScreen({ activeTheme, onSaved, onThemeChange, 
       {error && <div className="flashline danger" role="alert">{error}</div>}
       <div className="settings-sections">
       <section className="card settings-section" aria-labelledby="settings-language-title">
-      <div className="sectitle" id="settings-language-title"><i className="ti ti-language" aria-hidden="true" /> {t('set.langBible')}</div>
+      <h2 className="sectitle" id="settings-language-title"><i className="ti ti-language" aria-hidden="true" /> {t('set.langBible')}</h2>
       <div className="frow"><div className="lb">{t('set.appLang')}</div>
         <select className="fselect" aria-label={t('set.appLang')} value={toLang(s.appLanguage)} onChange={(e) => set({ appLanguage: e.target.value })}>
           <option value="fr">{t('common.french')}</option><option value="en">{t('common.english')}</option>
@@ -301,12 +301,12 @@ export default function ParametresScreen({ activeTheme, onSaved, onThemeChange, 
 
       </section>
       <section className="card settings-section settings-themes" aria-labelledby="settings-themes-title" aria-describedby="settings-themes-hint">
-      <div className="sectitle" id="settings-themes-title"><i className="ti ti-palette" aria-hidden="true" /> {t('themes.title')}</div>
+      <h2 className="sectitle" id="settings-themes-title"><i className="ti ti-palette" aria-hidden="true" /> {t('themes.title')}</h2>
       <p className="settings-section-hint" id="settings-themes-hint">{t('themes.hint')}</p>
       <ThemeSection settings={s} activeTheme={appliedTheme} backgrounds={backgrounds} onApply={changeTheme} onThemesSaved={themesSaved} />
       </section>
       <section className="card settings-section" aria-labelledby="settings-display-title">
-      <div className="sectitle" id="settings-display-title"><i className="ti ti-layout" aria-hidden="true" /> {t('set.display')}</div>
+      <h2 className="sectitle" id="settings-display-title"><i className="ti ti-layout" aria-hidden="true" /> {t('set.display')}</h2>
       <div className="frow"><div className="lb">{t('set.verseLineBreak')}<small>{t('set.verseLineBreakHint')}</small></div>
         <button
           type="button"
@@ -324,14 +324,14 @@ export default function ParametresScreen({ activeTheme, onSaved, onThemeChange, 
       <ReferenceStyleSettings initial={s.referenceStyle} />
       <TimerStyleSettings initial={s.timerStyle} />
       <section className="card settings-section" aria-labelledby="settings-backgrounds-title">
-      <div className="sectitle" id="settings-backgrounds-title"><i className="ti ti-photo" aria-hidden="true" /> {t('set.defaultBackgrounds')}</div>
+      <h2 className="sectitle" id="settings-backgrounds-title"><i className="ti ti-photo" aria-hidden="true" /> {t('set.defaultBackgrounds')}</h2>
       {BACKGROUND_ROWS.map((row) => (
         <DefaultBackgroundRow key={row.target} t={t} target={row.target} labelKey={row.labelKey} settings={s} backgrounds={backgrounds} onChange={set} />
       ))}
 
       </section>
       <section className="card settings-section" aria-labelledby="settings-screens-title">
-      <div className="sectitle" id="settings-screens-title"><i className="ti ti-devices" aria-hidden="true" /> {t('set.screens')}</div>
+      <h2 className="sectitle" id="settings-screens-title"><i className="ti ti-devices" aria-hidden="true" /> {t('set.screens')}</h2>
       <div className="frow"><div className="lb">{t('set.projectionScreen')}</div>
         <select className="fselect" aria-label={t('set.projectionScreen')} value={projectionScreenValue} onChange={(e) => chooseProjection(e.target.value)}>
           {screens.map((m) => <option key={m.id} value={m.id.toString()}>{m.label} ({m.width}×{m.height})</option>)}
@@ -346,7 +346,7 @@ export default function ParametresScreen({ activeTheme, onSaved, onThemeChange, 
 
       </section>
       <section className="card settings-section" aria-labelledby="settings-data-title">
-      <div className="sectitle" id="settings-data-title"><i className="ti ti-folder" aria-hidden="true" /> {t('set.dataFolders')}</div>
+      <h2 className="sectitle" id="settings-data-title"><i className="ti ti-folder" aria-hidden="true" /> {t('set.dataFolders')}</h2>
       <div className="frow"><div className="lb">{t('set.mediaFolder')}</div><div className="sel" style={{ maxWidth: 340 }}>{s.mediaFolder} <i className="ti ti-folder" aria-hidden="true" /></div></div>
       <div className="frow"><div className="lb">{t('set.backup')}</div>
         <span style={{ display: 'flex', gap: 8 }}>

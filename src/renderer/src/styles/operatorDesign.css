@@ -246,3 +246,11 @@
     grid-template-rows: minmax(0, 1fr) clamp(160px, 22vh, 200px);
   }
 }
+/* Paramètres · titres : sections en h2 (.sectitle), puis h3 dans Thèmes et h4 pour le choix du fond.
+   Ces règles redonnent le rendu des anciens h4 et h5 de themes.css et neutralisent la taille et la
+   graisse par défaut des titres ; le h3 de l'éditeur de thème (.theme-editor-head) n'est pas visé. */
+.op .theme-create-intro h3,
+.op .theme-gallery-head h3 { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--txt); font-size: 13.5px; font-weight: 650; }
+.op .theme-create-intro h3 > i { color: var(--accent); font-size: 17px; }
+.op .theme-gallery-head h3 .badge { font-size: var(--fs-2xs); padding: 2px 7px; }
+.op .theme-bg-picker-head h4 { display: block; margin: 0; color: var(--txt); font-size: var(--fs-sm); font-weight: 650; }

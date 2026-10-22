@@ -14,6 +14,7 @@ vi.mock('@/lib/api', () => ({
 
 import { choiceFromKey, REFERENCE_STYLE_COMMIT_DELAY, ReferenceStyleSettings } from '@/operator/settings/ReferenceStyleSettings'
 import { getReferenceStyle, publishReferenceStyle } from '@/lib/referenceStyleBus'
+import { recordAnnouncements, spokenText } from './liveRegion'
 
 const encadre: ReferenceStyle = { preset: 'encadre', position: 'top-right', size: 'small', version: 'text', transform: 'none', colors: 'theme' }
 const gallery = (): HTMLElement => screen.getByRole('radiogroup', { name: 'Style de la référence' })
@@ -207,5 +208,27 @@ describe('choix au clavier', () => {
     expect(choiceFromKey('End', options, 'a')).toBe('c')
     expect(choiceFromKey('Enter', options, 'a')).toBeNull()
     expect(choiceFromKey('ArrowRight', [], 'a')).toBeNull()
+  })
+})
+
+describe('Paramètres › Référence biblique — annonces', () => {
+  it('n’annonce que le résultat : « en cours » reste visible mais hors de la région live', async () => {
+    render(<ReferenceStyleSettings />)
+    const region = document.querySelector('.refstyle-status') as HTMLElement
+    expect(region).toHaveAttribute('aria-live', 'polite')
+    const { announcements, stop } = recordAnnouncements(region)
+    // Deux crans espacés de plus que l'anti-rebond : une seule annonce par cran.
+    for (const value of [1, 2]) {
+      const step = (): void => { fireEvent.change(screen.getByRole('slider', { name: 'Opacité du fond' }), { target: { value: String(value) } }) }
+      step()
+      await act(async () => { await Promise.resolve() })
+      expect(screen.getByText('Application aux écrans…').closest('[aria-hidden="true"]')).not.toBeNull()
+      expect(spokenText(region)).toBe('')
+      await flush()
+      await act(async () => { await Promise.resolve() })
+      expect(spokenText(region)).toBe('Appliqué aux écrans et enregistré.')
+    }
+    stop()
+    expect(announcements).toEqual(['Appliqué aux écrans et enregistré.', 'Appliqué aux écrans et enregistré.'])
   })
 })

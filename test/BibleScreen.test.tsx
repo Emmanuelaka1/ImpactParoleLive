@@ -908,6 +908,48 @@ describe('BibleScreen — panneau Déroulé', () => {
 })
 
 describe('BibleScreen — robustesse et clavier', () => {
+  it('présente les versions comme un groupe radio à un seul arrêt de tabulation', async () => {
+    const scrolled: string[] = []
+    const scrollIntoView = vi.fn(function (this: HTMLElement) { scrolled.push(this.textContent ?? '') })
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: scrollIntoView })
+    try {
+      render(<BibleScreen stage={fakeStage()} />)
+      await flush()
+      const group = screen.getByRole('radiogroup', { name: 'Version de la Bible' })
+      const radios = within(group).getAllByRole('radio')
+      expect(radios.map((radio) => radio.textContent)).toEqual(['LSG', 'DRB'])
+      expect(radios.map((radio) => radio.getAttribute('title'))).toEqual(['Louis Segond 1910', 'Darby'])
+      // Un seul arrêt de tabulation : la version active.
+      expect(radios.filter((radio) => radio.tabIndex === 0)).toEqual([radios[0]])
+      expect(radios[0]).toHaveAttribute('aria-checked', 'true')
+      expect(radios[0]).toHaveClass('cp', 'on')
+      expect(scrolled).toEqual(['LSG'])
+      bibleBooks.mockClear()
+
+      act(() => radios[0].focus())
+      fireEvent.keyDown(radios[0], { key: 'ArrowRight' })
+      await flush()
+      const [lsg, drb] = within(group).getAllByRole('radio')
+      expect(drb).toHaveAttribute('aria-checked', 'true')
+      expect(drb).toHaveClass('on')
+      expect(drb).toHaveFocus()
+      expect(drb.tabIndex).toBe(0)
+      expect(lsg.tabIndex).toBe(-1)
+      expect(bibleBooks).toHaveBeenCalledWith(2)
+      // La version active reste ramenée dans la partie visible de la rangée.
+      expect(scrolled.at(-1)).toBe('DRB')
+    } finally {
+      delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView
+    }
+  })
+
+  it('nomme le groupe Recherche / Parcourir / Comparer', async () => {
+    render(<BibleScreen stage={fakeStage()} />)
+    await flush()
+    const group = screen.getByRole('group', { name: 'Recherche · Parcourir · Comparer' })
+    expect(within(group).getAllByRole('button').map((button) => button.textContent?.trim())).toEqual(['Recherche', 'Parcourir', 'Comparer'])
+  })
+
   it('signale un échec de chargement des versions et permet de réessayer', async () => {
     bibleVersions.mockRejectedValueOnce(new Error('database locked'))
     const { container } = render(<BibleScreen stage={fakeStage()} />)

@@ -243,7 +243,7 @@ export default function ThemeSection({ settings, activeTheme, backgrounds, onApp
         <>
           <section className="theme-create" aria-labelledby={`${ids}-create`}>
             <div className="theme-create-intro">
-              <h4 id={`${ids}-create`}><i className="ti ti-sparkles" aria-hidden="true" /> {t('themes.create')}</h4>
+              <h3 id={`${ids}-create`}><i className="ti ti-sparkles" aria-hidden="true" /> {t('themes.create')}</h3>
               <p>{t('themes.createHint')}</p>
             </div>
             <div className="theme-create-row">
@@ -290,7 +290,7 @@ export default function ThemeSection({ settings, activeTheme, backgrounds, onApp
             {pickerOpen && (
               <div className="theme-bg-picker" id={`${ids}-picker`} role="group" aria-labelledby={`${ids}-picker-title`}>
                 <div className="theme-bg-picker-head">
-                  <h5 id={`${ids}-picker-title`}>{t('themes.pickBg')}</h5>
+                  <h4 id={`${ids}-picker-title`}>{t('themes.pickBg')}</h4>
                   <span>{t('themes.pickBgHint')}</span>
                   <button type="button" className="btn mini icon" aria-label={t('themes.close')} title={t('themes.close')} onClick={() => setPickerOpen(false)}>
                     <i className="ti ti-x" aria-hidden="true" />
@@ -325,14 +325,14 @@ export default function ThemeSection({ settings, activeTheme, backgrounds, onApp
 
           <div className="theme-gallery" role="group" aria-labelledby={`${ids}-gallery`} aria-describedby={`${ids}-gallery-hint`}>
             <div className="theme-gallery-head">
-              <h4 id={`${ids}-gallery`}>{t('themes.builtin')}</h4>
+              <h3 id={`${ids}-gallery`}>{t('themes.builtin')}</h3>
               <span id={`${ids}-gallery-hint`}>{t('themes.galleryHint')}</span>
             </div>
             <ul className="theme-grid" aria-labelledby={`${ids}-gallery`}>
               {entries.slice(0, builtinCount).map((entry, index) => renderCard(entry, index))}
             </ul>
             <div className="theme-gallery-head">
-              <h4 id={`${ids}-mine`}>{t('themes.mine')} <span className="badge">{themes.length}</span></h4>
+              <h3 id={`${ids}-mine`}>{t('themes.mine')} <span className="badge">{themes.length}</span></h3>
             </div>
             {themes.length === 0
               ? <p className="theme-empty">{t('themes.mineEmpty')}</p>

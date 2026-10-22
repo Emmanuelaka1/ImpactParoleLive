@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DerouleDocument, DerouleItem, DerouleLibrary } from '@shared/types'
 import type { Stage } from '@/operator/stage'
 
@@ -13,7 +13,8 @@ vi.mock('@/lib/api', () => ({
 }))
 
 import { LangContext } from '@/lib/i18n'
-import DerouleScreen from '@/operator/screens/DerouleScreen'
+import DerouleScreen, { UNDO_DELAY_MS } from '@/operator/screens/DerouleScreen'
+import { recordAnnouncements } from './liveRegion'
 
 const items: DerouleItem[] = [
   { id: 1, order: 1, type: 'verse', label: 'Jean 3:16', payload: { kind: 'verse', reference: 'Jean 3:16', text: 'Car Dieu a tant aimé le monde.' } },
@@ -136,7 +137,7 @@ describe('Déroulé — sélection, projection et clavier', () => {
     const trash = within(row('Grâce infinie')).getByRole('button', { name: 'Supprimer' })
     expect(trash).toHaveAttribute('title', 'Supprimer')
     fireEvent.click(trash)
-    expect(await screen.findByText('« Grâce infinie » retiré du déroulé.')).toBeInTheDocument()
+    expect(await screen.findByText('« Grâce infinie » retiré du déroulé.', { selector: '.deroule-undo span' })).toBeInTheDocument()
     // L'ajout reprend l'identifiant libéré (2) : l'élément restauré en reçoit un nouveau.
     fireEvent.click(screen.getByRole('button', { name: 'Ajouter un élément' }))
     await waitFor(() => expect(save).toHaveBeenCalledTimes(2))
@@ -195,7 +196,7 @@ describe('Déroulé — annulation d’une suppression de l’élément en direc
     expect(within(row('Annonces de la semaine')).getByText('À suivre')).toBeInTheDocument()
 
     remove('Grâce infinie')
-    expect(await screen.findByText('« Grâce infinie » retiré du déroulé.')).toBeInTheDocument()
+    expect(await screen.findByText('« Grâce infinie » retiré du déroulé.', { selector: '.deroule-undo span' })).toBeInTheDocument()
     // Plus rien n'est en direct dans la liste : le marqueur retombe sur le premier élément.
     expect(screen.queryByText('En direct')).not.toBeInTheDocument()
     expect(within(row('Jean 3:16')).getByText('À suivre')).toBeInTheDocument()
@@ -248,12 +249,223 @@ describe('Déroulé — annulation d’une suppression de l’élément en direc
   })
 })
 
+describe('Déroulé — suppression au clavier et annulation accessible', () => {
+  const threeItems: DerouleItem[] = [
+    ...items,
+    { id: 3, order: 3, type: 'announcement', label: 'Annonces de la semaine' }
+  ]
+  const trash = (label: string): HTMLElement => within(row(label)).getByRole('button', { name: 'Supprimer' })
+  /** Le bouton « Supprimer » prend le focus puis est activé, comme avec Entrée. */
+  const removeWithKeyboard = (label: string): void => {
+    const button = trash(label)
+    act(() => button.focus())
+    fireEvent.click(button)
+  }
+  const liveRegion = (): HTMLElement => window.document.querySelector('.deroule-undo-live') as HTMLElement
+
+  beforeEach(() => {
+    current.mockResolvedValue(threeItems)
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('place le focus sur la ligne suivante sans la sélectionner ni projeter', async () => {
+    const stage = makeStage()
+    renderScreen(stage)
+    await screen.findByRole('button', { name: 'Projeter Grâce infinie' })
+    removeWithKeyboard('Grâce infinie')
+    await waitFor(() => expect(trash('Annonces de la semaine')).toHaveFocus())
+    expect(row('Annonces de la semaine')).not.toHaveClass('on')
+    expect(stage.go).not.toHaveBeenCalled()
+  })
+
+  it('place le focus sur la ligne précédente après la suppression de la dernière', async () => {
+    renderScreen()
+    await screen.findByRole('button', { name: 'Projeter Annonces de la semaine' })
+    removeWithKeyboard('Annonces de la semaine')
+    await waitFor(() => expect(trash('Grâce infinie')).toHaveFocus())
+  })
+
+  it('place le focus sur « Ajouter » quand la liste devient vide', async () => {
+    current.mockResolvedValue([items[0]])
+    renderScreen()
+    await screen.findByRole('button', { name: 'Projeter Jean 3:16' })
+    removeWithKeyboard('Jean 3:16')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Ajouter un élément' })).toHaveFocus())
+  })
+
+  it('garde le focus après une suppression depuis le menu contextuel', async () => {
+    renderScreen()
+    const lab = await screen.findByRole('button', { name: 'Projeter Jean 3:16' })
+    act(() => lab.focus())
+    fireEvent.keyDown(lab, { key: 'F10', shiftKey: true })
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Supprimer' }))
+    await waitFor(() => expect(trash('Grâce infinie')).toHaveFocus())
+  })
+
+  it('annonce la suppression dans une région live montée avant elle', async () => {
+    renderScreen()
+    await screen.findByRole('button', { name: 'Projeter Grâce infinie' })
+    const region = liveRegion()
+    expect(region).toHaveAttribute('role', 'status')
+    expect(region).toBeEmptyDOMElement()
+    const recorder = recordAnnouncements(region)
+    removeWithKeyboard('Grâce infinie')
+    await waitFor(() => expect(region).toHaveTextContent('« Grâce infinie » retiré du déroulé.'))
+    expect(liveRegion()).toBe(region)
+    expect(await screen.findByRole('button', { name: 'Annuler' })).toBeInTheDocument()
+    recorder.stop()
+    expect(recorder.announcements).toEqual(['« Grâce infinie » retiré du déroulé.'])
+  })
+
+  it('n’annonce pas de nouveau la suppression après un déplacement fait pendant le délai d’annulation', async () => {
+    renderScreen()
+    await screen.findByRole('button', { name: 'Projeter Jean 3:16' })
+    const recorder = recordAnnouncements(liveRegion())
+    fireEvent.click(trash('Jean 3:16'))
+    await screen.findByRole('button', { name: 'Annuler' })
+
+    // Bouton « Descendre », puis Alt+Flèche bas : le bandeau est masqué pendant chaque enregistrement.
+    fireEvent.click(within(row('Grâce infinie')).getByRole('button', { name: 'Descendre' }))
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Annuler' })).toBeEnabled())
+    const lab = screen.getByRole('button', { name: 'Projeter Grâce infinie' })
+    fireEvent.keyDown(lab, { key: 'ArrowUp', altKey: true })
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(3))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Annuler' })).toBeEnabled())
+    recorder.stop()
+
+    expect(recorder.announcements).toEqual(['« Jean 3:16 » retiré du déroulé.'])
+  })
+
+  it('annonce chaque nouvelle suppression, même d’un élément au libellé identique', async () => {
+    current.mockResolvedValue([...threeItems, { id: 4, order: 4, type: 'announcement', label: 'Annonces de la semaine' }])
+    renderScreen()
+    await screen.findByRole('button', { name: 'Projeter Jean 3:16' })
+    const region = liveRegion()
+    const removeFirstAnnouncement = (): void => {
+      const lab = screen.getAllByRole('button', { name: 'Projeter Annonces de la semaine' })[0]
+      fireEvent.click(within(lab.closest('.drow') as HTMLElement).getByRole('button', { name: 'Supprimer' }))
+    }
+    removeFirstAnnouncement()
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Annuler' })).toBeEnabled())
+    const first = region.firstElementChild
+    expect(first).toHaveTextContent('« Annonces de la semaine » retiré du déroulé.')
+    // Un texte identique laissé en place ne serait pas annoncé : le nœud doit être remplacé.
+    const added: Node[] = []
+    const observer = new MutationObserver((records) => records.forEach((record) => added.push(...Array.from(record.addedNodes))))
+    observer.observe(region, { childList: true, subtree: true })
+    removeFirstAnnouncement()
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Annuler' })).toBeEnabled())
+    observer.disconnect()
+    expect(region.firstElementChild).not.toBe(first)
+    expect(region).toHaveTextContent('« Annonces de la semaine » retiré du déroulé.')
+    expect(added).toHaveLength(1)
+  })
+
+  it('rend le focus à « Annuler » si l’annulation au clavier échoue, pour qu’Entrée ne projette pas', async () => {
+    renderScreen()
+    await screen.findByRole('button', { name: 'Projeter Grâce infinie' })
+    removeWithKeyboard('Grâce infinie')
+    const undo = await screen.findByRole('button', { name: 'Annuler' })
+    act(() => undo.focus())
+    save.mockRejectedValueOnce(new Error('database is locked'))
+    fireEvent.click(undo)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Impossible d’enregistrer les modifications')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Annuler' })).toHaveFocus())
+    expect(window.document.activeElement).not.toBe(window.document.body)
+  })
+
+  it('suspend le délai d’annulation tant que le bandeau a le focus ou le survol', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    renderScreen()
+    await screen.findByRole('button', { name: 'Projeter Grâce infinie' })
+    removeWithKeyboard('Grâce infinie')
+    const undo = await screen.findByRole('button', { name: 'Annuler' })
+    act(() => undo.focus())
+    act(() => { vi.advanceTimersByTime(UNDO_DELAY_MS * 2) })
+    expect(undo).toBeInTheDocument()
+    expect(undo).toHaveFocus()
+
+    // Le survol prend le relais quand le focus s'en va.
+    const banner = undo.closest('.deroule-undo') as HTMLElement
+    fireEvent.mouseEnter(banner)
+    act(() => trash('Jean 3:16').focus())
+    act(() => { vi.advanceTimersByTime(UNDO_DELAY_MS * 2) })
+    expect(screen.getByRole('button', { name: 'Annuler' })).toBeInTheDocument()
+
+    // Ni focus ni survol : le délai repart en entier, puis le bandeau disparaît.
+    fireEvent.mouseLeave(banner)
+    act(() => { vi.advanceTimersByTime(UNDO_DELAY_MS - 100) })
+    expect(screen.getByRole('button', { name: 'Annuler' })).toBeInTheDocument()
+    act(() => { vi.advanceTimersByTime(200) })
+    expect(screen.queryByRole('button', { name: 'Annuler' })).not.toBeInTheDocument()
+  })
+
+  it('fait disparaître le bandeau après le délai sans focus ni survol', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    renderScreen()
+    await screen.findByRole('button', { name: 'Projeter Grâce infinie' })
+    removeWithKeyboard('Grâce infinie')
+    await screen.findByRole('button', { name: 'Annuler' })
+    act(() => { vi.advanceTimersByTime(UNDO_DELAY_MS + 10) })
+    expect(screen.queryByRole('button', { name: 'Annuler' })).not.toBeInTheDocument()
+    expect(liveRegion()).toBeEmptyDOMElement()
+  })
+
+  it('annule la suppression avec Ctrl+Z tant que le bandeau est visible', async () => {
+    renderScreen()
+    await screen.findByRole('button', { name: 'Projeter Grâce infinie' })
+    removeWithKeyboard('Grâce infinie')
+    await waitFor(() => expect(trash('Annonces de la semaine')).toHaveFocus())
+    await screen.findByRole('button', { name: 'Annuler' })
+    const event = new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true })
+    act(() => { window.document.activeElement?.dispatchEvent(event) })
+    expect(event.defaultPrevented).toBe(true)
+    await waitFor(() => expect(save).toHaveBeenLastCalledWith([
+      { ...threeItems[0], order: 1 }, { ...threeItems[1], order: 2 }, { ...threeItems[2], order: 3 }
+    ], 1))
+    expect(await screen.findByRole('button', { name: 'Projeter Grâce infinie' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Annuler' })).not.toBeInTheDocument()
+
+    // Bandeau parti : Ctrl+Z n'a plus d'effet.
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
+    expect(save).toHaveBeenCalledTimes(2)
+  })
+
+  it('laisse Ctrl+Z aux champs de saisie', async () => {
+    renderScreen()
+    await screen.findByRole('button', { name: 'Projeter Grâce infinie' })
+    removeWithKeyboard('Grâce infinie')
+    await screen.findByRole('button', { name: 'Annuler' })
+    fireEvent.click(screen.getByRole('button', { name: /^Modèles/ }))
+    const field = screen.getByRole('textbox', { name: 'Nom du modèle' })
+    fireEvent.keyDown(field, { key: 'z', ctrlKey: true })
+    expect(save).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('button', { name: 'Annuler' })).toBeInTheDocument()
+  })
+
+  it('rend le focus à l’élément restauré après « Annuler » au clavier', async () => {
+    renderScreen()
+    await screen.findByRole('button', { name: 'Projeter Grâce infinie' })
+    removeWithKeyboard('Grâce infinie')
+    const undo = await screen.findByRole('button', { name: 'Annuler' })
+    act(() => undo.focus())
+    fireEvent.click(undo)
+    await waitFor(() => expect(trash('Grâce infinie')).toHaveFocus())
+    expect(row('Grâce infinie')).not.toHaveClass('on')
+  })
+})
+
 describe('Déroulé — persistance et erreurs', () => {
   it('bloque les mutations avant le chargement et permet de réessayer après un échec', async () => {
     let failLoad!: (error: Error) => void
     current.mockReturnValueOnce(new Promise<DerouleItem[]>((_resolve, reject) => { failLoad = reject }))
     renderScreen()
-    expect(screen.getByRole('status')).toHaveTextContent('Chargement du déroulé')
+    expect(screen.getByText('Chargement du déroulé…', { selector: '[role=status]' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Ajouter un élément' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Projeter' })).toBeDisabled()
     await waitFor(() => expect(current).toHaveBeenCalled())
@@ -282,7 +494,7 @@ describe('Déroulé — persistance et erreurs', () => {
     renderScreen()
     await screen.findByRole('button', { name: 'Projeter Jean 3:16' })
     fireEvent.click(within(row('Jean 3:16')).getByRole('button', { name: 'Descendre' }))
-    expect(screen.getByRole('status')).toHaveTextContent('Enregistrement')
+    expect(screen.getByText('Enregistrement…', { selector: '[role=status]' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Ajouter un élément' })).toBeDisabled()
     fireEvent.click(screen.getByRole('button', { name: 'Ajouter un élément' }))
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1))

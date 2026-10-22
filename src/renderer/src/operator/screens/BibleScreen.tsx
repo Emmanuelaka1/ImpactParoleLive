@@ -16,6 +16,7 @@ import BibleSearchWelcome from '../BibleSearchWelcome'
 import BibleImportBanner from '../BibleImportBanner'
 import { useBibleImportStatus } from '@/lib/bibleImport'
 import { isContextMenuKey, menuFocusTarget, useContextMenuA11y } from '../useContextMenuA11y'
+import { RadioChoices } from '../settings/RadioChoices'
 
 const MIN_SEARCH_CHARS = 2
 const MIN_KEYWORD_SCORE = 20
@@ -196,7 +197,12 @@ export default function BibleScreen({
 
   // La rangée de versions défile horizontalement : la version active (y compris celle par défaut
   // au chargement) est ramenée dans la partie visible, sans faire défiler la page verticalement.
+  // Repère posé sur .bible-head : RadioChoices ne transmet pas de ref, et une enveloppe autour
+  // des puces casserait la mise en page en ligne de l'en-tête.
   const chipsRef = useRef<HTMLDivElement>(null)
+  // Puces de version en groupe radio : RadioChoices attend des chaînes, les identifiants sont numériques.
+  const versionChoices = useMemo(() => versions.map((v) => String(v.id)), [versions])
+  const versionById = useMemo(() => new Map(versions.map((v) => [String(v.id), v])), [versions])
   useEffect(() => {
     const chip = chipsRef.current?.querySelector<HTMLElement>('.cp.on')
     chip?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
@@ -513,20 +519,26 @@ export default function BibleScreen({
 
   return (
     <div className="bible-screen">
-      <div className="bible-head">
+      <div className="bible-head" ref={chipsRef}>
         {versionsError ? (
           <div className="hintline danger" role="alert">
             <i className="ti ti-alert-triangle" aria-hidden="true" /> {t('bible.versionsError')}{' '}
             <button className="btn" onClick={() => setVersionsRetry((value) => value + 1)}>{t('core.retry')}</button>
           </div>
         ) : (
-          <div className="chips" ref={chipsRef}>
-            {versions.map((v) => (
-              <button key={v.id} className={`cp${v.id === active ? ' on' : ''}`} aria-pressed={v.id === active} onClick={() => setActive(v.id)} title={v.name}>{v.code}</button>
-            ))}
-          </div>
+          // Choix exclusif : un seul arrêt de tabulation, les flèches changent de version.
+          <RadioChoices
+            label={t('refstyle.version')}
+            className="chips"
+            optionClassName="cp"
+            options={versionChoices}
+            value={active == null ? '' : String(active)}
+            onChange={(id) => setActive(Number(id))}
+            renderOption={(id) => versionById.get(id)?.code ?? id}
+            titleOf={(id) => versionById.get(id)?.name ?? id}
+          />
         )}
-        <div className="seg">
+        <div className="seg" role="group" aria-label={`${t('bible.search')} · ${t('bible.browse')} · ${t('bible.compare')}`}>
           <button className={mode === 'search' ? 'on' : ''} aria-pressed={mode === 'search'} onClick={() => setMode('search')}><i aria-hidden="true" className="ti ti-search" /> {t('bible.search')}</button>
           <button className={mode === 'browse' ? 'on' : ''} aria-pressed={mode === 'browse'} onClick={() => setMode('browse')}><i aria-hidden="true" className="ti ti-books" /> {t('bible.browse')}</button>
           <button className={mode === 'compare' ? 'on' : ''} aria-pressed={mode === 'compare'} onClick={() => setMode('compare')}><i aria-hidden="true" className="ti ti-columns" /> {t('bible.compare')}</button>

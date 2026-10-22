@@ -222,6 +222,9 @@ describe('Paramètres › Thèmes : création depuis un fond', () => {
     expect(other).toHaveAttribute('aria-expanded', 'false')
     fireEvent.click(other)
     const picker = screen.getByRole('group', { name: 'Choisir un fond' })
+    // Sous le h3 « Créer un thème… » (lui-même sous le h2 « Thèmes ») : un h4, sans saut de niveau.
+    expect(within(picker).getByRole('heading', { level: 4, name: 'Choisir un fond' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 3, name: 'Créer un thème accordé à un fond' })).toBeInTheDocument()
     expect(within(picker).getByRole('button', { name: 'Aube Dorée' })).toHaveAttribute('aria-pressed', 'true')
     expect(within(picker).queryByRole('button', { name: /Sans vignette/ })).not.toBeInTheDocument()
     fireEvent.click(within(picker).getByRole('button', { name: 'Boucle louange · vidéo' }))
