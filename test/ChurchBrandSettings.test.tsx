@@ -17,6 +17,7 @@ import { CHURCH_BRAND_COMMIT_DELAY, ChurchBrandSettings } from '@/operator/setti
 import { getChurchBrand, publishChurchBrand } from '@/lib/churchBrandBus'
 import { publishReferenceStyle } from '@/lib/referenceStyleBus'
 import { DEFAULT_REFERENCE_STYLE } from '@shared/referenceStyle'
+import { recordAnnouncements, spokenText } from './liveRegion'
 
 const media: MediaItem[] = [
   { id: 2, type: 'video', title: 'Boucle louange', category: 'Fonds', color: '#000', src: 'media://m/2' },
@@ -348,5 +349,27 @@ describe('Paramètres › Identité de l’église › Thème du mois', () => {
     expect(h.save).toHaveBeenLastCalledWith({ churchBrand: { ...DEFAULT_CHURCH_BRAND, monthTheme: { ...DEFAULT_MONTH_THEME, mediaId: 9 } } })
     expect(previewTheme()).toHaveAttribute('data-theme-position', 'bottom-right')
     expect(previewMark()).toBeNull()
+  })
+})
+
+describe('Paramètres › Identité de l’église — annonces', () => {
+  it('n’annonce que le résultat : « en cours » reste visible mais hors de la région live', async () => {
+    render(<ChurchBrandSettings media={media} />)
+    const region = document.querySelector('.refstyle-status') as HTMLElement
+    expect(region).toHaveAttribute('aria-live', 'polite')
+    const { announcements, stop } = recordAnnouncements(region)
+    // Deux crans espacés de plus que l'anti-rebond : une seule annonce par cran.
+    for (const value of [1, 2]) {
+      const step = (): void => { fireEvent.change(nameField(), { target: { value: `Église ${value}` } }) }
+      step()
+      await act(async () => { await Promise.resolve() })
+      expect(screen.getByText('Application aux écrans…').closest('[aria-hidden="true"]')).not.toBeNull()
+      expect(spokenText(region)).toBe('')
+      await flush()
+      await act(async () => { await Promise.resolve() })
+      expect(spokenText(region)).toBe('Appliqué aux écrans et enregistré.')
+    }
+    stop()
+    expect(announcements).toEqual(['Appliqué aux écrans et enregistré.', 'Appliqué aux écrans et enregistré.'])
   })
 })

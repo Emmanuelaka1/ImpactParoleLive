@@ -382,6 +382,28 @@ describe('ParametresScreen', () => {
     expect(within(section).getByRole('radio', { name: /Segments/ })).toHaveAttribute('aria-checked', 'true')
   })
 
+  it('structure les titres : un h2 par section, les parties des thèmes en h3, sans saut de niveau', async () => {
+    const { container } = render(<ParametresScreen />)
+    await screen.findByRole('heading', { level: 3, name: /^Mes thèmes/ })
+    const headings = Array.from(container.querySelectorAll<HTMLElement>('h1, h2, h3, h4, h5, h6'))
+    const levels = headings.map((heading) => Number(heading.tagName[1]))
+    // Sous le h1 de l'entête de la console : jamais plus d'un niveau d'écart.
+    levels.forEach((level, index) => expect(level).toBeLessThanOrEqual((index ? levels[index - 1] : 1) + 1))
+    const sections = Array.from(container.querySelectorAll('.sectitle'))
+    expect(sections).toHaveLength(9)
+    expect(sections.every((title) => title.tagName === 'H2')).toBe(true)
+    expect(screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent?.trim())).toEqual([
+      'Langue & Bible', 'Thèmes', 'Affichage', 'Identité de l’église', 'Référence biblique', 'Horloge et minuteurs',
+      'Fonds par défaut', 'Écrans', 'Dossiers & données'
+    ])
+    expect(screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent?.trim())).toEqual([
+      'Créer un thème accordé à un fond', 'Thèmes intégrés', 'Mes thèmes 0'
+    ])
+    // Les sections restent nommées par leur titre.
+    expect(screen.getByRole('region', { name: 'Horloge et minuteurs' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Thèmes' })).toBeInTheDocument()
+  })
+
   it('nomme chaque contrôle et traduit le type des fonds par défaut', async () => {
     mocks.media.mockResolvedValue([
       { id: 5, title: 'Aube Dorée', type: 'video', category: 'Fonds', color: '#000', src: 'media://5' },

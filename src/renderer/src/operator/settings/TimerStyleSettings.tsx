@@ -35,6 +35,7 @@ import { ProjectedCountdown, TimerOrClock } from '@/components/TimerDisplay'
 import { VerseReference } from '@/components/VerseReference'
 import { RadioChoices } from './RadioChoices'
 import { useLiveStyle } from './useLiveStyle'
+import { LiveStyleStatus } from './LiveStyleStatus'
 // Contrôles partagés avec la section « Référence biblique » (galerie, choix segmentés, couleur, curseur).
 import './referenceStyleSettings.css'
 import './timerStyleSettings.css'
@@ -212,7 +213,7 @@ export function TimerStyleSettings({ initial }: { initial?: TimerDisplayStyle })
 
   return (
     <section className="card settings-section tstyle" aria-labelledby="settings-timer-title">
-      <div className="sectitle" id="settings-timer-title"><i className="ti ti-clock-hour-4" aria-hidden="true" /> {t('tstyle.title')}</div>
+      <h2 className="sectitle" id="settings-timer-title"><i className="ti ti-clock-hour-4" aria-hidden="true" /> {t('tstyle.title')}</h2>
       <p className="tstyle-intro">{t('tstyle.hint')}</p>
 
       <div className="tstyle-tabs" role="tablist" aria-label={t('tstyle.parts')} onKeyDown={tabListKeyDown(PARTS, part, setPart, (value) => `tstyle-tab-${value}`)}>
@@ -389,9 +390,7 @@ export function TimerStyleSettings({ initial }: { initial?: TimerDisplayStyle })
         <button type="button" className="btn" onClick={() => change(normalizeTimerStyle(null), true)}>
           <i className="ti ti-restore" aria-hidden="true" /> {t('tstyle.reset')}
         </button>
-        <p className="refstyle-status" aria-live="polite">
-          {status === 'saving' ? t('tstyle.saving') : status === 'saved' ? <><i className="ti ti-check" aria-hidden="true" /> {t('tstyle.saved')}</> : null}
-        </p>
+        <LiveStyleStatus status={status} savingLabel={t('tstyle.saving')} savedLabel={t('tstyle.saved')} />
       </div>
       {error && <div className="flashline danger" role="alert">{error}</div>}
     </section>

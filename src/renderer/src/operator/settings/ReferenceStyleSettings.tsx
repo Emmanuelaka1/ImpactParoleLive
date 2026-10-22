@@ -26,6 +26,7 @@ import { applyReferenceStyle, publishReferenceStyle } from '@/lib/referenceStyle
 import { VerseReference } from '@/components/VerseReference'
 import { RadioChoices } from './RadioChoices'
 import { useLiveStyle } from './useLiveStyle'
+import { LiveStyleStatus } from './LiveStyleStatus'
 import './referenceStyleSettings.css'
 
 // Groupes radio partagés avec la section « Horloge et minuteurs » (déplacés dans RadioChoices).
@@ -92,7 +93,7 @@ export function ReferenceStyleSettings({ initial }: { initial?: ReferenceStyle }
 
   return (
     <section className="card settings-section refstyle" aria-labelledby="settings-reference-title">
-      <div className="sectitle" id="settings-reference-title"><i className="ti ti-bookmark" aria-hidden="true" /> {t('refstyle.title')}</div>
+      <h2 className="sectitle" id="settings-reference-title"><i className="ti ti-bookmark" aria-hidden="true" /> {t('refstyle.title')}</h2>
       <p className="refstyle-intro">{t('refstyle.hint')}</p>
 
       <RadioChoices<ReferencePreset>
@@ -205,9 +206,7 @@ export function ReferenceStyleSettings({ initial }: { initial?: ReferenceStyle }
             <button type="button" className="btn" onClick={() => change({ ...DEFAULT_REFERENCE_STYLE, accent: undefined, background: undefined }, true)}>
               <i className="ti ti-restore" aria-hidden="true" /> {t('refstyle.reset')}
             </button>
-            <p className="refstyle-status" aria-live="polite">
-              {status === 'saving' ? t('refstyle.saving') : status === 'saved' ? <><i className="ti ti-check" aria-hidden="true" /> {t('refstyle.saved')}</> : null}
-            </p>
+            <LiveStyleStatus status={status} savingLabel={t('refstyle.saving')} savedLabel={t('refstyle.saved')} />
           </div>
           {error && <div className="flashline danger" role="alert">{error}</div>}
         </div>

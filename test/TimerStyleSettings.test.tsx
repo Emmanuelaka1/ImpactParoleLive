@@ -15,6 +15,7 @@ vi.mock('@/lib/api', () => ({
 import { TIMER_STYLE_COMMIT_DELAY, TimerStyleSettings } from '@/operator/settings/TimerStyleSettings'
 import { getTimerStyle, publishTimerStyle } from '@/lib/timerStyleBus'
 import { LangContext } from '@/lib/i18n'
+import { recordAnnouncements, spokenText } from './liveRegion'
 
 const saved: TimerDisplayStyle = {
   clock: { preset: 'contour', format: 'hh:mm', hour12: true, size: 'small', colors: 'theme' },
@@ -244,5 +245,27 @@ describe('Paramètres › Horloge et minuteurs', () => {
     expect(within(region).getByRole('tab', { name: /Pastor timer/ })).toBeInTheDocument()
     expect(within(region).getByRole('radiogroup', { name: 'Hours' })).toBeInTheDocument()
     expect(within(region).getByRole('button', { name: 'Restore the default styles' })).toBeInTheDocument()
+  })
+})
+
+describe('Paramètres › Horloge et minuteurs — annonces', () => {
+  it('n’annonce que le résultat : « en cours » reste visible mais hors de la région live', async () => {
+    render(<TimerStyleSettings />)
+    const region = document.querySelector('.refstyle-status') as HTMLElement
+    expect(region).toHaveAttribute('aria-live', 'polite')
+    const { announcements, stop } = recordAnnouncements(region)
+    // Deux crans espacés de plus que l'anti-rebond : une seule annonce par cran.
+    for (const value of [1, 2]) {
+      const step = (): void => { fireEvent.change(within(section()).getByRole('slider', { name: 'Opacité du fond' }), { target: { value: String(value) } }) }
+      step()
+      await act(async () => { await Promise.resolve() })
+      expect(screen.getByText('Application aux écrans…').closest('[aria-hidden="true"]')).not.toBeNull()
+      expect(spokenText(region)).toBe('')
+      await flush()
+      await act(async () => { await Promise.resolve() })
+      expect(spokenText(region)).toBe('Appliqué aux écrans et enregistré.')
+    }
+    stop()
+    expect(announcements).toEqual(['Appliqué aux écrans et enregistré.', 'Appliqué aux écrans et enregistré.'])
   })
 })
