@@ -162,10 +162,14 @@ describe('états, thèmes et cascade de la surcouche des menus', () => {
     }
   })
 
-  it('donne aux pastilles de surlignage une cible de 24 px sans changer la pastille visible', () => {
+  it('donne aux pastilles de surlignage une cible de 24 px sans changer la pastille visible ni la barre', () => {
     expect(rule(studio, '.sw')).toMatch(/position: relative; width: 18px; height: 18px;/)
-    // 14 px intérieurs (18 px moins la bordure de 2 px) + 2 × 5 px = 24 px ; pas de 25 px entre deux pastilles.
+    expect(rule(studio, '.sw')).not.toMatch(/margin/)
+    // 14 px intérieurs (18 px moins la bordure de 2 px) + 2 × 5 px = 24 px.
     expect(rule(studio, '.sw::before')).toBe(" content: ''; position: absolute; inset: -5px; ")
-    expect(rule(studio, '.sw + .sw')).toBe(' margin-left: 2px; ')
+    // Le pas reste de 23 px (18 px + gap de 5 px) : aucune marge entre pastilles, qui élargirait la rangée
+    // de 10 px et ferait déborder la barre du moniteur (« Écran pasteur » rogné, golden Bible décalé).
+    expect(rule(studio, '.swatches')).toMatch(/gap: 5px;/)
+    expect(studio).not.toMatch(/\.sw\s*\+\s*\.sw|\.sw\s*~\s*\.sw/)
   })
 })

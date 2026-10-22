@@ -542,11 +542,11 @@ button { font-family: inherit; color: inherit; cursor: pointer; }
 .hlhint.ok { color: var(--accent2); }
 .swatches { display: inline-flex; align-items: center; gap: 5px; }
 .sw { position: relative; width: 18px; height: 18px; border-radius: 50%; border: 2px solid transparent; box-shadow: 0 0 0 1px var(--line); cursor: pointer; padding: 0; }
-/* Cible de 24 × 24 px (WCAG 2.5.8) sans changer la pastille visible : 18 px + 3 px de chaque côté (inset
-   compté depuis l'intérieur de la bordure de 2 px), et 2 px de plus entre deux pastilles : pas de 25 px,
-   les zones voisines ne se chevauchent pas, même arrondies au pixel. */
+/* Cible de 24 × 24 px (WCAG 2.5.8) sans changer la pastille visible ni la barre : 18 px + 3 px de chaque
+   côté (inset compté depuis l'intérieur de la bordure de 2 px). Le pas reste de 23 px (gap de 5 px) :
+   deux zones voisines se chevauchent d'1 px, attribué à la pastille suivante (peinte au-dessus). Aucune
+   marge supplémentaire : 6 × 2 px élargiraient la rangée et feraient déborder .monitor-toolbar. */
 .sw::before { content: ''; position: absolute; inset: -5px; }
-.sw + .sw { margin-left: 2px; }
 .sw.on { border-color: var(--txt); box-shadow: 0 0 0 1px var(--txt); }
 
 /* ---- Recueils de chants (onglet Parcourir) ---- */

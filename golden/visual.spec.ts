@@ -192,17 +192,29 @@ test('golden - régie Bible avec projection active', async ({ page }) => {
   await expect(page.locator('.monitor-assembly .monitor-live')).toHaveClass(/has-signal/)
   await page.getByRole('button', { name: 'Mettre en valeur', exact: true }).click()
 
-  // Pastilles de couleur du surlignage : la pastille visible garde 18 px, la zone cliquable fait
-  // 24 × 24 px (WCAG 2.5.8), sans empiéter sur la voisine.
+  // Pastilles de couleur du surlignage : la pastille visible garde 18 px et la rangée garde son pas de
+  // 23 px (la barre ne déborde pas, « Écran pasteur » reste entier). La zone cliquable fait 24 × 24 px
+  // (WCAG 2.5.8) ; l'unique pixel de chevauchement entre deux voisines revient à la suivante, d'où le
+  // bord droit testé à 10 px du centre (11 px moins l'arrondi sous-pixel ; 11,5 px pour la dernière).
   const swatches = page.locator('.monitor-toolbar .sw')
   await expect(swatches.first()).toBeVisible()
-  expect(await swatches.evaluateAll((buttons) => buttons.map((button) => {
+  const swatchLayout = await swatches.evaluateAll((buttons) => buttons.map((button, index) => {
     const box = button.getBoundingClientRect()
     const cx = box.left + box.width / 2
     const cy = box.top + box.height / 2
-    const corners = [[-11.5, -11.5], [11.5, -11.5], [-11.5, 11.5], [11.5, 11.5], [-11.5, 0], [11.5, 0], [0, -11.5], [0, 11.5]]
-    return { size: `${box.width}x${box.height}`, hit: corners.every(([dx, dy]) => document.elementFromPoint(cx + dx, cy + dy) === button) }
-  }))).toEqual(Array.from({ length: await swatches.count() }, () => ({ size: '18x18', hit: true })))
+    const right = index === buttons.length - 1 ? 11.5 : 10
+    const corners = [[-11.5, -11.5], [right, -11.5], [-11.5, 11.5], [right, 11.5], [-11.5, 0], [right, 0], [0, -11.5], [0, 11.5]]
+    return {
+      size: `${box.width}x${box.height}`,
+      hit: corners.every(([dx, dy]) => document.elementFromPoint(cx + dx, cy + dy) === button),
+      cx
+    }
+  }))
+  expect(swatchLayout.map(({ size, hit }) => ({ size, hit })))
+    .toEqual(swatchLayout.map(() => ({ size: '18x18', hit: true })))
+  expect(swatchLayout.slice(1).map(({ cx }, index) => Math.round((cx - swatchLayout[index].cx) * 100) / 100))
+    .toEqual(swatchLayout.slice(1).map(() => 23))
+  expect(await page.locator('.monitor-toolbar').evaluate((toolbar) => toolbar.scrollWidth - toolbar.clientWidth)).toBe(0)
 
   await expectGolden(page, 'operator-bible-live.png')
 })
