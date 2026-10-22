@@ -1,7 +1,8 @@
 # Revue du code et du design — branche `develop_v2`
 
-Lots **ACT-123** (vague 1), **ACT-124** (vague 2) et **ACT-125** (vague 3 : thèmes, référence et
-horloge personnalisables), 20-21 octobre 2026. Version applicative inchangée : `2.0.0-alpha.5`.
+Lots **ACT-123** (vague 1), **ACT-124** (vague 2), **ACT-125** (vague 3 : thèmes, référence et
+horloge personnalisables), **ACT-126** (identité de l'église et thème du mois) et **ACT-127**
+(passe d'optimisation), 20-22 octobre 2026. Version applicative inchangée : `2.0.0-alpha.5`.
 Branche `develop_v2`, créée depuis `main` (`e7d5deb`), non poussée.
 
 ## Démarche
@@ -190,15 +191,72 @@ transversale du résultat fusionné.
     décale plus le verset du pasteur ;
   - curseurs d'opacité au pas de 1 %, état « enregistré » qui efface l'erreur précédente.
 
+## Identité de l'église et thème du mois (ACT-126) — 21-22 octobre 2026
+
+Le libellé fixe « Église » de la projection est retiré et remplacé par un réglage :
+Paramètres › Identité de l'église.
+
+- **Nom et logo** : nom sur une ligne (80 caractères), logo choisi dans la médiathèque ou
+  importé, affichage logo et nom / nom / logo / masqué, coin, taille, option pour l'accueil.
+- **Thème du mois** : seconde image (par exemple « Oint et consacré au Seigneur »), dans son
+  coin ou grande au centre de l'accueil, appliquée d'un clic.
+- **Placement commun** (`churchBrandMarks`) : chaque image change de bord quand la référence
+  biblique occupe le même ; au même coin, le thème s'empile côté centre. Le texte ajusté, les
+  sondages, les moniteurs et l'aperçu de l'écran Projection leur réservent la place.
+- **Données** : colonne JSON `app_settings.church_brand`, relais `projection:churchBrand`, sources
+  limitées à `media://m/<id>` ; un média supprimé est oublié en base et retiré des écrans.
+- Deux revues vérifiées : 12 constats confirmés, tous corrigés avec un test qui échoue sans eux.
+
+## Passe d'optimisation (ACT-127) — 22 octobre 2026
+
+**Audit vérifié** : 8 auditeurs (démarrage, rendu, code main, code renderer, CSS, design sur
+captures réelles, accessibilité, tests), chaque proposition soumise à deux contrôles
+(exactitude, puis valeur et risque) : **42 constats retenus sur 89**. Réalisation en 6 lots
+parallèles (worktrees), chacun relu et contre-vérifié, puis un lot de nettoyages après fusion.
+
+| Mesure | Avant | Après |
+|---|---|---|
+| Import des 14 Bibles (poste peu chargé) | 24 à 28 s | 9,5 à 10,5 s |
+| Taille de la base après import | 209 Mo | 171 Mo |
+| Premier lancement (E2E, console + import) | 26 à 35 s | 23 s |
+| Glisser le bord du menu, 40 pas, moniteurs pleins | 1 810 rendus, 0,93 à 1,16 s de style | 62 rendus, 0,19 à 0,27 s |
+| Ajustement du texte des moniteurs (redimensionnement) | 14 lectures de mise en page | 2 |
+| Grille des médias (fonds intégrés) | 27,9 Mo transférés | 0,06 Mo (vignettes WebP) |
+| Suite Vitest | 190 s (forks) | 70 à 82 s (threads) |
+| Fonctions de `db.ts` exécutées par les tests | 59/106 | 106/106 |
+
+- **Régie** (lot A) : glisser du menu sans rendu React par image, écrans mémoïsés, moniteurs
+  EN DIRECT fidèles à la mise en page réellement projetée, touche Entrée sans effet sur les
+  contrôles natifs, onglets du dock au clavier, Captation qui avertit des prises non téléchargées.
+- **Base et médias** (lot B) : index plein texte sur le texte normalisé seul (migration des
+  profils existants dans le worker, version par version, bascule atomique, ancien index conservé
+  en cas d'échec), index en double supprimé, import utilisateur validé, identifiants de médias
+  jamais réattribués, vignettes des fonds intégrés.
+- **Erreurs** (lot C) : un seul `invoke` dans le preload, messages d'erreur en français sans
+  enveloppe IPC, échecs d'import OpenLyrics visibles, fermeture de sondage robuste, un seul
+  client OpenAI, bascule automatique vers la transcription OpenAI fiabilisée.
+- **Design** (lot D) : états sélectionnés et survols rétablis (sondages, voix, versions), durée
+  d'enregistrement lisible en thème clair (1,7 → 5,7:1 au minimum), miniature pasteur au fond
+  du thème, page qui ne défile plus derrière Paramètres, deux icônes manquantes, champs des
+  minuteurs alignés, accent d'Aurora à 5,8:1, goldens fiables dans les worktrees.
+- **Accessibilité** (lot E et nettoyages) : suppression dans le Déroulé (focus, Ctrl+Z, délai
+  suspendu au focus), versions de la Bible en groupe radio (21 tabulations de moins), titres
+  H1/H2/H3 dans Paramètres, régions d'annonce toujours montées (`LiveStatus`), comptes de médias
+  et de chants annoncés une fois stables.
+- **Tests** (lot F et nettoyages) : Vitest en threads, couverture mesurée sur tout `src/`
+  (glob), profil SQLite temporaire partagé, mock `node:sqlite` mis en commun.
+- **Défaut corrigé** : cocher un recueil dans l'éditeur de chant faisait perdre au chant sa place
+  dans ses autres recueils.
+
 ## Vérifications
 
-| Contrôle | Vague 1 | Vague 2 | Vague 3 (état final) |
-|---|---|---|---|
-| `npm run typecheck` (node, web, tests) | 0 erreur | 0 erreur | 0 erreur |
-| Vitest avec couverture | 839 tests / 88 fichiers, 98,03 % lignes | 1 036 tests / 105 fichiers, 97,7 % lignes, 91,6 % branches | **1 320 tests / 123 fichiers** (1 ignoré : onglet du compte à rebours masqué), seuils de couverture respectés |
-| Goldens Playwright | 50 scénarios régénérés | 50 scénarios, stables sur deux exécutions | **61 scénarios** (thèmes, styles de référence et d'horloge), inspectés, stables sur deux exécutions |
-| E2E Electron (41.10.7) | 5/5 | 6/6, dont premier lancement et sauvegarde/restauration | **6/6** |
-| `npm audit --omit=dev` | 0 vulnérabilité | 0 vulnérabilité | non relancé (aucune dépendance ajoutée) |
+| Contrôle | Vague 1 | Vague 2 | Vague 3 | ACT-126 et 127 (état final) |
+|---|---|---|---|---|
+| `npm run typecheck` (node, web, tests) | 0 erreur | 0 erreur | 0 erreur | 0 erreur |
+| Vitest avec couverture | 839 tests / 88 fichiers, 98,03 % lignes | 1 036 tests / 105 fichiers, 97,7 % lignes, 91,6 % branches | 1 320 tests / 123 fichiers | **1 540 tests / 138 fichiers** (1 ignoré), couverture sur tout `src/` : 95,8 % lignes, 90,2 % branches |
+| Goldens Playwright | 50 scénarios régénérés | 50 scénarios, stables sur deux exécutions | 61 scénarios | **78 scénarios**, références modifiées inspectées, stables sur deux exécutions |
+| E2E Electron (41.10.7) | 5/5 | 6/6, dont premier lancement et sauvegarde/restauration | 6/6 | **6/6** |
+| `npm audit --omit=dev` | 0 vulnérabilité | 0 vulnérabilité | non relancé | non relancé (aucune dépendance ajoutée) |
 
 Les références visuelles de `main` étaient en partie périmées avant ce lot : l'entête sur
 deux lignes et le raccourci « V » ne correspondaient plus au code. Les 50 captures ont été
@@ -206,6 +264,20 @@ régénérées et inspectées, notamment Bible en direct, Chants en Daylight et 
 Minuteurs, Sondages compact, Paramètres et la sortie pasteur.
 
 ## Reportés (décision ou chantier dédié)
+
+- **Décisions ouvertes après ACT-127** :
+  - **Base de l'utilisateur endommagée** : `%APPDATA%\impactparolelive\impactparolelive.db`
+    échoue à `quick_check` ; seule la table `song_collection_items` (rangement des chants dans
+    les recueils) est illisible, les 33 autres se lisent entièrement. Une copie à chaud a été
+    faite le 22/10 à côté du fichier. Réparation à faire application fermée, avec accord.
+  - **BL-002 (5 s)** : sur le poste de développement, un Electron vide met déjà 6,5 à 7,6 s à
+    afficher sa page et l'application n'ajoute qu'environ 0,75 s. La cible se jugera sur le
+    poste de l'église (antivirus, exécutable signé).
+  - **Paramètres** : deux modes d'enregistrement coexistent (bouton pour la langue biblique et
+    quelques champs, enregistrement immédiat ailleurs) ; les modifications en attente se perdent
+    au changement d'onglet. Choix produit à faire.
+  - Renvoi du passage en direct quand « un verset par ligne » change ; seuil minimal de
+    versets à l'import d'une Bible ; `VACUUM` des profils existants après la migration de l'index.
 
 - **Licences** : 7 des 14 Bibles embarquées et importées automatiquement sont marquées
   `licensed` (S21, BDS, CLB, FRC97, NBS, PDV, TOB). Le §6.4 du cahier des charges l'interdit

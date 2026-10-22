@@ -6,7 +6,13 @@ Ce dossier consolide les livrables de pilotage pour les 16 objectifs principaux 
 
 ## Documents
 
-Dernier lot **ACT-125** : vague 3 de la [revue du code et du design](14-revue-code-design-v2.md) —
+Dernier lot **ACT-127** : passe d'optimisation de la [revue du code et du design](14-revue-code-design-v2.md) —
+import des Bibles environ 2,5 fois plus rapide, régie plus fluide, messages d'erreur en français,
+design et accessibilité retouchés, tests 2,5 fois plus rapides. Lot **ACT-126** : identité de
+l'église et thème du mois sur la projection.
+**1 540 tests / 138 fichiers, 78 comparaisons visuelles et 6 parcours Electron réussis.**
+
+Lot précédent **ACT-125** : vague 3 de la [revue du code et du design](14-revue-code-design-v2.md) —
 thème généré depuis le fond le plus utilisé, 13 modèles et éditeur de thèmes, 7 styles réglables
 pour la référence biblique, l'horloge et le minuteur pasteur.
 **1 320 tests / 123 fichiers, 61 comparaisons visuelles et 6 parcours Electron réussis.**

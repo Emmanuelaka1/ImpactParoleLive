@@ -3,7 +3,7 @@
 > Document de passation. Il résume l'état du projet pour reprendre le travail dans une prochaine session (humain ou Claude) sans perte de contexte.
 
 **Projet :** ImpactParoleLive — application desktop de projection pour église (versets, chants, médias, génération d'images IA, IA audio, sondages, minuteurs, captation/enregistrement).
-**Dernière mise à jour :** 2026-10-21 — branche `develop_v2` (ACT-123 à ACT-125, non poussée)
+**Dernière mise à jour :** 2026-10-21 — branche `develop_v2` (ACT-123 à ACT-127, non poussée)
 **Artefact principal :** [docs/cahier_des_charges_ImpactParoleLive.md](docs/cahier_des_charges_ImpactParoleLive.md)
 **Stade :** **V2 `2.0.0-alpha.5` en cours**, construite sur le socle V1 fonctionnel. L’IA Audio propose le classement explicable, l’historique SQLite et un prototype OpenAI Realtime/WebRTC avec VAD local et mesure p50/p95 (ACT-093/094). Les sondages participants P1 fonctionnent sur Wi-Fi local (ACT-095). Le Text to Speech utilise par défaut Chatterbox Multilingual V3 en local : les MP3/WAV importés deviennent des modèles vocaux privés, sans clé ElevenLabs ni téléversement, avec confirmation obligatoire des droits ; ElevenLabs reste optionnel. Un assistant OpenAI améliore désormais le texte dans un aperçu réversible et adapte la mise en forme au moteur choisi (ACT-096/097). Restent notamment : qualification de la qualité et des temps de génération sur le poste cible, validations audio/réseau sur site réel, qualité cloud et extensions avancées de l’atelier visuels, démarrage, recette pilote et packaging signé. Le noyau de l’atelier visuels, les posters vidéo et le ZIP portable sont livrés et vérifiés dans le lot ACT-113 à 117 ci-dessous.
 
@@ -44,6 +44,13 @@ Le document compte **37 sections** + front matter (historique des versions, tabl
 ---
 
 ## 3. Ce qui a été fait (par session)
+
+### Lot du 2026-10-22 — passe d'optimisation (ACT-127) et identité de l'église (ACT-126)
+
+- **ACT-126** : Paramètres › Identité de l'église (nom, logo, thème du mois) ; `shared/churchBrand.ts`, `ChurchBrandMark`, `BrandImagePicker`, colonne `church_brand`, relais `projection:churchBrand`.
+- **ACT-127** : audit vérifié puis 6 lots en worktrees (régie, base/médias, erreurs, design, accessibilité, tests) et nettoyages après fusion. Points d'attention pour la suite : l'index plein texte des profils existants migre dans le worker au premier lancement (version par version, ancien index conservé en cas d'échec) ; Vitest tourne en threads avec une couverture par glob sur `src/` ; le mock `node:sqlite` est dans `test/setup.ts` ; `LiveStatus` porte les régions d'annonce.
+- **Décisions ouvertes** : base de l'utilisateur endommagée (table `song_collection_items`), BL-002 à juger sur le poste cible, mode d'enregistrement de Paramètres. Détail au [livrable 14](docs/livrables/14-revue-code-design-v2.md).
+- **Validation** : 1 540 tests / 138 fichiers, 78 goldens (stables sur deux exécutions), 6 E2E Electron.
 
 ### Lot du 2026-10-21 — thèmes, référence et horloge personnalisables (ACT-125)
 
