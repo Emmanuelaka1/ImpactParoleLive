@@ -36,7 +36,8 @@ button { font-family: inherit; color: inherit; cursor: pointer; }
 }
 
 /* ---------- opérateur ---------- */
-.op { --nav-w: 236px; display: grid; grid-template-columns: var(--nav-w) minmax(0, 1fr); height: 100dvh; overflow: hidden; transition: grid-template-columns .18s ease; }
+/* Colonnes posées en ligne par la régie (useNavLayout) ; 236px = NAV_WIDTH_DEFAULT, valeur initiale seulement. */
+.op { display: grid; grid-template-columns: 236px minmax(0, 1fr); height: 100dvh; overflow: hidden; transition: grid-template-columns .18s ease; }
 .nav {
   position: relative;
   height: 100dvh; min-height: 0;

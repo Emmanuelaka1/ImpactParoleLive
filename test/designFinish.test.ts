@@ -37,6 +37,13 @@ describe('feuilles de style des finitions', () => {
   const studio = stylesheet('studio.css')
   const operator = stylesheet('operatorDesign.css')
 
+  it('laisse la largeur du menu latéral au style en ligne de la régie, sans variable héritée', () => {
+    // useNavLayout pose grid-template-columns en ligne : une variable héritée sur .op ferait
+    // recalculer le style de toute la régie à chaque pas du redimensionnement.
+    expect(studio).not.toMatch(/--nav-w\b/)
+    expect(rule(studio, '.op')).toMatch(/grid-template-columns: 236px minmax\(0, 1fr\)/)
+  })
+
   it('centre les états vides des sources (Direct et Captation) à la taille des autres états vides', () => {
     const empty = rule(studio, '.share-source-empty')
     expect(empty).toMatch(/text-align: center/)
@@ -143,6 +150,8 @@ describe('états, thèmes et cascade de la surcouche des menus', () => {
     expect(studio).not.toMatch(/rprev-ref|rprev-idle|\.g-[a-z]/)
     expect(rule(studio, '.bk')).toBe(' text-align: left; cursor: pointer; transition: var(--t-colors); ')
     expect(studio).not.toMatch(/\n\.bk:hover|\n\.bk\.on/)
+    // Aucun filtre n'atteint plus les livres : le survol n'a rien à annuler.
+    expect(rule(stylesheet('contentMenus.css'), '.content-bible .bk:hover')).not.toMatch(/filter/)
   })
 
   it('n’étire plus la racine du document avec les éléments masqués des réglages', () => {

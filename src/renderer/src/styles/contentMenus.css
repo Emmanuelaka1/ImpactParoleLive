@@ -232,7 +232,6 @@
   color: var(--txt);
   background: color-mix(in srgb, var(--accent) 8%, var(--bg3));
   border-color: color-mix(in srgb, var(--accent) 40%, var(--line));
-  filter: none;
 }
 
 .content-bible .bk.on {
