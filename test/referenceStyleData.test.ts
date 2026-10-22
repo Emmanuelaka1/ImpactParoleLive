@@ -1,23 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join, resolve, sep } from 'node:path'
-import type { DatabaseSync } from 'node:sqlite'
+import { describe, expect, it, vi } from 'vitest'
 import type { ReferenceStyle } from '../src/shared/types'
 import { DEFAULT_REFERENCE_STYLE } from '../src/shared/referenceStyle'
+import { useTempProfileDb } from './helpers/tempProfileDb'
 
 // Style de la référence enregistré dans app_settings, sur une vraie base SQLite d'un profil temporaire.
-const paths = vi.hoisted(() => ({ resources: '', profile: '' }))
-vi.mock('electron', () => ({ app: {
-  isPackaged: false,
-  getAppPath: () => paths.resources,
-  getPath: () => paths.profile
-} }))
-// Vite 5 does not classify the newer node:sqlite builtin; delegate to Node.
-vi.mock('node:sqlite', async () => {
-  const { createRequire } = await import('node:module')
-  return createRequire(import.meta.url)('node:sqlite')
-})
+vi.mock('electron', async () => (await import('./helpers/tempProfileDb')).electronMock())
+vi.mock('node:sqlite', async () => (await import('./helpers/tempProfileDb')).nativeSqlite())
 
 import { closeDb, getSettingsView, initDb, saveSettings } from '../src/main/db'
 
@@ -26,41 +14,21 @@ const capsule: ReferenceStyle = {
   accent: '#e8607a', background: 0.4
 }
 
-let root = ''
-let database: DatabaseSync
+const profile = useTempProfileDb('impact-reference-style-', { initDb, closeDb })
 
 const columns = (): string[] =>
-  (database.prepare('PRAGMA table_info(app_settings)').all() as { name: string }[]).map((column) => column.name)
-const stored = (): unknown => (database.prepare('SELECT reference_style AS json FROM app_settings WHERE id = 1').get() as { json: string | null }).json
+  (profile.db.prepare('PRAGMA table_info(app_settings)').all() as { name: string }[]).map((column) => column.name)
+const stored = (): unknown => (profile.db.prepare('SELECT reference_style AS json FROM app_settings WHERE id = 1').get() as { json: string | null }).json
 const store = (value: string | null): void => {
-  database.prepare('UPDATE app_settings SET reference_style = ? WHERE id = 1').run(value)
+  profile.db.prepare('UPDATE app_settings SET reference_style = ? WHERE id = 1').run(value)
 }
 const reopen = (): void => {
-  closeDb()
-  database = initDb()
+  profile.reopen()
 }
-
-beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), 'impact-reference-style-'))
-  paths.profile = join(root, 'profile')
-  paths.resources = join(root, 'resources')
-  mkdirSync(join(paths.resources, 'db'), { recursive: true })
-  for (const file of ['schema_v1.sql', 'seed_v1.sql']) copyFileSync(resolve('db', file), join(paths.resources, 'db', file))
-  // Sans les fichiers des fonds intégrés, la médiathèque reste vide.
-  vi.spyOn(console, 'warn').mockImplementation(() => {})
-  database = initDb()
-})
-
-afterEach(() => {
-  closeDb()
-  vi.restoreAllMocks()
-  // Only the test's own mkdtemp directory is eligible for cleanup.
-  if (resolve(root).startsWith(`${resolve(tmpdir())}${sep}impact-reference-style-`)) rmSync(root, { recursive: true, force: true })
-})
 
 describe('style de la référence : persistance', () => {
   it('adds the column to an older base, idempotently, and reads the default style meanwhile', () => {
-    database.exec('ALTER TABLE app_settings DROP COLUMN reference_style')
+    profile.db.exec('ALTER TABLE app_settings DROP COLUMN reference_style')
     expect(columns()).not.toContain('reference_style')
 
     reopen()
@@ -71,7 +39,7 @@ describe('style de la référence : persistance', () => {
 
     // Relance suivante : aucune écriture, style conservé.
     reopen()
-    expect(database.prepare('SELECT total_changes() AS count').get()).toEqual({ count: 0 })
+    expect(profile.db.prepare('SELECT total_changes() AS count').get()).toEqual({ count: 0 })
     expect(getSettingsView().referenceStyle).toEqual(capsule)
   })
 

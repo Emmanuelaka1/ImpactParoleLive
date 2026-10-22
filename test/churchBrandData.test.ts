@@ -1,64 +1,34 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join, resolve, sep } from 'node:path'
-import type { DatabaseSync } from 'node:sqlite'
+import { describe, expect, it, vi } from 'vitest'
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import type { ChurchBrand } from '../src/shared/types'
 import { DEFAULT_CHURCH_BRAND, DEFAULT_MONTH_THEME, projectChurchBrand } from '../src/shared/churchBrand'
 import { DEFAULT_REFERENCE_STYLE } from '../src/shared/referenceStyle'
+import { useTempProfileDb } from './helpers/tempProfileDb'
 
 // Identité de l'église enregistrée dans app_settings, sur une vraie base SQLite d'un profil temporaire.
-const paths = vi.hoisted(() => ({ resources: '', profile: '' }))
-vi.mock('electron', () => ({ app: {
-  isPackaged: false,
-  getAppPath: () => paths.resources,
-  getPath: () => paths.profile
-} }))
-// Vite 5 does not classify the newer node:sqlite builtin; delegate to Node.
-vi.mock('node:sqlite', async () => {
-  const { createRequire } = await import('node:module')
-  return createRequire(import.meta.url)('node:sqlite')
-})
+vi.mock('electron', async () => (await import('./helpers/tempProfileDb')).electronMock())
+vi.mock('node:sqlite', async () => (await import('./helpers/tempProfileDb')).nativeSqlite())
 
 import { closeDb, getSettingsView, initDb, insertMedia, listMedia, removeMedia, saveSettings } from '../src/main/db'
 
 const grace: ChurchBrand = { name: 'Église de la Grâce', logoMediaId: 6, display: 'logo', position: 'top-right', size: 'large', showOnHome: true, monthTheme: DEFAULT_MONTH_THEME }
 
-let root = ''
-let database: DatabaseSync
+const profile = useTempProfileDb('impact-church-brand-', { initDb, closeDb })
 
 const columns = (): string[] =>
-  (database.prepare('PRAGMA table_info(app_settings)').all() as { name: string }[]).map((column) => column.name)
-const stored = (): unknown => (database.prepare('SELECT church_brand AS json FROM app_settings WHERE id = 1').get() as { json: string | null }).json
+  (profile.db.prepare('PRAGMA table_info(app_settings)').all() as { name: string }[]).map((column) => column.name)
+const stored = (): unknown => (profile.db.prepare('SELECT church_brand AS json FROM app_settings WHERE id = 1').get() as { json: string | null }).json
 const store = (value: string | null): void => {
-  database.prepare('UPDATE app_settings SET church_brand = ? WHERE id = 1').run(value)
+  profile.db.prepare('UPDATE app_settings SET church_brand = ? WHERE id = 1').run(value)
 }
 const reopen = (): void => {
-  closeDb()
-  database = initDb()
+  profile.reopen()
 }
-
-beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), 'impact-church-brand-'))
-  paths.profile = join(root, 'profile')
-  paths.resources = join(root, 'resources')
-  mkdirSync(join(paths.resources, 'db'), { recursive: true })
-  for (const file of ['schema_v1.sql', 'seed_v1.sql']) copyFileSync(resolve('db', file), join(paths.resources, 'db', file))
-  // Sans les fichiers des fonds intégrés, la médiathèque reste vide.
-  vi.spyOn(console, 'warn').mockImplementation(() => {})
-  database = initDb()
-})
-
-afterEach(() => {
-  closeDb()
-  vi.restoreAllMocks()
-  // Only the test's own mkdtemp directory is eligible for cleanup.
-  if (resolve(root).startsWith(`${resolve(tmpdir())}${sep}impact-church-brand-`)) rmSync(root, { recursive: true, force: true })
-})
 
 describe('identité de l’église : persistance', () => {
   it('adds the column to an older base, idempotently, and reads an empty identity meanwhile', () => {
-    database.exec('ALTER TABLE app_settings DROP COLUMN church_brand')
+    profile.db.exec('ALTER TABLE app_settings DROP COLUMN church_brand')
     expect(columns()).not.toContain('church_brand')
 
     reopen()
@@ -69,7 +39,7 @@ describe('identité de l’église : persistance', () => {
 
     // Relance suivante : aucune écriture, identité conservée.
     reopen()
-    expect(database.prepare('SELECT total_changes() AS count').get()).toEqual({ count: 0 })
+    expect(profile.db.prepare('SELECT total_changes() AS count').get()).toEqual({ count: 0 })
     expect(getSettingsView().churchBrand).toEqual(grace)
   })
 
@@ -99,7 +69,7 @@ describe('identité de l’église : persistance', () => {
 
   it('forgets a removed logo, so the next imported media reusing its id never becomes the logo', () => {
     const image = (name: string): { path: string; title: string } => {
-      const path = join(root, name)
+      const path = join(profile.root, name)
       writeFileSync(path, 'png')
       return { path, title: name }
     }
@@ -142,7 +112,7 @@ describe('identité de l’église : persistance', () => {
 
   it('forgets a removed theme image without touching the logo, and the other way round', () => {
     const image = (name: string): { path: string; title: string } => {
-      const path = join(root, name)
+      const path = join(profile.root, name)
       writeFileSync(path, 'png')
       return { path, title: name }
     }
@@ -170,7 +140,7 @@ describe('identité de l’église : persistance', () => {
   })
 
   it('forgets an image used as both logo and theme in one removal', () => {
-    const path = join(root, 'embleme.png')
+    const path = join(profile.root, 'embleme.png')
     writeFileSync(path, 'png')
     const [emblem] = insertMedia([{ path, title: 'Emblème' }])
     saveSettings({ churchBrand: { ...grace, logoMediaId: emblem.id, monthTheme: { ...DEFAULT_MONTH_THEME, mediaId: emblem.id } } })
