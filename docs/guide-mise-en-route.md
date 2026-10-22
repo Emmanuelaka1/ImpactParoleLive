@@ -360,8 +360,10 @@ Les raccourcis du bandeau **B** et **M** ouvrent respectivement **Bible** et
 Les actions globales **B**, **M**, **H** et **Entrée** respectent la saisie dans les
 champs, les listes de choix et les éditeurs de texte. Elles ignorent également les
 combinaisons avec Ctrl/Alt/Meta, la composition de texte et les événements déjà
-traités par un contrôle. **Entrée** sur un bouton ou un lien conserve son activation
-normale et ne projette pas l'aperçu en plus.
+traités par un contrôle. **Entrée** sur un contrôle qui a sa propre action (bouton,
+lien, onglet, case à cocher, bouton d'option, interrupteur, entrée de menu, volet
+repliable ou lecteur audio/vidéo) conserve son activation normale et ne projette pas
+l'aperçu en plus.
 
 ### 4.3 Médias et déroulé
 

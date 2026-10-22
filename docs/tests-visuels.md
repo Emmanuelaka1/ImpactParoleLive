@@ -173,27 +173,23 @@ Elle est volontairement plus longue que `npm test` et constitue le dernier
 contrôle avant livraison.
 
 Le seuil Vitest est de **80 %** pour les lignes, fonctions, branches et
-instructions, agrégés sur les **32 modules explicitement inclus** dans
-`vitest.config.ts` : `verses`, `pagination`, `deroule`, `derouleMock`,
-`shared/deroule`, `main/derouleRepository`, `tags`, `polls`,
-`refdetect`, `audioFragments`, `audioSuggestions`, `realtimeLatency`, `visuals`,
-`returncontent`, `lib/timer`, `shared/tts`, `operator/stage`, `main/media`, `main/elevenlabs`,
-`main/refs`, `main/openlyrics`, `main/imageStudio`, `shared/imageStudio`,
-`main/mediaPosters`, `lib/imageComposition` (canvas simulé dans ses tests unitaires)
-`operator/DeferredScreen` (chargement et nouvelle tentative sans réinitialiser la régie)
-et `preload/subscribeLatest` (réception des états avant montage des écrans),
-`lib/useOutputSettings` (priorité du direct sur le chargement initial) et
-`lib/useLivePollProjection` (suivi des résultats indépendant de l'onglet),
-`songPagination`, `songDraftSession` et `useOutputTextFit`.
+instructions, agrégés sur **tout le code de `src/`** : `vitest.config.mts`
+inclut `src/**/*.{ts,tsx}` par glob, si bien qu'un nouveau fichier entre dans le
+seuil sans toucher à la configuration. Seuls restent exclus le mock navigateur de
+`window.api` (`src/renderer/src/lib/api.ts`, maquette des goldens), les points
+d'entrée (`src/renderer/src/main.tsx`, `src/renderer/src/*-entry.tsx`), les
+workers d'import des Bibles (`src/main/bibleImportWorker*.ts`, amorçage sans
+logique) et les déclarations `*.d.ts`.
 
 Tous les fichiers `test/**/*.test.{ts,tsx}` sont exécutés, y compris les tests
-de composants. En revanche, les écrans React et `App.tsx` ne participent pas
-au calcul de ce seuil. D'autres modules, dont `songText.ts`,
-`defaultBackgrounds.ts`, `db.ts`, `localTts.ts`, `openai.ts`, `pollServer.ts`,
-`liveBroadcast.ts` et `realtimeTranscription.ts` sont également hors de cette
-liste. Il n'y a pas de seuil par fichier ni de mesure spécifique au nouveau
-code : réussir le gate ne signifie donc pas que toute l'application atteint
-80 % de couverture.
+de composants : les écrans React, `App.tsx`, `db.ts` et les services du main
+comptent donc dans ce seuil. Il n'y a pas de seuil par fichier ni de mesure
+spécifique au nouveau code : un module peu couvert peut être compensé par les
+autres, et réussir le gate ne garantit pas 80 % dans chaque fichier.
+
+Les passes ci-dessous (ACT-119 à ACT-122) ont été mesurées sur l'ancien
+périmètre, une liste explicite de modules (27, puis 29, puis 32) : leurs
+pourcentages ne se comparent pas à ceux du périmètre par glob.
 
 La passe ACT-122 du **20 octobre** réussit **517 tests dans 61 fichiers**
 (`artifacts/design-unit.log`), puis **62 tests ciblés** après les derniers
