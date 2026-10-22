@@ -45,6 +45,12 @@ export function createBibleImportController(
   let worker: BibleImportWorker | null = null
   let exited: Promise<void> = Promise.resolve()
   const failed: string[] = []
+  // Migration seule de l'index plein texte (aucune version à importer) : l'interface reste
+  // « done », mais un worker qui échoue hors de migrateBibleFtsLogged (ouverture de la base,
+  // chargement du module, thread mort) doit quand même laisser une trace dans le journal.
+  const migrationOnly = plan.codes.length === 0
+  let finished = false
+  let quitting = false
 
   const update = (patch: Partial<Omit<BibleImportStatus, 'revision'>>): void => {
     status = { ...status, ...patch, revision: status.revision + 1 }
@@ -54,6 +60,15 @@ export function createBibleImportController(
     if (status.state !== 'running') return
     log('[bibles] import interrompu, repris au prochain lancement :', reason)
     update({ state: 'error', current: null })
+  }
+  const fail = (reason: unknown): void => {
+    if (!migrationOnly) return interrupt(reason)
+    // Fin normale déjà reçue, ou fermeture de l'application (terminate) : rien à signaler.
+    if (finished || quitting) return
+    finished = true // une seule trace pour « error » suivi de « exit »
+    // Arrêt demandé (stop, restauration d'une sauvegarde) : avertissement, pas une erreur.
+    const log = Atomics.load(stopFlag, 0) !== 0 ? console.warn : console.error
+    log("[bibles] migration de l'index plein texte interrompue, reprise au prochain lancement :", reason)
   }
   const onMessage = (message: BibleImportWorkerMessage): void => {
     switch (message.type) {
@@ -68,11 +83,13 @@ export function createBibleImportController(
         update({ done: Math.min(status.total, status.done + 1), current: null })
         break
       case 'done':
+        finished = true
         // Une version en échec reste à importer : l'interface le signale au lieu de la dire prête.
         if (failed.length) console.error('[bibles] versions non importées, reprises au prochain lancement :', failed.join(', '))
         update({ state: failed.length ? 'error' : 'done', done: status.total, current: null })
         break
       case 'stopped':
+        finished = true
         interrupt('arrêt demandé', console.warn)
         break
     }
@@ -93,19 +110,19 @@ export function createBibleImportController(
       try {
         created = createWorker({ ...plan, stop: stopFlag })
       } catch (error) {
-        interrupt(error)
+        fail(error)
         return
       }
       worker = created
       exited = new Promise((resolve) => {
         created.on('exit', (exitCode) => {
           worker = null
-          interrupt(new Error(`worker arrêté (code ${exitCode}) avant la fin de l'import`))
+          fail(new Error(`worker arrêté (code ${exitCode}) avant la fin de l'import`))
           resolve()
         })
       })
       created.on('message', onMessage)
-      created.on('error', (error) => interrupt(error))
+      created.on('error', (error) => fail(error))
     },
     async stop() {
       const running = worker
@@ -123,6 +140,7 @@ export function createBibleImportController(
       }
     },
     terminate() {
+      quitting = true
       void worker?.terminate()
     }
   }
