@@ -6,6 +6,7 @@ import {
   BACKGROUND_TARGETS, DEFAULT_SCRIM, backgroundSettingsPatch, buildProjectionBackground,
   defaultBackgroundId, defaultBackgroundScrim, type BackgroundTarget
 } from '@/lib/backgrounds'
+import { setProjectionBackground, setReturnBackground } from '@/lib/outputBackgrounds'
 import { useChurchBrand } from '@/lib/churchBrandBus'
 import { useReferenceStyle } from '@/lib/referenceStyleBus'
 import { ChurchBrandMark } from '@/components/ChurchBrandMark'
@@ -29,25 +30,27 @@ const targetSettings = (settings?: AppSettingsView): BackgroundSettings =>
   Object.fromEntries(BACKGROUND_TARGETS.map((target) => [target, settings
     ? { bgId: defaultBackgroundId(settings, target), voile: Math.round(defaultBackgroundScrim(settings, target) * 100) }
     : { bgId: null, voile: Math.round(DEFAULT_SCRIM * 100) }])) as BackgroundSettings
-const voileByTarget = (settings: BackgroundSettings): Record<BackgroundTarget, number> =>
+type ScreenError = 'load' | 'save' | 'output'
+/** Échec d'envoi aux sorties : journalisé comme dans la régie, puis signalé à l'opérateur. */
+const reportOutputError = (setError: (error: ScreenError) => void) => (cause: unknown): void => {
+  console.error('[sorties]', cause)
+  setError('output')
+}
+const voileByTarget =(settings: BackgroundSettings): Record<BackgroundTarget, number> =>
   Object.fromEntries(BACKGROUND_TARGETS.map((target) => [target, settings[target].voile])) as Record<BackgroundTarget, number>
 
 export default function ProjectionScreen({
   stage,
   live,
   livePayload,
-  onProjectionBackgroundChange,
   onHomeBackgroundChange,
-  onReturnBackgroundChange,
   onReturnContentChange,
   onOpenTimers
 }: {
   stage: Stage
   live: Slide | null
-  livePayload?: ProjectionPayload | null
-  onProjectionBackgroundChange?: (bg: ProjectionBackground) => void
+  livePayload: ProjectionPayload | null
   onHomeBackgroundChange?: (bg: ProjectionBackground) => void
-  onReturnBackgroundChange?: (bg: ProjectionBackground) => void
   onReturnContentChange?: (payload: ProjectionPayload | null) => void
   onOpenTimers: () => void
 }): JSX.Element {
@@ -58,7 +61,7 @@ export default function ProjectionScreen({
   const [target, setTarget] = useState<BackgroundTarget>('projection')
   const [settings, setSettings] = useState<BackgroundSettings>(() => targetSettings())
   const [loaded, setLoaded] = useState(false)
-  const [error, setError] = useState<'load' | 'save' | null>(null)
+  const [error, setError] = useState<ScreenError | null>(null)
   const [retry, setRetry] = useState(0)
   // Dernier voile enregistré par cible : le curseur n'écrit en base qu'à la fin du geste.
   const savedVoile = useRef(voileByTarget(settings))
@@ -104,22 +107,16 @@ export default function ProjectionScreen({
     if (!loaded) return
     const id = setTimeout(() => {
       const payload: ProjectionBackground = buildProjectionBackground(fonds, current.bgId, current.voile / 100)
-      if (target === 'projection') {
-        onProjectionBackgroundChange?.(payload)
-        void api.projection.setBackground(payload)
-      } else if (target === 'return') {
-        onReturnBackgroundChange?.(payload)
-        void api.returnScreen.setBackground(payload)
-      }
+      // Le bus des fonds de sortie prévient les moniteurs de la régie une fois l'envoi réussi.
+      const send = target === 'projection' ? setProjectionBackground : target === 'return' ? setReturnBackground : null
+      send?.(payload).catch(reportOutputError(setError))
     }, 120)
     return () => clearTimeout(id)
-  }, [loaded, target, current.bgId, current.voile, fonds, onProjectionBackgroundChange, onReturnBackgroundChange])
+  }, [loaded, target, current.bgId, current.voile, fonds])
 
   const text = live?.text ?? ''
   const reference = live?.title ?? ''
-  const textPayload = livePayload === undefined
-    ? live && !live.media && text.trim() ? { kind: 'verse' as const, text, reference, verses: live.verses, emphasis: live.emphasis, emphasisColor: live.emphasisColor } : null
-    : livePayload && ['verse', 'song', 'text'].includes(livePayload.kind) ? livePayload : null
+  const textPayload = livePayload && ['verse', 'song', 'text'].includes(livePayload.kind) ? livePayload : null
   const hasContent = Boolean(textPayload)
   const homeSlide: Slide = { title: '', text: '' }
   const isHomeTarget = target === 'home' || target === 'returnHome'
@@ -127,7 +124,8 @@ export default function ProjectionScreen({
   const tile = (payload: ProjectionPayload, slide: Slide): void => {
     if (isPastorTarget) {
       onReturnContentChange?.(payload)
-      void api.returnScreen.setContent(payload)
+      setError((e) => (e === 'output' ? null : e))
+      api.returnScreen.setContent(payload).catch(reportOutputError(setError))
     } else {
       stage.go(payload, slide)
     }
@@ -143,7 +141,7 @@ export default function ProjectionScreen({
   return (
     <div className="projection-workspace">
       <div className="ch"><i aria-hidden="true" className="ti ti-device-tv" /> {t('proj.title')}</div>
-      {error && <div className="empty" role="alert">{t(error === 'load' ? 'proj.loadError' : 'proj.saveError')}{error === 'load' && <button type="button" className="btn" onClick={() => setRetry((value) => value + 1)}>{t('core.retry')}</button>}</div>}
+      {error && <div className="empty" role="alert">{t(error === 'load' ? 'proj.loadError' : error === 'save' ? 'proj.saveError' : 'app.outputError')}{error === 'load' && <button type="button" className="btn" onClick={() => setRetry((value) => value + 1)}>{t('core.retry')}</button>}</div>}
 
       <div className="ptool">
         <div className="projection-target-controls">

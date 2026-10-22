@@ -882,7 +882,7 @@ export default function App(): JSX.Element {
           {tab === 'visuels' && <IAImagesScreen stage={stage} />}
           {tab === 'captation' && <CaptationScreen onBusyChange={onCaptationBusyChange} />}
           {tab === 'sondages' && <SondagesScreen stage={stage} livePayload={livePayload} />}
-          {tab === 'projection' && <ProjectionScreen stage={stage} live={live} livePayload={livePayload} onProjectionBackgroundChange={setProjectionBg} onHomeBackgroundChange={setHomeBg} onReturnBackgroundChange={setReturnBg} onReturnContentChange={setPastorContent} onOpenTimers={openTimers} />}
+          {tab === 'projection' && <ProjectionScreen stage={stage} live={live} livePayload={livePayload} onHomeBackgroundChange={setHomeBg} onReturnContentChange={setPastorContent} onOpenTimers={openTimers} />}
           {tab === 'parametres' && <ParametresScreen activeTheme={activeTheme} onSaved={onSettingsSaved} onThemeChange={setTheme} onReturnScreenChange={setReturnScreenId} />}
 
           <section className={`monitor-dock monitor-dock-${monitorTarget}`} aria-labelledby="monitor-dock-title">
